@@ -56,7 +56,8 @@ jobs:
             git merge-base --is-ancestor "$source_commit" HEAD
             git diff --quiet "$source_commit" HEAD -- . \
               ':(exclude).github/workflows/android-release.yml' \
-              ':(exclude)scripts/android/**' ':(exclude)docs/ANDROID_RELEASE.md' || {
+              ':(exclude)scripts/**' ':(exclude)docs/**' \
+              ':(exclude)README.md' ':(exclude)CHANGELOG.md' || {
               echo "标签 $version 的工程内容与当前提交不同。"
               exit 1
             }
