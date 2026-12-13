@@ -16,21 +16,16 @@ keytool -genkeypair -keystore primitive-human-release.p12 -storetype PKCS12 \
 
 按提示设置强密码。把密钥库及密码分别备份在安全位置，供以后恢复。送入 GitHub 的 Base64 是密钥库的编码，保密等级与原文件相同。
 
-在 [仓库的 Actions Secrets 设置](https://github.com/zzh66612345-cmyk/primitive-human/settings/secrets/actions) 添加两个 **Repository secrets**：
+在 [仓库的 Actions Secrets 设置](https://github.com/zzh66612345-cmyk/primitive-human/settings/secrets/actions) 添加四个 **Repository secrets**：
 
 | 名称 | 值 |
 |---|---|
-| `ANDROID_SIGNING_KEYSTORE_BASE64` | 整个 PKCS12 文件的 Base64 内容。可用 `openssl base64 -A -in primitive-human-release.p12` 生成 |
-| `ANDROID_SIGNING_PASSWORD` | PKCS12 文件的密码 |
+| `ANDROID_KEYSTORE_BASE64` | 整个 PKCS12 文件的 Base64 内容。可用 `openssl base64 -A -in primitive-human-release.p12` 生成 |
+| `ANDROID_KEYSTORE_PASSWORD` | PKCS12 文件的密码 |
+| `ANDROID_KEY_ALIAS` | 私钥别名，当前为 `primitive-human` |
+| `ANDROID_KEY_PASSWORD` | 私钥密码，当前与 PKCS12 文件的密码相同 |
 
-用下面的命令获取公开的证书指纹：
-
-```sh
-keytool -exportcert -keystore primitive-human-release.p12 -storetype PKCS12 \
-  -alias primitive-human | openssl dgst -sha256
-```
-
-在同一设置页的 **Variables** 标签中新建 Repository variable `ANDROID_SIGNING_CERT_SHA256`，填入输出末尾的 64 位十六进制值。后续版本使用同一个签名证书、指纹和应用包名；此前的调试 APK 使用调试证书，安装首个正式签名版本时无法直接覆盖它。
+工作流从签名库导出公开证书并计算 SHA-256 指纹。后续发布会下载上一发行版本，校验其 APK 签名与当前证书一致。请保留原签名库和应用包名，以支持覆盖安装。此前的调试 APK 使用调试证书，安装首个正式签名版本时无法直接覆盖它。
 
 ## 版本与权限
 

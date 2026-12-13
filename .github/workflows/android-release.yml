@@ -22,8 +22,6 @@ jobs:
   release:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
     steps:
       - name: 检出项目
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -53,10 +51,19 @@ jobs:
             }
           fi
           releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name')
+          previous_version=""
+          previous_code=0
           while IFS= read -r released; do
-            if [[ "$released" != "$version" ]] && old_code=$(bash scripts/android/version.sh "$released" 2>/dev/null) && (( old_code >= version_code )); then
+            if [[ "$released" == "$version" ]] || ! old_code=$(bash scripts/android/version.sh "$released" 2>/dev/null); then
+              continue
+            fi
+            if (( old_code >= version_code )); then
               echo "已发布 $released。新版本的 versionCode 必须高于所有已发布版本。"
               exit 1
+            fi
+            if (( old_code > previous_code )); then
+              previous_version="$released"
+              previous_code="$old_code"
             fi
           done <<< "$releases"
           {
@@ -64,18 +71,24 @@ jobs:
             echo "VERSION_CODE=$version_code"
             echo "TITLE=原始人($version)"
             echo "APK_NAME=原始人($version).apk"
+            echo "PREVIOUS_VERSION=$previous_version"
+            echo "PREVIOUS_VERSION_CODE=$previous_code"
           } >> "$GITHUB_ENV"
 
       - name: 检查发行签名配置
         env:
-          KEYSTORE: ${{ secrets.ANDROID_SIGNING_KEYSTORE_BASE64 }}
-          PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [[ -z "$KEYSTORE" || -z "$PASSWORD" || ! "$ANDROID_SIGNING_CERT_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]; then
-            echo "::error::请依据 docs/ANDROID_RELEASE.md 配置两个签名 Secrets 和证书指纹 Variable。"
-            exit 1
-          fi
+          for secret in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!secret}" ]]; then
+              echo "::error::缺少 Repository secret $secret。"
+              exit 1
+            fi
+          done
 
       - name: 安装 JDK、Android SDK 和 Godot
         run: |
@@ -115,22 +128,27 @@ jobs:
 
       - name: 使用长期密钥签名并校验
         env:
-          KEYSTORE: ${{ secrets.ANDROID_SIGNING_KEYSTORE_BASE64 }}
-          ANDROID_SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash scripts/android/sign-apk.sh
+
+      - name: 核对上一发行版本的签名证书
+        if: env.PREVIOUS_VERSION != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          umask 077
-          signing_dir=$(mktemp -d "$RUNNER_TEMP/android-signing.XXXXXX")
-          trap 'rm -rf -- "$signing_dir"' EXIT
-          printf '%s' "$KEYSTORE" | base64 --decode > "$signing_dir/release.p12"
-          unset KEYSTORE
-          mkdir -p "$RUNNER_TEMP/release"
-          apk="$RUNNER_TEMP/release/$APK_NAME"
-          "$ANDROID_BUILD_TOOLS/apksigner" sign \
-            --ks "$signing_dir/release.p12" --ks-type PKCS12 --ks-key-alias primitive-human \
-            --ks-pass env:ANDROID_SIGNING_PASSWORD --key-pass env:ANDROID_SIGNING_PASSWORD \
-            --out "$apk" "$RUNNER_TEMP/unsigned.apk"
-          bash scripts/android/verify-apk.sh "$apk" "$VERSION" "$VERSION_CODE"
+          name="原始人($PREVIOUS_VERSION).apk"
+          api="repos/$GITHUB_REPOSITORY"
+          asset_id=$(gh api "$api/releases/tags/$PREVIOUS_VERSION" |
+            jq -er --arg name "$name" '
+              [.assets[] | select(.state == "uploaded" and (.name == $name or .label == $name))]
+              | if length == 1 then .[0].id else error("找不到唯一的上一版本 APK") end')
+          previous_apk="$RUNNER_TEMP/previous.apk"
+          gh api -H 'Accept: application/octet-stream' "$api/releases/assets/$asset_id" > "$previous_apk"
+          bash scripts/android/verify-apk.sh "$previous_apk" "$PREVIOUS_VERSION" "$PREVIOUS_VERSION_CODE"
 
       - name: 发布并验证下载附件
         env:
