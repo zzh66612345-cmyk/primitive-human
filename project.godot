@@ -4,10 +4,14 @@ config_version=5
 [application]
 
 config/name="原始人"
-config/version="V0.1"
+config/version="V0.2"
 config/icon="res://assets/app-icon.png"
 run/main_scene="res://src/app/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[autoload]
+
+Updates="*res://src/update/updates.gd"
 
 [display]
 

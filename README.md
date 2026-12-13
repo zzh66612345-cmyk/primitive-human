@@ -1,6 +1,6 @@
 # 原始人
 
-《原始人》是一款面向安卓手机的横屏游戏。V0.1 建立工程、中文启动场景与 Android 调试构建流程。
+《原始人》是一款面向安卓手机的横屏游戏。V0.2 提供横屏主菜单、设置和应用内更新。
 
 ## 工程结构
 
@@ -26,10 +26,10 @@ CHANGELOG.md           版本变更记录
 godot --headless --editor --import
 godot --headless --quit-after 10
 mkdir -p build
-godot --headless --export-debug Android build/primitive-human-v0.1.apk
+godot --headless --export-debug Android build/primitive-human-v0.2.apk
 ```
 
-APK 使用包名 `com.zzh66612345.primitivehuman`，支持 ARM64 和 ARMv7，要求 Android 7.0（API 24）或以上，目标 API 为 36。可用 `adb install -r build/primitive-human-v0.1.apk` 安装到已连接且启用 USB 调试的兼容设备。
+APK 使用包名 `com.zzh66612345.primitivehuman`，支持 ARM64 和 ARMv7，要求 Android 7.0（API 24）或以上，目标 API 为 36。可用 `adb install -r build/primitive-human-v0.2.apk` 安装到已连接且启用 USB 调试的兼容设备。
 
 - [版本管理](docs/VERSIONING.md)
 - [开发进度](docs/PROGRESS.md)

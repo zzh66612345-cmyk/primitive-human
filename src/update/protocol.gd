@@ -1,0 +1,97 @@
+extends RefCounted
+
+const MAX_BYTES := 512 * 1024 * 1024
+const PACKAGE := "com.zzh66612345.primitivehuman"
+const CERT_SHA256 := "90f33b2422246322aff9c00e444064b098d6065935690afec210ae65968e400e"
+const FORMAT := 1
+
+static func read_json(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var data := JSON.new()
+	if data.parse(FileAccess.get_file_as_string(path)) != OK:
+		return {}
+	return data.data if data.data is Dictionary else {}
+
+static func version_parts(version: String) -> Array[int]:
+	var regex := RegEx.create_from_string("^V(0|[1-9][0-9]{0,5})[.](0|[1-9][0-9]{0,3})(?:[.]([1-9][0-9]{0,3}))?$")
+	var match_data := regex.search(version)
+	if match_data == null:
+		return []
+	return [int(match_data.get_string(1)), int(match_data.get_string(2)), int(match_data.get_string(3))]
+
+static func newer(first: String, second: String) -> bool:
+	var a := version_parts(first)
+	var b := version_parts(second)
+	if a.is_empty() or b.is_empty():
+		return false
+	for i in 3:
+		if a[i] != b[i]:
+			return a[i] > b[i]
+	return false
+
+static func decode(body: String, public_pem: String) -> Array[Dictionary]:
+	var envelope: Variant = _parse(body)
+	if not envelope is Dictionary or not envelope.get("payload") is String or not envelope.get("signature") is String:
+		return []
+	var payload := Marshalls.base64_to_raw(envelope.payload)
+	var signature := Marshalls.base64_to_raw(envelope.signature)
+	var key := CryptoKey.new()
+	if key.load_from_string(public_pem, true) != OK:
+		return []
+	var context := HashingContext.new()
+	context.start(HashingContext.HASH_SHA256)
+	context.update(payload)
+	if not Crypto.new().verify(HashingContext.HASH_SHA256, context.finish(), signature, key):
+		return []
+	var data: Variant = _parse(payload.get_string_from_utf8())
+	if not data is Dictionary or data.get("format") != FORMAT or not data.get("updates") is Array:
+		return []
+	var entries: Array[Dictionary] = []
+	for item: Variant in data.updates:
+		if not item is Dictionary or not valid_entry(item):
+			return []
+		item.size = int(item.size)
+		item.version_code = int(item.version_code)
+		entries.append(item)
+	return entries
+
+static func valid_entry(item: Dictionary) -> bool:
+	for field in ["kind", "version", "base", "minimum", "url", "sha256", "notes", "package"]:
+		if not item.get(field) is String:
+			return false
+	if item.package != PACKAGE or not item.url.begins_with("https://"):
+		return false
+	var parts := version_parts(item.version)
+	if parts.is_empty() or version_parts(item.minimum).is_empty():
+		return false
+	if not item.get("size") is float or item.size != int(item.size) or item.size < 1 or item.size > MAX_BYTES:
+		return false
+	if item.get("version_code") != parts[0] * 10000 + parts[1] or not item.version_code is float or item.version_code < 1 or item.version_code > 2100000000:
+		return false
+	if RegEx.create_from_string("^[a-f0-9]{64}$").search(item.sha256) == null:
+		return false
+	if item.kind == "apk":
+		return parts[2] == 0 and item.base == "" and not newer(item.minimum, item.version)
+	if item.kind == "pck":
+		var expected_base := "V%d.%d" % [parts[0], parts[1]]
+		return parts[2] > 0 and item.base == expected_base and item.minimum == expected_base
+	return false
+
+static func select(entries: Array[Dictionary], base: String, current: String) -> Dictionary:
+	var selected: Dictionary = {}
+	for item in entries:
+		if not newer(item.version, current) or newer(item.minimum, base):
+			continue
+		if item.kind == "pck" and item.base != base:
+			continue
+		if selected.is_empty() or newer(item.version, selected.version):
+			selected = item
+	return selected
+
+static func hash_file(path: String) -> String:
+	return FileAccess.get_sha256(path)
+
+static func _parse(text: String) -> Variant:
+	var parser := JSON.new()
+	return parser.data if parser.parse(text) == OK else null
