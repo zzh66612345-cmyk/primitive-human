@@ -4,7 +4,7 @@ set -euo pipefail
 repo=${GITHUB_REPOSITORY:?}
 # The ref is validated by the release job before calling this script.
 version=${VERSION:?}
-commit=$(git rev-parse HEAD)
+commit=${SOURCE_COMMIT:?}
 ref_endpoint="repos/$repo/git/ref/tags/$version"
 if ! target=$(gh api "$ref_endpoint" --jq .object); then
   gh api --method POST "repos/$repo/git/refs" -f "ref=refs/tags/$version" -f "sha=$commit" >/dev/null
@@ -20,17 +20,17 @@ done
 }
 
 find_release() {
-  gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[]' |
-    jq -sc --arg version "$version" 'map(select(.tag_name == $version)) | first // empty'
+  gh api --paginate "repos/$repo/releases?per_page=100" |
+    jq -sc --arg version "$version" 'add | map(select(.tag_name == $version)) | first // empty'
 }
 
 release=$(find_release)
 if [[ -z "$release" ]]; then
-  gh release create "$version" --repo "$repo" --verify-tag --title "$TITLE" --draft --generate-notes
-  release=$(find_release)
-  [[ -n "$release" ]] || { echo "::error::未找到新建的 Release 草稿。"; exit 1; }
+  release=$(gh api --method POST "repos/$repo/releases" \
+    -f "tag_name=$version" -f "target_commitish=$commit" -f "name=$TITLE" \
+    -F draft=true -F generate_release_notes=true)
 fi
-release_id=$(jq -r .id <<< "$release")
+release_id=$(jq -er '.id | numbers' <<< "$release")
 draft=$(jq -r .draft <<< "$release")
 [[ "$(jq -r .name <<< "$release")" == "$TITLE" ]] || {
   echo "::error::Release 标题与预期名称不一致。"
@@ -38,20 +38,27 @@ draft=$(jq -r .draft <<< "$release")
 }
 
 find_asset() {
-  gh api --paginate "repos/$repo/releases/$release_id/assets?per_page=100" --jq '.[]' |
+  gh api --paginate "repos/$repo/releases/$release_id/assets?per_page=100" |
     jq -sc --arg name "$APK_NAME" '
-      map(select(.state == "uploaded" and (.name == $name or .label == $name)))
+      add | map(select(.state == "uploaded" and (.name == $name or .label == $name)))
       | if length > 1 then error("发现多份同名 APK") else first // empty end'
 }
 
 asset=$(find_asset)
 if [[ -z "$asset" && "$draft" == true ]]; then
   apk="$RUNNER_TEMP/release/$APK_NAME"
-  gh release upload "$version" "$apk#$APK_NAME" --repo "$repo"
-  asset=$(find_asset)
+  encoded_name=$(jq -rn --arg name "$APK_NAME" '$name | @uri')
+  upload_url="https://uploads.github.com/repos/$repo/releases/$release_id/assets?name=$encoded_name&label=$encoded_name"
+  asset=$(curl --fail-with-body --silent --show-error --max-time 300 \
+    --config <(printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN") \
+    --header 'Content-Type: application/vnd.android.package-archive' \
+    --data-binary "@$apk" "$upload_url")
   expected_sha=$(sha256sum "$apk" | cut -d' ' -f1)
 fi
-[[ -n "$asset" ]] || { echo "::error::未找到已上传的 APK。"; exit 1; }
+if ! jq -e --arg name "$APK_NAME" '.state == "uploaded" and (.name == $name or .label == $name)' <<< "$asset" >/dev/null || [[ -z "$asset" ]]; then
+  echo "::error::未找到已上传的 APK。"
+  exit 1
+fi
 asset_id=$(jq -r .id <<< "$asset")
 asset_name=$(jq -r .name <<< "$asset")
 asset_api="repos/$repo/releases/assets/$asset_id"
@@ -67,7 +74,7 @@ download_apk
 uploaded_sha=$(sha256sum "$download" | cut -d' ' -f1)
 [[ "$uploaded_sha" == "${expected_sha:-$uploaded_sha}" ]]
 if [[ "$draft" == true ]]; then
-  gh release edit "$version" --repo "$repo" --draft=false
+  gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=false --jq .html_url
 fi
 
 release_url=$(gh api "repos/$repo/releases/tags/$version" --jq 'select(.draft | not) | .html_url')

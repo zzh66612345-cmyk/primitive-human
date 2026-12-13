@@ -44,9 +44,14 @@ jobs:
           fi
           version_code=$(bash scripts/android/version.sh "$version")
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          source_commit=$(git rev-parse HEAD)
           if git show-ref --verify --quiet "refs/tags/$version"; then
-            [[ "$(git rev-parse "refs/tags/$version^{commit}")" == "$(git rev-parse HEAD)" ]] || {
-              echo "标签 $version 指向另一个提交。"
+            source_commit=$(git rev-parse "refs/tags/$version^{commit}")
+            git merge-base --is-ancestor "$source_commit" HEAD
+            git diff --quiet "$source_commit" HEAD -- . \
+              ':(exclude).github/workflows/android-release.yml' \
+              ':(exclude)scripts/android/**' ':(exclude)docs/ANDROID_RELEASE.md' || {
+              echo "标签 $version 的工程内容与当前提交不同。"
               exit 1
             }
           fi
@@ -67,6 +72,7 @@ jobs:
             fi
           done <<< "$releases"
           {
+            echo "SOURCE_COMMIT=$source_commit"
             echo "VERSION=$version"
             echo "VERSION_CODE=$version_code"
             echo "TITLE=原始人($version)"
