@@ -34,5 +34,6 @@ APK 使用包名 `com.zzh66612345.primitivehuman`，支持 ARM64 和 ARMv7，要
 - [版本管理](docs/VERSIONING.md)
 - [开发进度](docs/PROGRESS.md)
 - [版本变更](CHANGELOG.md)
+- [Android 自动发布](docs/ANDROID_RELEASE.md)
 
 标题字体为 Noto Sans CJK SC 的三字子集 `PrimitiveHumanTitle.otf`，按 [SIL Open Font License 1.1](assets/fonts/OFL.txt) 分发。新增文案时应补充所需字形。
