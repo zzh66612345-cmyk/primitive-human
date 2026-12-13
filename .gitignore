@@ -1,0 +1,19 @@
+# Godot cache and Android export credentials
+/.godot/
+/android/
+/export_credentials.cfg
+/export_presets.local.cfg
+/local.properties
+*.keystore
+*.jks
+
+# Build outputs
+/build/
+*.apk
+*.aab
+
+# Local editor and OS files
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db
