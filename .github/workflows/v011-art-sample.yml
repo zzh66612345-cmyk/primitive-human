@@ -17,8 +17,10 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y blender python3-pil xvfb xauth libgl1-mesa-dri
+          sudo apt-get install -y blender python3-pil python3-numpy xvfb xauth libgl1-mesa-dri
           blender --version
+          blender -b --python-exit-code 1 --python-expr "import numpy; print('BLENDER_NUMPY', numpy.__version__)"
+          /usr/bin/python3 -c "from PIL import Image; print('PIL OK')"
           export XDG_DATA_HOME="$RUNNER_TEMP/godot-data" XDG_CONFIG_HOME="$RUNNER_TEMP/godot-config"
           bash scripts/android/install-godot.sh
           printf '%s\n' "XDG_DATA_HOME=$XDG_DATA_HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" >> "$GITHUB_ENV"
@@ -34,7 +36,7 @@ jobs:
           blender -b --python-exit-code 1 --python scripts/art/prepare_mobile_models.py -- "$RUNNER_TEMP/v011-sources" assets/art/v011/candidates 2>&1 | tee "$RUNNER_TEMP/v011-evidence/blender.log"
           cp assets/art/v011/candidates/model-report.json "$RUNNER_TEMP/v011-evidence/"
           for kind in pine broadleaf rock; do for lod in 0 1 2; do test -s "assets/art/v011/candidates/${kind}_lod${lod}.glb"; done; done
-          python3 scripts/art/make_ground_variation.py assets/art/v011/candidates/ground_variation.png
+          /usr/bin/python3 scripts/art/make_ground_variation.py assets/art/v011/candidates/ground_variation.png
           python3 scripts/map/fetch_surface_maps.py
           godot --headless --editor --import 2>&1 | tee "$RUNNER_TEMP/v011-evidence/import.log"
           if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error' "$RUNNER_TEMP/v011-evidence/import.log"; then exit 1; fi
