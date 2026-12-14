@@ -141,45 +141,72 @@ static func backdrop(world: RefCounted) -> Array:
 	var count := edge * 4
 	var rings := [0.0, 85.0, 160.0, 230.0, 350.0, 490.0, 640.0, 790.0, 1020.0, 1250.0, 1580.0, 1940.0, 2400.0, 2900.0, 3650.0, 4400.0]
 	var corners := [Vector2(-1,-1), Vector2(1,-1), Vector2(1,1), Vector2(-1,1)]
+	var starts := PackedInt32Array()
+	var counts := PackedInt32Array()
 	for row in rings.size():
 		var distance: float = rings[row]
-		for i in count:
-			var side := i / edge
+		# Keep the canonical playable perimeter. Halve outer angular density,
+		# then halve again only if the exact sample grid allows it.
+		var stride: int = 1
+		if row >= 2 and edge % 2 == 0:
+			stride = 2
+		if row >= 5 and edge % 4 == 0:
+			stride = 4
+		if row >= 9 and edge % 8 == 0:
+			stride = 8
+		var ring_count: int = count / stride
+		starts.append(vertices.size())
+		counts.append(ring_count)
+		for j in ring_count:
+			var i: int = j * stride
+			var side: int = i / edge
 			var boundary: Vector2 = corners[side].lerp(corners[(side + 1) % 4], float(i % edge) / edge) * world.half
 			var angle := boundary.angle()
 			var direction := boundary.normalized()
 			var irregular := 1.0 + 0.16 * sin(angle * 5.0 + 1.2) + 0.08 * cos(angle * 9.0 - 1.1)
 			var p := boundary + direction * distance * irregular
 			var h: float = world.visual_height(p.x, p.y)
-			var normal := Vector3.UP
-			if distance <= 230.0:
-				normal = world.normal_at(p.x, p.y)
-			else:
+			if distance > 230.0:
 				var skyline := 68.0 + (sin(angle * 4.0 + 1.1) + sin(angle * 9.0 - 0.8) * 0.46) * 54.0
 				h = lerpf(h, skyline, smoothstep(190.0, 1800.0, distance))
 			vertices.append(Vector3(p.x, h, p.y))
-			normals.append(normal)
-			colours.append(world.ground_colour(p.x, p.y, h, normal.y))
+			normals.append(world.normal_at(p.x,p.y) if row == 0 else Vector3.UP)
+			colours.append(Color.WHITE)
 			uv.append(Vector2(world.bank_distance(p.x, p.y), world.moisture(p.x, p.y)))
-			if row < rings.size() - 1:
-				var a := row * count + i
-				var b := row * count + (i + 1) % count
-				indices.append_array(PackedInt32Array([a, a + count, b + count, a, b + count, b]))
-	# Derive the apron normals from its actual geometry, not the unmodified height
-	# field. Preserve the exact first-ring normals to keep the playable seam intact.
-	for row in range(1, rings.size()):
-		for i in count:
-			var index: int = row * count + i
-			var along: Vector3 = vertices[row * count + (i + 1) % count] - vertices[row * count + (i + count - 1) % count]
-			var radial: Vector3 = vertices[mini(row + 1, rings.size() - 1) * count + i] - vertices[(row - 1) * count + i]
-			var n: Vector3 = along.cross(radial).normalized()
-			if n.y < 0.0:
-				n = -n
-			if n.length_squared() < 0.5:
-				n = Vector3.UP
-			normals[index] = n
-			var p: Vector3 = vertices[index]
-			colours[index] = world.ground_colour(p.x, p.z, p.y, n.y)
+	# Stitch rings with matching angles; at a 2:1 transition use three
+	# triangles for each coarse segment rather than leaving a T-junction.
+	for row in rings.size()-1:
+		var inner: int = counts[row]
+		var outer: int = counts[row+1]
+		var ratio: int = inner / outer
+		for j in outer:
+			var a: int = starts[row] + j * ratio
+			var b: int = starts[row] + ((j+1)*ratio)%inner
+			var c: int = starts[row+1]+j
+			var d: int = starts[row+1]+(j+1)%outer
+			if ratio == 2:
+				var m: int = a+1
+				indices.append_array(PackedInt32Array([a,c,m,m,c,d,m,d,b]))
+			else:
+				indices.append_array(PackedInt32Array([a,c,d,a,d,b]))
+	# Accumulate actual face normals. Preserve the exact inner seam normals.
+	for i in range(count,vertices.size()):
+		normals[i]=Vector3.ZERO
+	for k in range(0,indices.size(),3):
+		var a: int=indices[k]
+		var b: int=indices[k+1]
+		var c: int=indices[k+2]
+		var n: Vector3=(vertices[c]-vertices[a]).cross(vertices[b]-vertices[a])
+		if n.y<0.0:
+			n=-n
+		for index in [a,b,c]:
+			if index>=count:
+				normals[index]+=n
+	for i in vertices.size():
+		if i>=count:
+			normals[i]=normals[i].normalized() if normals[i].length_squared()>0.00001 else Vector3.UP
+		var p: Vector3=vertices[i]
+		colours[i]=world.ground_colour(p.x,p.z,p.y,normals[i].y)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices

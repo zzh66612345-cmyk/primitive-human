@@ -26,9 +26,27 @@ func _run()->void:
 				return
 		elif n.distance_to(Vector3.UP)>0.01:
 			changed+=1
-	if vertices.size()!=edge*16 or changed<edge:
+	if vertices.size()>=edge*8 or vertices.size()<=edge*3 or changed<edge:
 		push_error("Backdrop geometry or normals missing")
 		quit(3)
 		return
-	print("V012_TERRAIN_RESULT vertices=",vertices.size()," nonvertical_normals=",changed," failures=0")
+	var indices: PackedInt32Array=apron[Mesh.ARRAY_INDEX]
+	var edges: Dictionary={}
+	for k in range(0,indices.size(),3):
+		for pair in [[indices[k],indices[k+1]],[indices[k+1],indices[k+2]],[indices[k+2],indices[k]]]:
+			var key:=Vector2i(mini(pair[0],pair[1]),maxi(pair[0],pair[1]))
+			edges[key]=int(edges.get(key,0))+1
+	var boundary:=0
+	for key in edges:
+		if edges[key]==1:
+			boundary+=1
+		elif edges[key]!=2:
+			push_error("Nonmanifold backdrop edge")
+			quit(4)
+			return
+	if boundary!=edge+edge/8:
+		push_error("Unexpected open backdrop seam")
+		quit(5)
+		return
+	print("V012_TERRAIN_RESULT vertices=",vertices.size()," triangles=",indices.size()/3," nonvertical_normals=",changed," failures=0")
 	quit(0)

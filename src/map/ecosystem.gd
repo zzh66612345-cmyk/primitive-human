@@ -318,17 +318,41 @@ static func _model(kind: String, phase: int) -> ArrayMesh:
 		_part(s,rng,Vector3.ZERO,Vector3(0.13,0.17,0.48),Color("#879e92"))
 		Nature._tri(s,Vector3(0,0,-0.25),Vector3(0,0.22,-0.52),Vector3(0,-0.22,-0.52),Color("#526f69"))
 	elif kind == "apple":
-		Nature._wood(s,[Vector3.ZERO,Vector3(0,2.0,0),Vector3(0.1,4.0,0)],[0.25,0.16,0.04],7)
-		for i in 6:
-			var a := i * TAU / 6.0
-			var tip := Vector3(cos(a)*1.8,3.6+sin(i*2.0)*0.55,sin(a)*1.8)
-			Nature._wood(s,[Vector3(0,1.7+i*0.18,0),tip],[0.12,0.025],5)
-			if phase != 3:
-				var leaf := Color("#b48b4d") if phase == 2 else Color("#60834b")
-				_part(s,rng,tip,Vector3(1.05,0.9,1.1),leaf)
-				if phase in [0,2]:
-					for j in 4:
-						_part(s,rng,tip+Vector3(rng.randf_range(-0.8,0.8),-0.65,rng.randf_range(-0.8,0.8)),Vector3.ONE*(0.06 if phase==0 else 0.10),Color("#efd6d1") if phase==0 else Color("#b33b2b"))
+		# A broad, open wild-apple crown, with tapered forks and small leaf
+		# clusters rather than six solid geometric balls. Winter retains wood.
+		var trunk: Array = [Vector3.ZERO,Vector3(-0.09,1.4,0.06),Vector3(0.17,2.65,-0.12),Vector3(0.30,3.5,0.04)]
+		Nature._wood(s,trunk,[0.23,0.17,0.105,0.022],7)
+		var leaf := Color("#aa8546") if phase==2 else Color("#547a3e") if phase==1 else Color("#73954c")
+		for i in 7:
+			var angle: float=i*2.399963+rng.randf_range(-0.22,0.22)
+			var radial:=Vector3(cos(angle),0,sin(angle))
+			var root:=Vector3(0.06,1.35+float(i)*0.26,0.0)
+			var elbow:=root+radial*rng.randf_range(0.65,0.95)+Vector3.UP*0.65
+			var tip:=elbow+radial*rng.randf_range(0.55,0.95)+Vector3.UP*rng.randf_range(0.3,0.8)
+			Nature._wood(s,[root,elbow,tip],[0.10,0.058,0.014],5)
+			for j in 3:
+				var angle2: float=angle+(float(j)-1.0)*0.84
+				var fork:=Vector3(cos(angle2),0.0,sin(angle2))
+				var twig:=elbow.lerp(tip,0.35+0.20*j)+fork*rng.randf_range(0.38,0.72)+Vector3.UP*rng.randf_range(0.25,0.62)
+				Nature._wood(s,[elbow.lerp(tip,0.32+0.20*j),twig],[0.030,0.006],4)
+				if phase==3:
+					continue
+				# Individual groups of tapered leaves use geometry and vertex
+				# colour, retaining the existing shared ecosystem material.
+				for k in 9:
+					var az: float=rng.randf_range(0.0,TAU)
+					var along:=Vector3(cos(az),rng.randf_range(-0.45,0.55),sin(az)).normalized()
+					var side:=along.cross(Vector3.UP).normalized()
+					var p:=twig+Vector3(rng.randf_range(-0.48,0.48),rng.randf_range(-0.25,0.35),rng.randf_range(-0.48,0.48))
+					var length: float=rng.randf_range(0.20,0.43)
+					var tone: Color=leaf.lightened(rng.randf_range(0.0,0.14)).darkened(rng.randf_range(0.0,0.20))
+					Nature._tri(s,p,p+along*length*0.53+side*length*0.32,p+along*length,tone)
+					Nature._tri(s,p,p+along*length,p+along*length*0.53-side*length*0.32,tone.darkened(0.10))
+				if phase==0 or phase==2:
+					var fruit:=twig+Vector3.DOWN*0.17
+					var radius: float=0.07 if phase==0 else 0.11
+					var hue:=Color("#f0d5d6") if phase==0 else Color("#ba4434")
+					Nature._blob(s,fruit,Vector3.ONE*radius,5,3,[hue,hue.darkened(0.18),hue.lightened(0.1)],rng,false)
 	elif kind in ["wheat","barley"]:
 		for i in 7:
 			var p := Vector3(rng.randf_range(-0.30,0.30),0,rng.randf_range(-0.30,0.30))
