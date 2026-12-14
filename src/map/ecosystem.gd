@@ -297,7 +297,7 @@ static func _model(kind: String, phase: int) -> ArrayMesh:
 	if kind in ANIMALS and kind != "fish":
 		var fur: Color = Color({"cow":"#755039","sheep":"#ddd2b9","pig":"#624635","dog":"#bd9360","wolf":"#777b75","rabbit":"#9a8062"}[kind])
 		var scale_f: float = {"cow":1.4,"sheep":0.83,"pig":0.78,"dog":0.58,"wolf":0.78,"rabbit":0.24}[kind]
-		var body := Vector3(0.39, 0.38, 0.78) * scale_f
+		var body: Vector3 = {"cow":Vector3(0.44,0.43,0.82),"sheep":Vector3(0.48,0.44,0.66),"pig":Vector3(0.43,0.39,0.75),"dog":Vector3(0.29,0.32,0.76),"wolf":Vector3(0.32,0.36,0.88),"rabbit":Vector3(0.49,0.56,0.75)}[kind]*scale_f
 		var h := scale_f * 0.72
 		if kind == "rabbit":
 			body = Vector3(0.49, 0.56, 0.75) * scale_f
@@ -308,15 +308,20 @@ static func _model(kind: String, phase: int) -> ArrayMesh:
 		for x in [-0.26, 0.26]:
 			for z in [-0.48, 0.45]:
 				_part(s,rng,Vector3(x*scale_f,h*0.39,z*scale_f),Vector3(0.10,h/scale_f*0.50,0.11)*scale_f,fur.darkened(0.32))
-			var ear_h := 0.53 if kind == "rabbit" else 0.18
+			var ear_h: float = {"rabbit":0.53,"wolf":0.26,"dog":0.19,"pig":0.22,"cow":0.13,"sheep":0.12}[kind]
 			_part(s,rng,Vector3(x*scale_f*0.80,h+(0.28+ear_h)*scale_f,0.70*scale_f),Vector3(0.085,ear_h,0.11)*scale_f,fur.darkened(0.15))
-			if kind in ["cow","sheep"]:
-				_part(s,rng,Vector3(x*scale_f*1.32,h+0.40*scale_f,0.68*scale_f),Vector3(0.17,0.11,0.09)*scale_f,Color("#c0ad8c"))
+			if kind=="cow":
+				Nature._wood(s,[Vector3(x*scale_f,h+0.35*scale_f,0.66*scale_f),Vector3(x*scale_f*1.65,h+0.46*scale_f,0.66*scale_f),Vector3(x*scale_f*2.12,h+0.64*scale_f,0.73*scale_f)],[0.07*scale_f,0.045*scale_f,0.006*scale_f],5)
+			elif kind=="sheep":
+				Nature._wood(s,[Vector3(x*scale_f,h+0.34*scale_f,0.68*scale_f),Vector3(x*scale_f*1.58,h+0.38*scale_f,0.62*scale_f),Vector3(x*scale_f*1.52,h+0.11*scale_f,0.48*scale_f)],[0.085*scale_f,0.061*scale_f,0.01*scale_f],5)
 			_part(s,rng,Vector3(x*scale_f*0.95,h+0.22*scale_f,0.89*scale_f),Vector3.ONE*0.034*scale_f,Color("#201a16"))
 		_part(s,rng,Vector3(0,h+0.04*scale_f,-0.89*scale_f),Vector3(0.09,0.11,0.28)*scale_f,fur.darkened(0.16))
 	elif kind == "fish":
 		_part(s,rng,Vector3.ZERO,Vector3(0.13,0.17,0.48),Color("#879e92"))
 		Nature._tri(s,Vector3(0,0,-0.25),Vector3(0,0.22,-0.52),Vector3(0,-0.22,-0.52),Color("#526f69"))
+		Nature._tri(s,Vector3(0,0.12,0.14),Vector3(0,0.28,-0.07),Vector3(0,0.12,-0.22),Color("#627d75"))
+		for side in [-1.0,1.0]:
+			Nature._tri(s,Vector3(side*0.08,0,0.15),Vector3(side*0.29,-0.04,-0.08),Vector3(side*0.07,0,-0.17),Color("#627d75"))
 	elif kind == "apple":
 		# A broad, open wild-apple crown, with tapered forks and small leaf
 		# clusters rather than six solid geometric balls. Winter retains wood.
@@ -359,6 +364,12 @@ static func _model(kind: String, phase: int) -> ArrayMesh:
 			var h: float = [0.45,0.95,0.38,0.12][phase]
 			var leaf := Color("#718548") if phase==0 else Color("#b6a05a") if phase==1 else Color("#8a7650")
 			Nature._wood(s,[p,p+Vector3(0.02,h,0.01)],[0.025,0.011],4)
+			if phase!=3:
+				for j in 2:
+					var a: float=i*2.399963+j*PI
+					var base:=p+Vector3.UP*h*(0.24+0.22*j)
+					var tip:=base+Vector3(cos(a)*0.23,h*0.30,sin(a)*0.23)
+					Nature._tri(s,base,tip,base+Vector3(-sin(a)*0.035,0.04,cos(a)*0.035),leaf)
 			_part(s,rng,p+Vector3.UP*h,Vector3(0.04,0.12 if phase==1 else 0.06,0.04),leaf)
 			if kind=="barley" and phase==1:
 				for j in 3:
@@ -371,7 +382,13 @@ static func _model(kind: String, phase: int) -> ArrayMesh:
 			var p := Vector3(cos(a)*h*0.65,h,sin(a)*h*0.65)
 			Nature._wood(s,[Vector3.ZERO,p],[0.035,0.014],5)
 			if phase!=3:
-				_part(s,rng,p,Vector3(h*0.58,h*0.46,h*0.61),Color("#758b4c") if phase!=2 else Color("#947d4c"))
+				for j in 5:
+					var theta: float=a+j*2.399963
+					var u:=Vector3(cos(theta),0.15,sin(theta))*h*0.58
+					var v:=Vector3(-sin(theta),0.27,cos(theta))*h*0.30
+					var leaf: Color=Color("#758b4c") if phase!=2 else Color("#947d4c")
+					Nature._tri(s,p-u,p+v,p+u,leaf)
+					Nature._tri(s,p-u,p+u,p-v,leaf.darkened(0.13))
 				if phase==1 or big and phase==2:
 					_part(s,rng,p+Vector3(0,-h*0.28,h*0.42),Vector3.ONE*(0.065 if big else 0.043),Color("#493b83") if big else Color("#b83a32"))
 				elif phase==0:

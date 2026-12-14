@@ -2,7 +2,9 @@ extends SceneTree
 func _initialize()->void:
 	call_deferred("_run")
 func _run()->void:
-	var audio: Node=GameRuntime.audio
+	var audio: Node=load("res://src/ui/services/audio.gd").new()
+	root.add_child(audio)
+	await process_frame
 	audio.start_world_audio()
 	if audio._music.stream==null or audio._music.stream.get_length()<239.0 or not audio._music.stream.loop or audio._ambience.size()!=3:
 		push_error("Missing original score or ambience")
