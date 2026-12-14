@@ -26,3 +26,10 @@
 - Android API 24 软件模拟器通过游戏内 HTTPS 下载 V0.3 测试 APK，校验签名并打开安卓系统安装器。确认安装后，安卓内部版本号从 2 变为 3，首次安装时间保持不变。随后通过真实下载及重启确认 V0.3.1 资源状态，基础 APK 仍为 V0.3。
 - 正式 V0.2 在 [GitHub Actions](https://github.com/zzh66612345-cmyk/primitive-human/actions/runs/49159643103) 构建发布。独立下载 [V0.2 Release APK](https://github.com/zzh66612345-cmyk/primitive-human/releases/tag/V0.2)，验证了文件校验值、版本号 2 及与正式 V0.1 一致的签名证书。
 - 软件模拟器存在 OpenGL 着色器限制，正式 APK 的真机画面仍待验证。生产 HTTPS 渠道需要配置独立公开分发仓库和令牌。
+
+## V0.2.1 · 2026-12-14
+
+- 四个设置分类及持久化已验收。Godot 测试覆盖画质档位、音频通道实时增益、静音与恢复、设置跨进程保存、引擎错误行号、日志脱敏、搜索、TXT 导出、轮换以及上次运行日志。
+- 原 V0.2 内置的旧清单地址返回 404。V0.2.1 正式 APK 改为请求公开 `primitive-human` 的 Releases 清单，使用与 V0.2 相同的包名及签名证书，`versionCode=3`。
+- 旧 V0.2 的 Godot 测试副本指向公开发行的签名兼容清单，从 GitHub 真实下载 PCK，重启后显示 V0.2.1 并确认试运行状态。修复版也从公开 latest 地址完成自动和手动检测，保留旧运行环境中的设置。
+- [正式发布](https://github.com/zzh66612345-cmyk/primitive-human/releases/tag/V0.2.1)包含 APK、PCK、统一清单和旧版测试清单。[Actions](https://github.com/zzh66612345-cmyk/primitive-human/actions/runs/49197163433)及独立回下载验证通过。安卓实体设备上的覆盖安装及运行界面仍待复测。
