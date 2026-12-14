@@ -1,0 +1,73 @@
+name: V0.8 APK差量实际构建测试（不发布）
+
+on:
+  push:
+    branches: [development-v08]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  delta:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: 差量算法单元测试
+        run: python3 tests/test_delta.py
+      - name: 获取固定材质
+        run: python3 scripts/map/fetch_surface_maps.py
+      - name: 安装安卓构建工具和Godot
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export XDG_DATA_HOME="$RUNNER_TEMP/primitive-human-data"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/primitive-human-config"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+          bash scripts/android/install-godot.sh
+          mkdir -p "$XDG_CONFIG_HOME/godot"
+          cat > "$XDG_CONFIG_HOME/godot/editor_settings-4.7.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          SETTINGS
+          printf '%s\n' "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          {
+            echo "JAVA_HOME=$JAVA_HOME"
+            echo "XDG_DATA_HOME=$XDG_DATA_HOME"
+            echo "XDG_CONFIG_HOME=$XDG_CONFIG_HOME"
+            echo "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0"
+          } >> "$GITHUB_ENV"
+      - name: 构建真实APK和差量PCK并验证挂载
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/delta-evidence"
+          # Test runner script is included only in these disposable unsigned exports.
+          sed -i 's/package\/signed=true/package\/signed=false/; s/tests\/\*/tests\/test_delta.py/' export_presets.cfg
+          godot --headless --editor --import 2>&1 | tee "$RUNNER_TEMP/delta-evidence/import.log"
+          godot --headless --export-release Android "$RUNNER_TEMP/base.apk"
+          bash scripts/android/add-installer.sh "$RUNNER_TEMP/base.apk"
+          godot --headless --export-pack Android "$RUNNER_TEMP/base.zip"
+          printf '\nconst DELTA_PROBE := "v08-delta-real"\n' >> src/map/quality.gd
+          printf '{"version":"V0.8.1","base":"V0.8","format":1}\n' > updates/content.json
+          godot --headless --editor --import
+          godot --headless --export-pack Android "$RUNNER_TEMP/target.zip"
+          python3 scripts/update/delta.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/target.zip" "$RUNNER_TEMP/changed.zip" | tee "$RUNNER_TEMP/delta-evidence/changed.json"
+          godot --headless --script scripts/update/pack_delta.gd -- "$RUNNER_TEMP/changed.zip" "$RUNNER_TEMP/test.pck"
+          cd "$RUNNER_TEMP"
+          timeout 45 godot --headless --main-pack "$RUNNER_TEMP/base.zip" --script res://tests/delta_mount_smoke.gd -- "$RUNNER_TEMP/test.pck" 2>&1 | tee "$RUNNER_TEMP/delta-evidence/mount.log"
+          grep -F 'PASS actual exported base mounted changed map script' "$RUNNER_TEMP/delta-evidence/mount.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR' "$RUNNER_TEMP/delta-evidence/"*.log; then exit 1; fi
+          python3 -c 'import os,json; p=os.environ["RUNNER_TEMP"]; a=os.path.getsize(p+"/base.apk"); d=os.path.getsize(p+"/test.pck"); assert d<a; print(json.dumps({"apk_bytes":a,"pck_bytes":d},indent=2))' | tee "$RUNNER_TEMP/delta-evidence/sizes.json"
+      - name: 保存差量测试证据
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: V0.8-delta-evidence
+          path: ${{ runner.temp }}/delta-evidence
+          if-no-files-found: warn

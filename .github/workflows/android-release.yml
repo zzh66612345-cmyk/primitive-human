@@ -143,6 +143,9 @@ jobs:
             echo "PREVIOUS_VERSION_CODE=$previous_code"
           } >> "$GITHUB_ENV"
 
+      - name: 差量算法测试
+        run: python3 tests/test_delta.py
+
       - name: 检查发行签名配置
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -266,7 +269,7 @@ jobs:
           set -euo pipefail
           # Compare the exact published base APK, not a nondeterministic rebuild.
           asset_id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$BASE_APK_RELEASE" |
-            jq -er --arg name "原始人($BASE_VERSION).apk" '[.assets[] | select(.state == "uploaded" and (.name == $name or .label == $name or .name == "'"$BASE_VERSION"'.apk"))] | if length == 1 then .[0].id else error("基础APK缺失") end')
+            jq -er --arg name "原始人($BASE_VERSION).apk" --arg fallback "$BASE_VERSION.apk" '[.assets[] | select(.state == "uploaded" and (.name == $name or .label == $name or .name == $fallback))] | if length == 1 then .[0].id else error("基础APK缺失") end')
           gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" > "$RUNNER_TEMP/base.apk"
           bash scripts/android/verify-apk.sh "$RUNNER_TEMP/base.apk" "$BASE_VERSION" "$(bash scripts/android/version.sh "$BASE_APK_RELEASE")"
           godot --headless --editor --import

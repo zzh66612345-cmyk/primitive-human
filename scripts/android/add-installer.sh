@@ -7,8 +7,9 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/classes" "$work/dex"
 javac --release 8 -classpath "$android_jar" -d "$work/classes" android_bridge/UpdateInstaller.java
-class_file="$work/classes/com/zzh66612345/primitivehuman/UpdateInstaller.class"
-"$tools/d8" --lib "$android_jar" --min-api 24 --output "$work/dex" "$class_file"
+mapfile -t class_files < <(find "$work/classes" -name '*.class' -type f | sort)
+(("${#class_files[@]}" > 0))
+"$tools/d8" --lib "$android_jar" --min-api 24 --output "$work/dex" "${class_files[@]}"
 index=2
 entries=$(unzip -Z1 "$apk")
 while grep -Fxq "classes$index.dex" <<< "$entries"; do

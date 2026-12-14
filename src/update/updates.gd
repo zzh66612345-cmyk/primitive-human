@@ -218,6 +218,11 @@ func _download_complete(dest: String) -> void:
 		var confirmation := "SHA-256、包名、证书及版本号已核对。" if OS.get_name() == "Android" else "SHA-256 已核对；系统安装仅支持安卓。"
 		_trace("INFO", "APK 已准备好", confirmation)
 		_status(confirmation)
+		# Download is explicitly initiated by the player. Ask the OS to install the verified APK.
+		if OS.get_name() == "Android":
+			await get_tree().create_timer(0.6).timeout
+			if phase == Phase.INSTALL:
+				install_apk()
 		return
 	var next_state := _state.duplicate(true)
 	next_state.pending = {"version": offer.version, "manifest": _manifest}
@@ -254,7 +259,7 @@ func install_apk() -> void:
 		_download_error("APK 校验失败，请重新下载。")
 		return
 	var result := AndroidInstall.open_installer(_final_path, offer.version_code)
-	var level := "INFO" if result.begins_with("请") else "WARN"
+	var level := "INFO" if result.begins_with("请") or result.begins_with("已请求") or result.begins_with("安装请求") else "WARN"
 	_trace(level, "安卓安装交接", result)
 	_status(result)
 

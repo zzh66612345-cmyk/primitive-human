@@ -21,6 +21,8 @@ func _initialize() -> void:
 		var allowed := path == "updates/content.json" or path == ".godot/uid_cache.bin"
 		for prefix in ["src/map/", "src/ui/", "assets/", ".godot/imported/", ".godot/exported/"]:
 			allowed = allowed or path.begins_with(prefix)
+		if path.begins_with("src/ui/services/") or path.begins_with("src/ui/theme.") or path.begins_with("src/ui/modal."):
+			allowed = false
 		if not allowed or pack.add_file_from_buffer("res://" + path, archive.read_file(path)) != OK:
 			quit(5)
 			return

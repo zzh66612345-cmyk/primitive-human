@@ -194,7 +194,7 @@ func _refresh_update_modal() -> void:
 			modal.show_message("资源更新已下载", Updates.message, "立即重启", Updates.restart,
 				"退出并手动重启", func(): get_tree().quit())
 		Updates.Phase.INSTALL:
-			modal.show_message("APK 下载完成", Updates.message, "打开系统安装",
+			modal.show_message("APK 下载完成", Updates.message, "请求安装",
 				func():
 					Updates.install_apk()
 					_show_notice("安卓安装", Updates.message),
@@ -219,7 +219,7 @@ func _refresh_update() -> void:
 		details_label.text = "%s · %s · %s\n%s" % [update.version, type_name, String.humanize_size(update.size), update.notes]
 	check_button.disabled = Updates.phase in [Updates.Phase.CHECKING, Updates.Phase.DOWNLOADING, Updates.Phase.RESTART, Updates.Phase.INSTALL]
 	download_button.visible = not update.is_empty() and Updates.phase != Updates.Phase.DOWNLOADING
-	download_button.text = "重启游戏" if Updates.phase == Updates.Phase.RESTART else ("打开安装界面" if Updates.phase == Updates.Phase.INSTALL else ("下载差量资源" if update.get("kind") == "pck" else "下载完整APK"))
+	download_button.text = "重启游戏" if Updates.phase == Updates.Phase.RESTART else ("重试安装" if Updates.phase == Updates.Phase.INSTALL else ("下载差量资源" if update.get("kind") == "pck" else "下载完整APK"))
 	cancel_button.visible = Updates.phase in [Updates.Phase.DOWNLOADING, Updates.Phase.RESTART]
 	cancel_button.text = "退出并手动重启" if Updates.phase == Updates.Phase.RESTART else "取消下载"
 	progress_bar.visible = Updates.phase == Updates.Phase.DOWNLOADING

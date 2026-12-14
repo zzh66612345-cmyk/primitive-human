@@ -1,6 +1,14 @@
 package com.zzh66612345.primitivehuman;
 
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
+import android.content.pm.PackageInstaller;
+import android.util.Log;
+import android.widget.Toast;
+import java.io.FileInputStream;
+import java.io.OutputStream;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -17,6 +25,8 @@ public final class UpdateInstaller {
     private static final String PACKAGE = "com.zzh66612345.primitivehuman";
     private static final String CERT_SHA256 =
         "90f33b2422246322aff9c00e444064b098d6065935690afec210ae65968e400e";
+
+    private static volatile boolean installing = false;
 
     private UpdateInstaller() {}
 
@@ -60,6 +70,9 @@ public final class UpdateInstaller {
                 activity.startActivity(permission);
                 return "请允许此应用安装更新，返回后再次打开安装界面。";
             }
+            if (Build.VERSION.SDK_INT >= 31) {
+                return requestSession(activity, privateApk(activity, path));
+            }
             Class<?> provider = Class.forName("androidx.core.content.FileProvider");
             Uri uri = (Uri) provider.getMethod("getUriForFile", Context.class, String.class, File.class)
                 .invoke(null, activity, PACKAGE + ".fileprovider", privateApk(activity, path));
@@ -71,6 +84,83 @@ public final class UpdateInstaller {
         } catch (Exception error) {
             return "未能打开安卓安装界面。请确认此设备允许安装应用更新。";
         }
+    }
+
+    // System decides whether a confirmation is required. Never bypass that decision.
+    private static synchronized String requestSession(Activity activity, File apk) {
+        if (installing) return "安装请求已提交，请勿重复操作。";
+        installing = true;
+        final Context context = activity.getApplicationContext();
+        new Thread(() -> {
+            PackageInstaller installer = context.getPackageManager().getPackageInstaller();
+            int sessionId = -1;
+            BroadcastReceiver receiver = null;
+            try {
+                PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+                    PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                params.setAppPackageName(PACKAGE);
+                params.setSize(apk.length());
+                params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+                sessionId = installer.createSession(params);
+                final String action = PACKAGE + ".INSTALL_RESULT." + java.util.UUID.randomUUID();
+                receiver = new BroadcastReceiver() {
+                    @Override public void onReceive(Context ctx, Intent intent) {
+                        if (!action.equals(intent.getAction())) return;
+                        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+                        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                            Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                            if (confirm != null) {
+                                try {
+                                    activity.startActivity(confirm);
+                                    return;
+                                } catch (Exception error) {
+                                    Log.w("PrimitiveUpdate", "System confirmation unavailable");
+                                }
+                            }
+                        }
+                        installing = false;
+                        try { ctx.unregisterReceiver(this); } catch (Exception ignored) {}
+                        notifyResult(activity, status == PackageInstaller.STATUS_SUCCESS
+                            ? "安装已完成，请重新打开游戏。"
+                            : "系统安装未完成（状态 " + status + "），可返回重试。");
+                    }
+                };
+                IntentFilter filter = new IntentFilter(action);
+                if (Build.VERSION.SDK_INT >= 33) {
+                    context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+                } else {
+                    context.registerReceiver(receiver, filter);
+                }
+                Intent callback = new Intent(action).setPackage(PACKAGE);
+                PendingIntent pending = PendingIntent.getBroadcast(context, sessionId, callback,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+                try (PackageInstaller.Session session = installer.openSession(sessionId);
+                     FileInputStream input = new FileInputStream(apk)) {
+                    try (OutputStream output = session.openWrite("base.apk", 0, apk.length())) {
+                        byte[] buffer = new byte[128 * 1024];
+                        int count;
+                        while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                        session.fsync(output);
+                    }
+                    session.commit(pending.getIntentSender());
+                }
+            } catch (Exception error) {
+                installing = false;
+                if (sessionId != -1) {
+                    try { installer.abandonSession(sessionId); } catch (Exception ignored) {}
+                }
+                if (receiver != null) {
+                    try { context.unregisterReceiver(receiver); } catch (Exception ignored) {}
+                }
+                Log.w("PrimitiveUpdate", "Install session failed: " + error.getClass().getSimpleName());
+                notifyResult(activity, "无法提交安卓安装请求，请检查系统安装权限后重试。");
+            }
+        }, "PrimitivePackageInstaller").start();
+        return "已请求系统安装。若设备需要确认，请按系统提示操作。";
+    }
+
+    private static void notifyResult(Activity activity, String message) {
+        activity.runOnUiThread(() -> Toast.makeText(activity, message, Toast.LENGTH_LONG).show());
     }
 
     private static File privateApk(Activity activity, String path) throws Exception {
