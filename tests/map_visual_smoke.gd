@@ -23,6 +23,10 @@ func _run() -> void:
 		push_error("map visual build timed out")
 		quit(1)
 		return
+	if not page.stream.surface_maps_ready:
+		push_error("Required terrain texture maps did not load; reject visual preview.")
+		quit(1)
+		return
 	page._select_quality(2,false)
 	page.stream.ecosystem.speed = 0.0
 	page.stream.ecosystem.weather = 0
@@ -46,6 +50,13 @@ func _run() -> void:
 	page.stream.ecosystem.weather = 0
 	page.stream._apply_climate()
 	await _capture("04-winter-valley",Vector2(0,80),610.0,-0.60,48.0)
+	page.stream.ecosystem.set_day(0.0)
+	page.stream.ecosystem.weather = 0
+	page.stream._apply_climate()
+	page._select_quality(0,false)
+	await _capture("05-low-quality",forest,50.0,1.1,34.0)
+	page._select_quality(3,false)
+	await _capture("06-ultra-quality",forest,50.0,1.1,34.0)
 	quit(int(failed))
 
 func _capture(name: String, target: Vector2, distance: float, yaw: float, pitch: float) -> void:

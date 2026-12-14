@@ -7,6 +7,9 @@
 *.keystore
 *.jks
 
+# Downloaded CC0 map material files (reproducible from scripts/map/fetch_surface_maps.py)
+/assets/terrain/v07/
+
 # Build outputs
 /build/
 *.apk

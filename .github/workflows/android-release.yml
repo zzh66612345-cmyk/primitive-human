@@ -180,6 +180,10 @@ jobs:
             echo "ANDROID_BUILD_TOOLS=$android_tools"
           } >> "$GITHUB_ENV"
 
+      - name: 获取V0.7地图材质
+        if: env.UPDATE_KIND != 'pck'
+        run: python3 scripts/map/fetch_surface_maps.py
+
       - name: 编译并导出 APK
         if: env.UPDATE_KIND != 'pck'
         run: |
@@ -191,7 +195,7 @@ jobs:
           XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 45 godot --headless --script res://tests/settings_smoke.gd
           XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 30 godot --headless --script res://tests/settings_smoke.gd -- reload
           XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 30 godot --headless --fixed-fps 60 --script res://tests/theme_smoke.gd
-          if [[ "$VERSION" == V0.3 || "$VERSION" == V0.4 || "$VERSION" == V0.5 || "$VERSION" == V0.6 ]]; then
+          if [[ "$VERSION" == V0.3 || "$VERSION" == V0.4 || "$VERSION" == V0.5 || "$VERSION" == V0.6 || "$VERSION" == V0.7 ]]; then
             XDG_DATA_HOME="$RUNNER_TEMP/map-smoke" timeout 70 godot --headless --script res://tests/map_smoke.gd
           fi
           jq -cn --arg version "$VERSION" --arg base "$BASE_VERSION" \
@@ -199,8 +203,8 @@ jobs:
           godot --headless --export-release Android "$RUNNER_TEMP/unsigned.apk"
           bash scripts/android/add-installer.sh "$RUNNER_TEMP/unsigned.apk"
 
-      - name: V0.6 地图图形渲染验收
-        if: env.VERSION == 'V0.6'
+      - name: V0.7 地图图形渲染验收
+        if: env.VERSION == 'V0.7'
         run: |
           set -euo pipefail
           if ! command -v xvfb-run >/dev/null || ! command -v xauth >/dev/null; then
@@ -218,10 +222,10 @@ jobs:
           fi
 
       - name: 保存地图渲染截图
-        if: always() && env.VERSION == 'V0.6'
+        if: always() && env.VERSION == 'V0.7'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: V0.6-map-visual
+          name: V0.7-map-visual
           path: ${{ runner.temp }}/map-visual
           if-no-files-found: warn
 

@@ -1,0 +1,56 @@
+name: V0.7 地图预览（不发布APK）
+
+on:
+  push:
+    branches: [map-visual-v07]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: 下载并校验CC0材质
+        run: python3 scripts/map/fetch_surface_maps.py
+      - name: 安装与项目一致的Godot图形引擎
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/godot-preview" "$RUNNER_TEMP/map-visual"
+          cd "$RUNNER_TEMP/godot-preview"
+          name=Godot_v4.7.2-stable_linux.x86_64
+          curl -fLsS --retry 3 -o editor.zip "https://github.com/godotengine/godot/releases/download/4.7.2-stable/$name.zip"
+          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  editor.zip" | sha256sum -c -
+          unzip -q editor.zip "$name"
+          chmod +x "$name"
+          ln -s "$name" godot
+          echo "$RUNNER_TEMP/godot-preview" >> "$GITHUB_PATH"
+          if ! command -v xvfb-run >/dev/null || ! command -v xauth >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          fi
+      - name: 导入并运行图形预览
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME="$RUNNER_TEMP/map-preview-data"
+          export PRIMITIVE_MAP_CAPTURE="$RUNNER_TEMP/map-visual"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          mkdir -p "$PRIMITIVE_MAP_CAPTURE"
+          cp assets/terrain/v07/manifest.json "$PRIMITIVE_MAP_CAPTURE/materials.json"
+          godot --headless --editor --import 2>&1 | tee "$PRIMITIVE_MAP_CAPTURE/import.log"
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --script res://tests/map_visual_smoke.gd 2>&1 | tee "$PRIMITIVE_MAP_CAPTURE/render.log"
+          if grep -Ei 'shader (compilation|compile) (failed|error)|SHADER ERROR|SCRIPT ERROR' "$PRIMITIVE_MAP_CAPTURE/"*.log; then
+            exit 1
+          fi
+      - name: 保存真实游戏渲染截图
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: V0.7-map-preview
+          path: ${{ runner.temp }}/map-visual
+          if-no-files-found: warn

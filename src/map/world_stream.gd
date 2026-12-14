@@ -45,6 +45,7 @@ var _sun: DirectionalLight3D
 var ecosystem: Node3D
 var _flora_materials := {}
 var _sky_material: ShaderMaterial
+var surface_maps_ready := false
 
 func begin(seed_value: int, quality_value: int, settings: Resource = null) -> void:
 	if settings == null:
@@ -56,6 +57,7 @@ func begin(seed_value: int, quality_value: int, settings: Resource = null) -> vo
 	world = Data.new(settings, seed_value)
 	_terrain_material.shader = GROUND_SHADER
 	_terrain_material.set_shader_parameter("map_half", world.half)
+	_load_surface_maps()
 	_water_material.shader = WATER_SHADER
 	_prop_material.vertex_color_use_as_albedo = true
 	_prop_material.roughness = 0.92
@@ -68,6 +70,27 @@ func begin(seed_value: int, quality_value: int, settings: Resource = null) -> vo
 	GameRuntime.log_event("INFO", "地图生成", "开始生成 2×2 公里地形，生成器版本 %d" % Config.GENERATOR_VERSION)
 	if _thread.start(_prepare) != OK:
 		generation_failed.emit("无法启动地图生成线程。")
+
+func _load_surface_maps() -> void:
+	var names := {
+		"grass_albedo":"grass_color", "soil_albedo":"soil_color", "rock_albedo":"rock_color",
+		"grass_normal":"grass_normal", "soil_normal":"soil_normal"
+	}
+	for uniform in names:
+		var path := "res://assets/terrain/v07/%s.jpg" % names[uniform]
+		if not ResourceLoader.exists(path):
+			GameRuntime.log_event("WARN","地图材质","缺少 "+path+"；使用兼容材质，不能作为美术验收")
+			_terrain_material.set_shader_parameter("use_surface_maps",false)
+			return
+		var tex := load(path) as Texture2D
+		if tex == null:
+			GameRuntime.log_event("WARN","地图材质","无法导入 "+path)
+			_terrain_material.set_shader_parameter("use_surface_maps",false)
+			return
+		_terrain_material.set_shader_parameter(uniform,tex)
+	surface_maps_ready = true
+	_terrain_material.set_shader_parameter("use_surface_maps",true)
+	GameRuntime.log_event("INFO","地图材质","已加载真实来源的地表色彩与法线贴图")
 
 func apply_quality(value: int) -> void:
 	quality_index = clampi(value, 0, 3)
@@ -208,8 +231,8 @@ func _add_environment() -> void:
 	sky.sky_material = _sky_material
 	_environment.sky = sky
 	_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_environment.ambient_light_color = Color("#dce5ee")
-	_environment.fog_enabled = true
+	_environment.ambient_light_color = Color("#c4d0df")
+	_environment.fog_enabled = false
 	_environment.fog_light_color = Color("#a9afa2")
 	_environment.fog_sun_scatter = 0.03
 	_environment.fog_aerial_perspective = 0.08
@@ -241,10 +264,13 @@ func _apply_climate() -> void:
 		var mat: StandardMaterial3D = _flora_materials[type]
 		mat.albedo_color = Color.WHITE if type in ["rock","pine"] else tint
 	var sun_factor: float = [1.0,0.76,0.52,0.66,0.66,0.40][weather]
-	_sun.light_energy = [1.04,1.14,0.93,0.82][season] * sun_factor
+	_sun.light_energy = [0.90,1.00,0.83,0.72][season] * sun_factor
 	_sun.light_color = Color("#e9efff") if season==3 else Color("#fff2d8")
-	_environment.ambient_light_energy = _profile.ambient * (0.91 if weather==5 else 1.0)
-	_environment.fog_density = _profile.fog * [1.0,1.22,1.85,4.0,2.05,2.65][weather]
+	_environment.ambient_light_energy = _profile.ambient * (0.78 if weather==5 else 0.85)
+	# No global haze in clear or overcast conditions. Fog weather retains reduced fog.
+	_environment.fog_enabled = weather in [2,3,4,5]
+	_environment.fog_density = _profile.fog * [0.0,0.0,0.42,1.85,0.48,0.70][weather]
+	_environment.fog_sky_affect = 0.0
 	_environment.fog_light_color = Color("#b0c0ce") if season==3 else Color("#a6b5b4")
 	_sky_material.set_shader_parameter("zenith",Color("#3d78b1") if weather==0 else Color("#637e96") if weather!=5 else Color("#3d4b60"))
 	_sky_material.set_shader_parameter("horizon",Color("#bacfdb") if weather==0 else Color("#acb9c1"))
