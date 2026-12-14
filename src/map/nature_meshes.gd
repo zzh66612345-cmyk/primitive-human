@@ -108,7 +108,7 @@ static func _conifer(s: SurfaceTool, rng: RandomNumberGenerator, detail: bool) -
 				var colour: Color = shades[(i+j+k)%shades.size()]
 				# Narrow tapered needle sprays leave gaps between branches.
 				for sign_value in [-1.0,1.0]:
-					var end := centre+side*width*sign_value+forward+Vector3.UP*width*0.22
+					var end: Vector3 = centre+side*width*float(sign_value)+forward+Vector3.UP*width*0.22
 					_tri(s,centre,centre+forward*0.82,end,colour)
 					_tri(s,centre, end,centre+forward*0.35+Vector3.DOWN*width*0.25,colour*0.87)
 				_tri(s,centre-side*width*0.24,centre+side*width*0.24,centre+forward*1.3+Vector3.UP*width*0.63,colour*1.05)

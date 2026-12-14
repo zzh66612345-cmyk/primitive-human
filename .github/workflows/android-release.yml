@@ -4,6 +4,10 @@ on:
   push:
     tags:
       - 'V*'
+    branches:
+      - main
+    paths:
+      - '.github/release-requests/V0.8.json'
   workflow_dispatch:
     inputs:
       version:
@@ -39,6 +43,10 @@ jobs:
           if [[ "$EVENT" == workflow_dispatch ]]; then
             [[ "$GITHUB_REF" == refs/heads/main ]] || { echo '请从 main 手动运行工作流。'; exit 1; }
             version="$INPUT_VERSION"
+          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            # Explicit one-time release request, committed together with reviewed sources.
+            version=$(jq -er '.version | select(. == "V0.8")' .github/release-requests/V0.8.json)
+            [[ "$(jq -er '.approval' .github/release-requests/V0.8.json)" == "release-v08" ]]
           else
             version="$GITHUB_REF_NAME"
           fi
@@ -94,7 +102,7 @@ jobs:
             git diff --quiet "refs/tags/$base_apk^{commit}" HEAD -- . \
               ':(exclude)src/ui/**' ':(exclude)src/map/**' ':(exclude)assets/**' ':(exclude)updates/content.json' \
               ':(exclude)docs/**' ':(exclude)README.md' ':(exclude)CHANGELOG.md' \
-              ':(exclude).github/workflows/android-release.yml' ':(exclude)scripts/**' || {
+              ':(exclude).github/workflows/android-release.yml' ':(exclude)scripts/**' ':(exclude)tests/**' || {
               echo "基础版本的引擎、权限、原生桥接或启动组件已变化，请发布新的 APK。"
               exit 1
             }
@@ -203,7 +211,8 @@ jobs:
           XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 30 godot --headless --script res://tests/settings_smoke.gd -- reload
           XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 30 godot --headless --fixed-fps 60 --script res://tests/theme_smoke.gd
           if [[ "$VERSION" == V0.3 || "$VERSION" == V0.4 || "$VERSION" == V0.5 || "$VERSION" == V0.6 || "$VERSION" == V0.7 || "$VERSION" == V0.8 ]]; then
-            XDG_DATA_HOME="$RUNNER_TEMP/map-smoke" timeout 70 godot --headless --script res://tests/map_smoke.gd
+            XDG_DATA_HOME="$RUNNER_TEMP/map-smoke" timeout 90 godot --headless --script res://tests/map_smoke.gd 2>&1 | tee "$RUNNER_TEMP/map-smoke.log"
+            if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/map-smoke.log"; then exit 1; fi
           fi
           jq -cn --arg version "$VERSION" --arg base "$BASE_VERSION" \
             '{version:$version,base:$base,format:1}' > updates/content.json

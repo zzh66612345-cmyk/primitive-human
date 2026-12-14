@@ -45,6 +45,8 @@ jobs:
           mkdir -p "$PRIMITIVE_MAP_CAPTURE"
           cp assets/terrain/v07/manifest.json "$PRIMITIVE_MAP_CAPTURE/materials.json"
           godot --headless --editor --import 2>&1 | tee "$PRIMITIVE_MAP_CAPTURE/import.log"
+          timeout 90 godot --headless --script res://tests/map_smoke.gd 2>&1 | tee "$PRIMITIVE_MAP_CAPTURE/smoke.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$PRIMITIVE_MAP_CAPTURE/smoke.log"; then exit 1; fi
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --script res://tests/map_visual_smoke.gd 2>&1 | tee "$PRIMITIVE_MAP_CAPTURE/render.log"
           if grep -Ei 'shader (compilation|compile) (failed|error)|SHADER ERROR|SCRIPT ERROR' "$PRIMITIVE_MAP_CAPTURE/"*.log; then
             exit 1
