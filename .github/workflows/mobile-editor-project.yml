@@ -1,0 +1,64 @@
+name: V0.11 complete mobile Godot project
+on:
+  push:
+    branches: [mobile-editor-v011]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: '412e5e34e18ee0fbc4b537ef798544896fee294e'
+          persist-credentials: false
+      - name: Restore exact released art and terrain textures
+        run: |
+          set -euo pipefail
+          bash scripts/art/restore_v011_release_assets.sh
+          python3 scripts/map/fetch_surface_maps.py
+          python3 scripts/art/verify_frozen_assets.py
+      - name: Assemble self-contained editable project
+        run: |
+          set -euo pipefail
+          test -s project.godot
+          mkdir -p "$RUNNER_TEMP/package"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/package"
+          cp -a assets/. "$RUNNER_TEMP/package/assets/"
+          rm -rf "$RUNNER_TEMP/package/.github" "$RUNNER_TEMP/package/.godot"
+          cat > "$RUNNER_TEMP/package/手机导入说明.txt" <<'GUIDE'
+          原始人(V0.11) Godot 完整工程（未改动正式游戏）
+          将 ZIP 解压到手机 Documents/PrimitiveHumanV011，导入 project.godot。
+          首次打开需要等待模型和纹理导入。点击运行可预览现有游戏。
+          原游戏基于 Godot 4.7.2，4.8 编辑器的兼容性须在本机验证。
+          地图由 src/map 下的程序动态生成，不是一个预先铺好的静态场景。
+          暂无触屏地形雕刻工具；请先备份工程，勿直接替换正式发布分支。
+          包含正式版已锁定的 CC0 模型和纹理，不含签名密钥及玩家存档。
+          GUIDE
+          cd "$RUNNER_TEMP/package"
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile, os
+          files=[p for p in Path(".").rglob("*") if p.is_file()]
+          required=["project.godot","assets/art/v011/candidates/ground_variation.png","assets/terrain/v07/grass_color.jpg","assets/terrain/v07/grass_normal.jpg","assets/terrain/v07/soil_color.jpg","assets/terrain/v07/soil_normal.jpg","assets/terrain/v07/rock_color.jpg"]
+          required += [f"assets/art/v011/candidates/{k}_lod{i}.glb" for k in ("pine","broadleaf","rock") for i in range(3)]
+          for p in required:
+              assert Path(p).is_file() and Path(p).stat().st_size>0,p
+          output=Path(os.environ["RUNNER_TEMP"])/"PrimitiveHuman-V0.11-Godot.zip"
+          with zipfile.ZipFile(output,"w",zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+              for p in sorted(files):
+                  assert not p.name.endswith((".p12",".jks",".keystore")) and ".git" not in p.parts
+                  z.write(p,p.as_posix())
+          with zipfile.ZipFile(output) as z:
+              assert z.testzip() is None and "project.godot" in z.namelist()
+          print("MOBILE_EDITOR_PROJECT_READY",output.stat().st_size,len(files))
+          PY
+      - name: Upload complete project
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: PrimitiveHuman-V0.11-Godot
+          path: ${{ runner.temp }}/PrimitiveHuman-V0.11-Godot.zip
+          if-no-files-found: error
+          compression-level: 0
