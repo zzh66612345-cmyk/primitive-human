@@ -1,0 +1,103 @@
+name: V0.11 verify and repair signed update channel
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/v011-update-channel-repair.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: primitive-human-android-release
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ANDROID_SIGNING_CERT_SHA256: 90f33b2422246322aff9c00e444064b098d6065935690afec210ae65968e400e
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify existing public APK and signed update metadata
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/verified"
+          mkdir -p "$root"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/V0.11" > "$root/release.json"
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name | grep -Fx V0.11
+          jq -e '.tag_name=="V0.11" and .draft==false and .prerelease==false' "$root/release.json"
+          url=$(jq -er '[.assets[]|select(.name=="V0.11.apk" and .state=="uploaded" and .size==125183499 and .digest=="sha256:ac5be8505ea41c6d2a3b8e4b2179752e336fee4411a778837047eec74ff50e38")]|if length==1 then .[0].browser_download_url else error("APK mismatch") end' "$root/release.json")
+          [[ "$url" == "https://github.com/$GITHUB_REPOSITORY/releases/download/V0.11/V0.11.apk" ]]
+          public_get() { curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' "$@"; }
+          public_get "$url" -o "$root/V0.11.apk"
+          echo "ac5be8505ea41c6d2a3b8e4b2179752e336fee4411a778837047eec74ff50e38  $root/V0.11.apk" | sha256sum -c -
+          public_get "https://github.com/$GITHUB_REPOSITORY/releases/download/V0.11/v011-reviewed-art.zip" -o "$root/art.zip"
+          echo "e654445e3e357892f5b18c59550e072b5bfa6ca7e22142bfa1d9ccddb4e2df15  $root/art.zip" | sha256sum -c -
+          old=$(jq -er '[.assets[]|select(.name=="update.json" and .state=="uploaded")]|if length==1 then .[0].id else error("manifest missing") end' "$root/release.json")
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$old" > "$root/original.json"
+          python3 scripts/update/manifest.py unwrap "$root/original.json" "$root/original-payload.json" "$root/original.sig"
+          openssl dgst -sha256 -verify updates/public-key.pem -signature "$root/original.sig" "$root/original-payload.json"
+          jq '.updates[0]|{kind,version,version_code,package,url,size,sha256}' "$root/original-payload.json"
+          # Fail closed on any unexpected version, payload digest or package. Only URL repair is authorized.
+          jq -e '.format==1 and (.updates|length)==1 and (.updates[0]|.kind=="apk" and .version=="V0.11" and .version_code==13 and .package=="com.zzh66612345.primitivehuman" and .size==125183499 and .sha256=="ac5be8505ea41c6d2a3b8e4b2179752e336fee4411a778837047eec74ff50e38")' "$root/original-payload.json"
+          if jq -e --arg url "$url" '.updates[0].url==$url' "$root/original-payload.json"; then
+            echo REPAIR_REQUIRED=false >> "$GITHUB_ENV"
+          else
+            jq -c --arg url "$url" '.updates[0].url=$url' "$root/original-payload.json" > "$root/repaired-payload.json"
+            echo REPAIR_REQUIRED=true >> "$GITHUB_ENV"
+          fi
+          echo "OLD_MANIFEST_ID=$old" >> "$GITHUB_ENV"
+          echo "RELEASE_ID=$(jq -er .id "$root/release.json")" >> "$GITHUB_ENV"
+          export ANDROID_BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;36.0.0"
+          bash scripts/android/verify-apk.sh "$root/V0.11.apk" V0.11 13
+      - name: Repair only incorrect signed APK URL
+        if: env.REPAIR_REQUIRED == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/verified"
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$key"
+          java scripts/update/ManifestSignature.java "$key" "$root/repaired-payload.json" "$root/repaired.sig"
+          openssl dgst -sha256 -verify updates/public-key.pem -signature "$root/repaired.sig" "$root/repaired-payload.json"
+          python3 scripts/update/manifest.py wrap "$root/repaired-payload.json" "$root/repaired.sig" "$root/repaired.json"
+          # Stage a verified replacement under a temporary name. Keep original for rollback.
+          assets="repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets"
+          stage="update-v011-repair-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+          backup="update-v011-original-$OLD_MANIFEST_ID.json"
+          fresh=$(curl --fail-with-body --silent --show-error --max-time 120 --config <(printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN") --header 'Content-Type: application/json' --data-binary "@$root/repaired.json" "https://uploads.github.com/$assets?name=$stage" | jq -er .id)
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$fresh" > "$root/staged.json"
+          cmp "$root/repaired.json" "$root/staged.json"
+          old="repos/$GITHUB_REPOSITORY/releases/assets/$OLD_MANIFEST_ID"
+          new="repos/$GITHUB_REPOSITORY/releases/assets/$fresh"
+          gh api --method PATCH "$old" -f "name=$backup" --jq .name | grep -Fx "$backup"
+          if ! gh api --method PATCH "$new" -f name=update.json --jq .name | grep -Fx update.json; then
+            gh api --method PATCH "$old" -f name=update.json --jq .name
+            exit 1
+          fi
+          echo V011_UPDATE_URL_REPAIRED
+      - name: Verify actual anonymous game update channel
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/verified"
+          base="https://github.com/$GITHUB_REPOSITORY/releases"
+          public_get() { curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 4 --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' "$@"; }
+          public_get "$base/download/V0.11/update.json" -o "$root/tag.json"
+          public_get "$base/latest/download/update.json" -o "$root/latest.json"
+          cmp "$root/tag.json" "$root/latest.json"
+          python3 scripts/update/manifest.py unwrap "$root/tag.json" "$root/public-payload.json" "$root/public.sig"
+          openssl dgst -sha256 -verify updates/public-key.pem -signature "$root/public.sig" "$root/public-payload.json"
+          jq -e --arg url "$base/download/V0.11/V0.11.apk" '.format==1 and (.updates|length)==1 and (.updates[0]|.version=="V0.11" and .kind=="apk" and .version_code==13 and .package=="com.zzh66612345.primitivehuman" and .url==$url and .size==125183499 and .sha256=="ac5be8505ea41c6d2a3b8e4b2179752e336fee4411a778837047eec74ff50e38")' "$root/public-payload.json"
+          code=$(public_get --range 0-31 -w '%{http_code}' -o "$root/partial" "$base/download/V0.11/V0.11.apk")
+          [[ "$code" == 206 && "$(wc -c < "$root/partial")" == 32 ]]
+          head -c 32 "$root/V0.11.apk" | cmp - "$root/partial"
+          echo V011_PUBLIC_RELEASE_VERIFIED
