@@ -52,6 +52,12 @@ func _run() -> void:
 				correct_habitat = correct_habitat and (world.water_info(p.x,p.z).wet == (kind == "fish"))
 			expect(correct_habitat, "land or water placement " + kind)
 		var original_count: int = eco.total_count()
+		for kind in eco.records:
+			var target: Vector3 = eco.nearest(kind, Vector2.ZERO)
+			expect(target != Vector3.INF, "species can be located " + kind)
+			if target != Vector3.INF:
+				eco.advance(0.2,target,3)
+				expect(int(eco.visible_counts.get(kind,0)) > 0 and eco.batches[kind].visible_instance_count > 0, "species has visible mesh instances " + kind)
 		eco.speed = 0.0
 		for season in 4:
 			eco.set_day(season * 30.0)

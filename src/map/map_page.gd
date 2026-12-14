@@ -28,6 +28,11 @@ var _returning := false
 var climate_label: Label
 var weather_overlay: Control
 var _precip_time := 0.0
+var species_select: OptionButton
+var species_marker: Control
+var species_info: Label
+var _selected_species := "cow"
+var _show_species := true
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -62,6 +67,11 @@ func _make_view() -> void:
 	weather_overlay.mouse_filter = MOUSE_FILTER_IGNORE
 	weather_overlay.draw.connect(_draw_precipitation)
 	add_child(weather_overlay)
+	species_marker = Control.new()
+	species_marker.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	species_marker.mouse_filter = MOUSE_FILTER_IGNORE
+	species_marker.draw.connect(_draw_species)
+	add_child(species_marker)
 	stream = Stream.new()
 	world_view.add_child(stream)
 	camera = Camera3D.new()
@@ -94,6 +104,20 @@ func _make_hud() -> void:
 	climate_label.add_theme_constant_override("shadow_offset_x", 1)
 	climate_label.add_theme_constant_override("shadow_offset_y", 2)
 	hud.add_child(climate_label)
+	species_select = OptionButton.new()
+	species_select.custom_minimum_size = Vector2(130,44)
+	species_select.add_item("物种定位")
+	var catalogue: Dictionary = preload("res://src/map/ecosystem.gd").SPECIES
+	for kind in catalogue:
+		species_select.add_item(str(catalogue[kind][0]))
+		species_select.set_item_metadata(species_select.item_count - 1, kind)
+	species_select.item_selected.connect(_locate_species)
+	hud.add_child(species_select)
+	var markers := CheckButton.new()
+	markers.text = "标识"
+	markers.button_pressed = true
+	markers.toggled.connect(func(enabled: bool): _show_species = enabled)
+	hud.add_child(markers)
 	var spacer := Control.new()
 	spacer.mouse_filter = MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -120,6 +144,11 @@ func _make_hud() -> void:
 	var debug_stack := VBoxContainer.new()
 	panel.add_child(debug_stack)
 	debug_stack.add_child(diagnostics)
+	species_info = Label.new()
+	species_info.custom_minimum_size.x = 300
+	species_info.add_theme_font_size_override("font_size", 13)
+	species_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	debug_stack.add_child(species_info)
 	var time_options := OptionButton.new()
 	for entry in ["时间暂停", "正常速度", "5倍速度", "20倍速度"]:
 		time_options.add_item(entry)
@@ -229,16 +258,69 @@ func _process(delta: float) -> void:
 		climate_label.text = stream.ecosystem.clock_text() + "\n" + stream.ecosystem.weather_text()
 		_precip_time += delta
 		weather_overlay.queue_redraw()
+		species_marker.queue_redraw()
 	stream.focus = Vector3(controller.centre.x, stream.world.height_at(controller.centre.x, controller.centre.y), controller.centre.y)
 	_hud_age -= delta
 	if diagnostics.is_visible_in_tree() and _hud_age <= 0.0:
 		_hud_age = 0.25
+		species_info.text = "物种：显示/总数\n" + stream.ecosystem.summary_text()
 		var memory := OS.get_static_memory_usage()
 		var memory_text := String.humanize_size(memory) if memory > 0 else "系统未提供"
 		diagnostics.text = ("%d FPS · %s画质\n坐标 %.0f, %.0f 米 · 相机海拔 %.0f 米\n种子 %d · 生成器 %d · 生成 %.2f 秒\n区块 %d / %d · 细节 %d\n引擎静态内存 %s") % [
 			Engine.get_frames_per_second(), Quality.NAMES[quality_index], controller.centre.x, controller.centre.y,
 			camera.position.y, seed_value, stream.world.config.GENERATOR_VERSION, stream.elapsed_ms / 1000.0,
 			stream.chunks.size(), stream.world.side * stream.world.side, stream.visible_chunk_count(), memory_text]
+
+func _locate_species(index: int) -> void:
+	if index <= 0 or controller == null or stream.ecosystem == null:
+		return
+	_selected_species = str(species_select.get_item_metadata(index))
+	var point: Vector3 = stream.ecosystem.nearest(_selected_species,controller.centre)
+	if point == Vector3.INF:
+		GameRuntime.log_event("WARN","自然生态","未找到物种 "+_selected_species)
+		species_select.select(0)
+		return
+	controller.set_pose(Vector2(point.x,point.z),18.0 if _selected_species in ["rabbit","fish","strawberry","wheat","barley"] else 26.0,controller.yaw,deg_to_rad(55.0))
+	_show_species = true
+	GameRuntime.log_event("INFO","自然生态","定位 "+_selected_species)
+	species_select.select(0)
+
+func _draw_species() -> void:
+	if not _show_species or controller == null or stream.ecosystem == null or world_view.size.x <= 0:
+		return
+	var eco: Node3D = stream.ecosystem
+	var font: Font = get_theme_default_font()
+	var used: Array[Vector2] = []
+	var names: Array = eco.records.keys()
+	names.erase(_selected_species)
+	names.push_front(_selected_species)
+	for kind in names:
+		var p: Vector3 = eco.nearest(str(kind),controller.centre)
+		if p == Vector3.INF or Vector2(p.x,p.z).distance_to(controller.centre) > 650.0:
+			continue
+		p = eco.display_position(str(kind),p) + Vector3.UP * (4.0 if kind=="apple" else 1.3)
+		if camera.is_position_behind(p):
+			continue
+		var pos := camera.unproject_position(p) * species_marker.size / Vector2(world_view.size)
+		if pos.x < 45 or pos.x > species_marker.size.x-45 or pos.y < 75 or pos.y > species_marker.size.y-25:
+			continue
+		var overlap := false
+		for other in used:
+			if absf(other.x-pos.x) < 90.0 and absf(other.y-pos.y) < 25.0:
+				overlap = true
+				break
+		if overlap:
+			continue
+		used.append(pos)
+		var colour := Color("#efc58b") if kind in eco.ANIMALS else Color("#bce8a1")
+		var label: String = eco.species_name(str(kind))
+		var width := font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x + 12.0
+		species_marker.draw_line(pos,pos-Vector2(0,12),colour,1.5,true)
+		species_marker.draw_circle(pos,3.0,colour)
+		species_marker.draw_rect(Rect2(pos-Vector2(width/2,30),Vector2(width,18)),Color(0.10,0.08,0.05,0.84))
+		species_marker.draw_string(font,pos-Vector2(width/2-6,16),label,HORIZONTAL_ALIGNMENT_LEFT,-1,14,colour)
+		if used.size() >= 10:
+			break
 
 func _draw_precipitation() -> void:
 	if stream == null or stream.ecosystem == null:

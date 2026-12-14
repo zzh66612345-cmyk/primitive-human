@@ -4,12 +4,12 @@ extends Node3D
 # Animals persist throughout the year; only their activity changes.
 const Nature := preload("res://src/map/nature_meshes.gd")
 const SPECIES := {
-	"cow": ["牛（原牛）", 20, "meadow"], "sheep": ["羊（野羊）", 26, "slope"],
-	"pig": ["猪（野猪）", 20, "forest"], "dog": ["狗", 8, "meadow"],
-	"wolf": ["狼", 12, "forest"], "rabbit": ["兔", 38, "meadow"],
-	"fish": ["鱼", 44, "water"], "wheat": ["野生小麦", 90, "meadow"],
-	"barley": ["野生大麦", 85, "slope"], "berries": ["浆果", 70, "forest"],
-	"apple": ["野生苹果树", 36, "forest"], "strawberry": ["草莓", 75, "meadow"],
+	"cow": ["牛（原牛）", 424, "meadow"], "sheep": ["羊（野羊）", 72, "slope"],
+	"pig": ["猪（野猪）", 48, "forest"], "dog": ["狗", 8, "meadow"],
+	"wolf": ["狼", 24, "forest"], "rabbit": ["兔", 80, "meadow"],
+	"fish": ["鱼", 100, "water"], "wheat": ["野生小麦", 200, "meadow"],
+	"barley": ["野生大麦", 180, "slope"], "berries": ["浆果", 140, "forest"],
+	"apple": ["野生苹果树", 72, "forest"], "strawberry": ["草莓", 160, "meadow"],
 }
 const ANIMALS := ["cow", "sheep", "pig", "dog", "wolf", "rabbit", "fish"]
 const SEASONS := ["春季", "夏季", "秋季", "冬季"]
@@ -30,21 +30,35 @@ var _render_age := 0.0
 var _focus := Vector3.ZERO
 var _quality := 1
 var _rng := RandomNumberGenerator.new()
+var _start := Vector2.ZERO
+var _group_anchor := Vector3.INF
+var visible_counts := {}
 
 func start(data: RefCounted) -> void:
 	world = data
 	_rng.seed = int(world.map_seed) ^ 381721
+	var river: Dictionary = world.river(80.0)
+	_start = Vector2(river.x - 65.0, 80.0)
 	material.vertex_color_use_as_albedo = true
 	material.roughness = 0.92
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	for kind in SPECIES:
 		var items: Array[Dictionary] = []
+		_group_anchor = Vector3.INF
+		var group_size: int = 5 if kind in ANIMALS else 10
 		for i in int(SPECIES[kind][1]):
-			var position := _spawn(str(kind), i)
+			if i % group_size == 0:
+				_group_anchor = _spawn(str(kind), _start if i == 0 else Vector2.INF, 175.0)
+			var centre := Vector2(_group_anchor.x, _group_anchor.z) if _group_anchor != Vector3.INF else Vector2.INF
+			var position := _spawn(str(kind), centre, 22.0 if kind in ANIMALS else 12.0)
+			if i % group_size == 0 and _group_anchor != Vector3.INF:
+				position = _group_anchor
+			if position == Vector3.INF:
+				position = _spawn(str(kind), Vector2.INF, 0.0)
 			if position == Vector3.INF:
 				continue
 			var angle := _rng.randf_range(0.0, TAU)
-			items.append({"position":position, "heading":angle, "scale":_rng.randf_range(0.82, 1.16), "phase":_rng.randf_range(0, TAU)})
+			items.append({"position":position, "heading":angle, "scale":_rng.randf_range(0.82, 1.16), "phase":_rng.randf_range(0, TAU), "anchor":position})
 		records[kind] = items
 		var bundle := MultiMesh.new()
 		bundle.transform_format = MultiMesh.TRANSFORM_3D
@@ -68,34 +82,70 @@ func total_count() -> int:
 		total += records[kind].size()
 	return total
 
-func _spawn(kind: String, index: int) -> Vector3:
-	if kind == "fish":
-		for attempt in 70:
-			var z: float = _rng.randf_range(-world.half + 15.0, world.half - 15.0)
+func _spawn(kind: String, centre: Vector2, radius: float) -> Vector3:
+	for attempt in 200:
+		var local := centre != Vector2.INF
+		var x: float
+		var z: float
+		if local:
+			var angle := _rng.randf_range(0, TAU)
+			var offset := Vector2(cos(angle), sin(angle)) * sqrt(_rng.randf()) * radius
+			x = centre.x + offset.x
+			z = centre.y + offset.y
+		else:
+			x = _rng.randf_range(-world.half + 12, world.half - 12)
+			z = _rng.randf_range(-world.half + 12, world.half - 12)
+		if absf(x) > world.half - 8.0 or absf(z) > world.half - 8.0:
+			continue
+		if kind == "fish":
 			var river: Dictionary = world.river(z)
-			var x: float = river.x + _rng.randf_range(-river.left * 0.65, river.right * 0.65)
-			var water: Dictionary = world.water_info(x, z)
+			if not local or radius > 50.0:
+				x = river.x + _rng.randf_range(-river.left * 0.60, river.right * 0.60)
+			var water: Dictionary = world.water_info(x,z)
 			if water.wet and water.depth > 0.6:
-				return Vector3(x, water.level - 0.10, z)
-		return Vector3.INF
-	var habitat: String = SPECIES[kind][2]
-	for attempt in 140:
-		var x: float = _rng.randf_range(-world.half + 12, world.half - 12)
-		var z: float = _rng.randf_range(-world.half + 12, world.half - 12)
-		var h: float = world.height_at(x, z)
-		var slope: float = world.normal_at(x, z).y
-		var wet: float = world.moisture(x, z)
-		var bank: float = world.bank_distance(x, z)
-		if bank < 12.0 or h > 192.0 or slope < 0.78:
+				return Vector3(x,water.level-0.10,z)
 			continue
-		if habitat == "forest" and (wet < 0.46 or slope < 0.84):
+		var habitat: String = SPECIES[kind][2]
+		var h: float = world.height_at(x,z)
+		var slope: float = world.normal_at(x,z).y
+		var wet: float = world.moisture(x,z)
+		var bank: float = world.bank_distance(x,z)
+		if bank < 8.0 or h > 192.0 or slope < 0.78 or world.water_info(x,z).wet:
 			continue
-		if habitat == "meadow" and (slope < 0.92 or wet > 0.77):
+		if habitat == "forest" and (wet < 0.43 or slope < 0.83):
 			continue
-		if habitat == "slope" and slope > 0.985:
+		if habitat == "meadow" and (slope < 0.90 or wet > 0.83):
 			continue
-		return Vector3(x, h, z)
+		if habitat == "slope" and slope > 0.995:
+			continue
+		return Vector3(x,h,z)
 	return Vector3.INF
+
+func nearest(kind: String, origin: Vector2) -> Vector3:
+	var result := Vector3.INF
+	var best := INF
+	for item in records.get(kind, []):
+		var point: Vector3 = item.position
+		var d := Vector2(point.x,point.z).distance_squared_to(origin)
+		if d < best:
+			best = d
+			result = point
+	return result
+
+func display_position(kind: String, point: Vector3) -> Vector3:
+	if kind == "fish":
+		var water: Dictionary = world.water_info(point.x,point.z)
+		return Vector3(point.x,water.level+0.12,point.z)
+	return point + Vector3.UP * 0.22
+
+func species_name(kind: String) -> String:
+	return str(SPECIES[kind][0])
+
+func summary_text() -> String:
+	var rows: PackedStringArray = []
+	for kind in SPECIES:
+		rows.append("%s %d/%d" % [SPECIES[kind][0], int(visible_counts.get(kind,0)), records.get(kind,[]).size()])
+	return " / ".join(rows)
 
 func clock_text() -> String:
 	return "第%d年 · %s 第%d天" % [floori(day / 120.0) + 1, SEASONS[season], posmod(floori(day), DAYS_PER_SEASON) + 1]
@@ -175,6 +225,10 @@ func _move_animals(dt: float) -> void:
 			var heading: float = item.heading + sin(day * 7.0 + float(item.phase)) * 0.21 * dt
 			var step := Vector3(sin(heading), 0.0, cos(heading)) * minf(dt * pace * factor, 4.0)
 			var q := p + step
+			var anchor: Vector3 = item.anchor
+			if Vector2(q.x-anchor.x,q.z-anchor.z).length_squared() > 55.0*55.0:
+				item.heading = atan2(anchor.x-p.x,anchor.z-p.z)
+				continue
 			if absf(q.x) > world.half - 8.0 or absf(q.z) > world.half - 8.0:
 				item.heading = heading + PI * 0.75
 				continue
@@ -193,7 +247,7 @@ func _move_animals(dt: float) -> void:
 			item.heading = heading
 
 func _render() -> void:
-	var reach: float = [180.0, 260.0, 380.0, 500.0][clampi(_quality, 0, 3)]
+	var reach: float = [220.0, 320.0, 480.0, 620.0][clampi(_quality, 0, 3)]
 	for kind in records:
 		var mesh: MultiMesh = batches[kind]
 		var n := 0
@@ -202,10 +256,13 @@ func _render() -> void:
 			var p: Vector3 = item.position
 			if Vector2(p.x - _focus.x, p.z - _focus.z).length_squared() > limit * limit:
 				continue
-			var basis := Basis(Vector3.UP, float(item.heading)).scaled(Vector3.ONE * float(item.scale))
-			mesh.set_instance_transform(n, Transform3D(basis, p))
+			var scale_f: float = float(item.scale)
+			var proportions := Vector3(2.8,1.0,2.8) if kind in ["wheat","barley","berries","strawberry"] else Vector3.ONE
+			var basis := Basis(Vector3.UP, float(item.heading)).scaled(proportions * scale_f)
+			mesh.set_instance_transform(n, Transform3D(basis, display_position(str(kind), p)))
 			n += 1
 		mesh.visible_instance_count = n
+		visible_counts[kind] = n
 
 static func _part(s: SurfaceTool, rng: RandomNumberGenerator, p: Vector3, radius: Vector3, colour: Color) -> void:
 	Nature._blob(s, p, radius, 8, 5, [colour, colour.darkened(0.13), colour.lightened(0.10)], rng, false)
@@ -236,7 +293,7 @@ static func _model(kind: String, phase: int) -> ArrayMesh:
 			_part(s,rng,Vector3(x*scale_f*0.95,h+0.22*scale_f,0.89*scale_f),Vector3.ONE*0.034*scale_f,Color("#201a16"))
 		_part(s,rng,Vector3(0,h+0.04*scale_f,-0.89*scale_f),Vector3(0.09,0.11,0.28)*scale_f,fur.darkened(0.16))
 	elif kind == "fish":
-		_part(s,rng,Vector3.ZERO,Vector3(0.10,0.12,0.38),Color("#728b82"))
+		_part(s,rng,Vector3.ZERO,Vector3(0.13,0.17,0.48),Color("#879e92"))
 		Nature._tri(s,Vector3(0,0,-0.25),Vector3(0,0.22,-0.52),Vector3(0,-0.22,-0.52),Color("#526f69"))
 	elif kind == "apple":
 		Nature._wood(s,[Vector3.ZERO,Vector3(0,2.0,0),Vector3(0.1,4.0,0)],[0.25,0.16,0.04],7)

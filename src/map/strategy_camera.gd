@@ -6,7 +6,7 @@ var world: RefCounted
 var camera: Camera3D
 var centre := Vector2(0, 55)
 var desired_centre := centre
-var distance := 525.0
+var distance := 180.0
 var desired_distance := distance
 var yaw := -0.60
 var desired_yaw := yaw
