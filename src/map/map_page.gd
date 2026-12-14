@@ -5,6 +5,8 @@ signal returned
 const Stream := preload("res://src/map/world_stream.gd")
 const CameraInput := preload("res://src/map/strategy_camera.gd")
 const Quality := preload("res://src/map/quality.gd")
+const DisplayPrefs := preload("res://src/ui/display_settings.gd")
+const FrameStats := preload("res://src/map/frame_stats.gd")
 const VisualTheme := preload("res://src/ui/theme.gd")
 const Modal := preload("res://src/ui/modal.gd")
 
@@ -34,12 +36,19 @@ var species_info: Label
 var _selected_species := "cow"
 var _show_species := true
 var species_toggle: CheckButton
+var display_prefs: Dictionary
+var frame_stats := FrameStats.new()
+var _performance_details := false
+var _status_age := 0.0
+var _overlay_age := 0.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	theme = VisualTheme.shared()
 	mouse_filter = MOUSE_FILTER_IGNORE
 	quality_index = GameRuntime.settings.values.quality
+	display_prefs = DisplayPrefs.read()
+	DisplayPrefs.apply_cap(display_prefs)
 	GameRuntime.set_scene("3D 自然地图")
 	_make_view()
 	_make_hud()
@@ -48,6 +57,7 @@ func _ready() -> void:
 	stream.ready_to_explore.connect(_world_ready)
 	stream.generation_failed.connect(_generation_error)
 	resized.connect(_view_size)
+	get_window().size_changed.connect(_view_size)
 	_select_quality(quality_index, false)
 	_view_size()
 	stream.begin.call_deferred(seed_value, quality_index)
@@ -145,6 +155,15 @@ func _make_hud() -> void:
 	var debug_stack := VBoxContainer.new()
 	panel.add_child(debug_stack)
 	debug_stack.add_child(diagnostics)
+	var details_mode := OptionButton.new()
+	details_mode.add_item("地图与生态")
+	details_mode.add_item("帧率与分辨率")
+	details_mode.item_selected.connect(func(index: int):
+		_performance_details = index == 1
+		species_info.visible = not _performance_details
+		_hud_age = 0.0
+	)
+	debug_stack.add_child(details_mode)
 	species_info = Label.new()
 	species_info.custom_minimum_size.x = 300
 	species_info.add_theme_font_size_override("font_size", 13)
@@ -224,12 +243,14 @@ func _select_quality(index: int, persist := true) -> void:
 	_view_size()
 
 func _view_size() -> void:
-	var factor: float = Quality.get_profile(quality_index).scale
-	world_view.size = Vector2i(maxi(2, int(size.x * factor)), maxi(2, int(size.y * factor)))
+	var pixels := DisplayPrefs.window_pixels(Vector2i(size))
+	var render_size := DisplayPrefs.render_pixels(pixels,int(display_prefs.get("scale",0)))
+	if world_view.size != render_size:
+		world_view.size = render_size
 
 func _progress(fraction: float, message: String) -> void:
 	progress.value = fraction * 100.0
-	progress_caption.text = message
+	progress_caption.text = message + " · %d FPS" % Engine.get_frames_per_second()
 
 func _world_ready(_elapsed: int) -> void:
 	controller = CameraInput.new(stream.world, camera)
@@ -246,24 +267,44 @@ func _return() -> void:
 	if _returning:
 		return
 	_returning = true
+	GameRuntime.log_event("INFO", "性能", _performance_summary())
 	RenderingServer.directional_shadow_atlas_set_size(4096, true)
 	GameRuntime.set_scene("主菜单")
 	returned.emit()
 	queue_free()
 
 func _process(delta: float) -> void:
+	var keys: Array[String] = []
 	if controller == null:
+		keys.append("阶段/加载")
+		frame_stats.record(Time.get_ticks_usec(),keys)
 		return
-	controller.update(delta, size.y)
+	var moving: bool = controller.centre.distance_squared_to(controller.desired_centre)>0.04 or absf(controller.distance-controller.desired_distance)>0.2 or absf(angle_difference(controller.yaw,controller.desired_yaw))>0.005 or absf(controller.pitch-controller.desired_pitch)>0.005
+	keys.append("阶段/移动" if moving else "阶段/静止")
+	keys.append("画质/"+str(Quality.NAMES[quality_index]))
 	if stream.ecosystem != null:
-		climate_label.text = stream.ecosystem.clock_text() + "\n" + stream.ecosystem.weather_text()
+		keys.append("季节/"+str(stream.ecosystem.SEASONS[stream.ecosystem.season]))
+		keys.append("天气/"+str(stream.ecosystem.WEATHERS[stream.ecosystem.weather]))
+	frame_stats.record(Time.get_ticks_usec(),keys)
+	controller.update(delta,size.y)
+	if stream.ecosystem != null:
+		_status_age -= delta
+		_overlay_age -= delta
 		_precip_time += delta
-		weather_overlay.queue_redraw()
-		species_marker.queue_redraw()
+		if _status_age <= 0.0:
+			_status_age = 0.5
+			climate_label.text = stream.ecosystem.clock_text()+"\n"+stream.ecosystem.weather_text()+"\n%d FPS / %d" % [Engine.get_frames_per_second(),Engine.max_fps]
+		if _overlay_age <= 0.0:
+			_overlay_age = 1.0/30.0
+			weather_overlay.queue_redraw()
+			species_marker.queue_redraw()
 	stream.focus = Vector3(controller.centre.x, stream.world.height_at(controller.centre.x, controller.centre.y), controller.centre.y)
 	_hud_age -= delta
 	if diagnostics.is_visible_in_tree() and _hud_age <= 0.0:
-		_hud_age = 0.25
+		_hud_age = 0.5
+		if _performance_details:
+			diagnostics.text = _performance_summary()
+			return
 		species_info.text = "物种：显示/总数\n" + stream.ecosystem.summary_text()
 		var memory := OS.get_static_memory_usage()
 		var memory_text := String.humanize_size(memory) if memory > 0 else "系统未提供"
@@ -271,6 +312,18 @@ func _process(delta: float) -> void:
 			Engine.get_frames_per_second(), Quality.NAMES[quality_index], controller.centre.x, controller.centre.y,
 			camera.position.y, seed_value, stream.world.config.GENERATOR_VERSION, stream.elapsed_ms / 1000.0,
 			stream.chunks.size(), stream.world.side * stream.world.side, stream.visible_chunk_count(), memory_text]
+
+func _performance_summary() -> String:
+	var pixels := DisplayPrefs.window_pixels(Vector2i(size))
+	var result := "实时 %d FPS · 上限 %d FPS · %s画质\n" % [Engine.get_frames_per_second(),Engine.max_fps,Quality.NAMES[quality_index]]
+	result += "窗口 %d×%d · 渲染 %d×%d · %s\n" % [pixels.x,pixels.y,world_view.size.x,world_view.size.y,DisplayPrefs.refresh_text()]
+	result += "阶段平均 FPS： "+frame_stats.line("阶段/",["加载","静止","移动"])+"\n"
+	result += "画质平均 FPS： "+frame_stats.line("画质/",Quality.NAMES)+"\n"
+	result += "季节平均 FPS： "+frame_stats.line("季节/",["春季","夏季","秋季","冬季"])+"\n"
+	result += "天气平均 FPS： "+frame_stats.line("天气/",["晴天","多云","下雨"])+"\n"
+	result += "                 "+frame_stats.line("天气/",["雾天","下雪","雷雨"])+"\n"
+	result += "绘制调用 %d · 图元 %d" % [int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))]
+	return result
 
 func _locate_species(index: int) -> void:
 	if index <= 0 or controller == null or stream.ecosystem == null:
@@ -352,7 +405,7 @@ func _input(event: InputEvent) -> void:
 		if not event.pressed:
 			controller.touch_end(event.index)
 			_blocked_touches.erase(event.index)
-		elif Rect2(Vector2.ZERO, Vector2(size.x, 60.0)).has_point(event.position):
+		elif Rect2(Vector2.ZERO, Vector2(size.x, maxf(60.0,top.size.y))).has_point(event.position):
 			_blocked_touches[event.index] = true
 			controller.cancel_touch()
 	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION and not event.pressed:

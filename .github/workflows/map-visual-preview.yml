@@ -1,8 +1,8 @@
-name: V0.8 地图预览（不发布APK）
+name: 地图预览（不发布APK）
 
 on:
   push:
-    branches: [development-v08]
+    branches: [development-v08, development-v081]
   workflow_dispatch:
 
 permissions:
@@ -45,6 +45,10 @@ jobs:
           mkdir -p "$PRIMITIVE_MAP_CAPTURE"
           cp assets/terrain/v07/manifest.json "$PRIMITIVE_MAP_CAPTURE/materials.json"
           godot --headless --editor --import 2>&1 | tee "$PRIMITIVE_MAP_CAPTURE/import.log"
+          if [[ -f tests/performance_smoke.gd ]]; then
+            timeout 30 godot --headless --script res://tests/performance_smoke.gd 2>&1 | tee "$PRIMITIVE_MAP_CAPTURE/performance.log"
+            if grep -Ei 'SCRIPT ERROR|^FAIL ' "$PRIMITIVE_MAP_CAPTURE/performance.log"; then exit 1; fi
+          fi
           timeout 90 godot --headless --script res://tests/map_smoke.gd 2>&1 | tee "$PRIMITIVE_MAP_CAPTURE/smoke.log"
           if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$PRIMITIVE_MAP_CAPTURE/smoke.log"; then exit 1; fi
           timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --script res://tests/map_visual_smoke.gd 2>&1 | tee "$PRIMITIVE_MAP_CAPTURE/render.log"
@@ -55,6 +59,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: V0.8-map-preview
+          name: map-preview
           path: ${{ runner.temp }}/map-visual
           if-no-files-found: warn

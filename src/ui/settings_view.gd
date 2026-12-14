@@ -1,6 +1,7 @@
 extends VBoxContainer
 
 const Settings := preload("res://src/ui/services/settings.gd")
+const DisplayPrefs := preload("res://src/ui/display_settings.gd")
 const Logs := preload("res://src/ui/services/logs.gd")
 
 var menu: Control
@@ -72,7 +73,7 @@ func _quality_page() -> void:
 		select.add_item(quality)
 	select.select(runtime.settings.values.quality)
 	detail.add_child(select)
-	_body(detail, "画质档位会保存并应用于 3D 地图。档位调整分辨率、细节、植被、阴影、水面及抗锯齿，地图数据保持一致。")
+	_body(detail, "画质档位控制细节、植被、阴影、水面及抗锯齿；分辨率和帧率上限独立设置，地图数据保持一致。")
 	var result := _body(detail, "")
 	select.item_selected.connect(func(index: int):
 		runtime.settings.values.quality = index
@@ -80,6 +81,36 @@ func _quality_page() -> void:
 		result.text = "已保存档位 %s" % Settings.QUALITY[index] if saved else "档位保存失败。"
 		runtime.log_event("INFO", "画质", "选择档位 " + Settings.QUALITY[index])
 	)
+	var prefs := DisplayPrefs.read()
+	_body(detail,"帧率上限（实际帧率取决于设备性能和系统刷新率）")
+	var caps := OptionButton.new()
+	for fps in DisplayPrefs.FPS:
+		caps.add_item("%d FPS" % fps)
+	caps.select(DisplayPrefs.FPS.find(prefs.fps))
+	detail.add_child(caps)
+	caps.item_selected.connect(func(index: int):
+		prefs.fps = DisplayPrefs.FPS[index]
+		DisplayPrefs.apply_cap(prefs)
+		result.text = "帧率上限已保存" if DisplayPrefs.save(prefs)==OK else "帧率已应用，保存失败"
+	)
+	_body(detail,"地图渲染分辨率（默认原生像素）")
+	var resolution := OptionButton.new()
+	for caption in DisplayPrefs.SCALE_NAMES:
+		resolution.add_item(caption)
+	resolution.select(prefs.scale)
+	detail.add_child(resolution)
+	var pixels := DisplayPrefs.window_pixels(Vector2i(menu.size))
+	var screen_info := _body(detail,"")
+	var show_resolution := func():
+		var render := DisplayPrefs.render_pixels(pixels,int(prefs.scale))
+		screen_info.text = "当前窗口 %d×%d · 地图 %d×%d · 刷新率 %s" % [pixels.x,pixels.y,render.x,render.y,DisplayPrefs.refresh_text()]
+	show_resolution.call()
+	resolution.item_selected.connect(func(index: int):
+		prefs.scale = index
+		result.text = "分辨率已保存" if DisplayPrefs.save(prefs)==OK else "分辨率保存失败"
+		show_resolution.call()
+	)
+	_body(detail,"原生分辨率使用系统当前提供的窗口像素。如果手机系统降低了屏幕分辨率，请在系统设置提高。120 FPS是上限，不保证实际达到。")
 	_button(detail, "返回设置", show_categories)
 
 func _audio_page() -> void:

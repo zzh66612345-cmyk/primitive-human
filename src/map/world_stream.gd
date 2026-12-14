@@ -372,7 +372,7 @@ func _populate_one() -> void:
 			var extra_looks: Array = []
 			var rng := RandomNumberGenerator.new()
 			rng.seed = int(world.map_seed) ^ (entry.coordinate.x*83492791) ^ (entry.coordinate.y*19349663) ^ 7291
-			var copies: int = [5,9,15,22][quality_index]
+			var copies: int = [1,2,4,6][quality_index]
 			for i in count:
 				var source: Vector4 = locations[i]
 				extra_locations.append(source)
@@ -405,7 +405,7 @@ func _populate_one() -> void:
 		var batch := MultiMeshInstance3D.new()
 		batch.multimesh = bundle
 		batch.material_override = _flora_materials[type]
-		if type in ["grass", "herb", "reed", "shrub"] or quality_index == 0 and type == "rock":
+		if mode == 0 or type in ["grass", "herb", "reed", "shrub"] or quality_index == 0 and type == "rock":
 			batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		batch.visibility_range_end = _profile.grass + world.config.chunk_metres if type in ["grass", "herb", "reed"] else _profile.trees + world.config.chunk_metres
 		entry.flora.add_child(batch)

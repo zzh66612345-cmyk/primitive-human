@@ -40,7 +40,7 @@ static func _broadleaf(s: SurfaceTool, rng: RandomNumberGenerator, detail: bool,
 		trunk[i] *= scale_f
 	_wood(s,trunk,[0.42*scale_f,0.26*scale_f,0.13*scale_f,0.02*scale_f],8 if detail else 5)
 	var shades: Array = PALETTES["shrub" if shrub else "oak"]
-	var branches := 9 if detail else 6
+	var branches := 9 if detail else 4
 	for i in branches:
 		var angle := i*2.39996+rng.randf_range(-0.24,0.24)
 		var direction := Vector3(cos(angle),0,sin(angle))
@@ -50,7 +50,7 @@ static func _broadleaf(s: SurfaceTool, rng: RandomNumberGenerator, detail: bool,
 		var fork := root+(direction*spread*0.56+Vector3.UP*1.1)*scale_f
 		var tip := root+(direction*spread+Vector3.UP*rng.randf_range(1.3,2.8))*scale_f
 		_wood(s,[root,fork,tip],[0.16*scale_f,0.077*scale_f,0.014*scale_f],5 if detail else 4)
-		var twigs := 4 if detail else 2
+		var twigs := 4 if detail else 1
 		for k in twigs:
 			var side_angle := angle+lerpf(-1.1,1.1,float(k)/maxf(1.0,twigs-1.0))
 			var out := Vector3(cos(side_angle),0,sin(side_angle))
@@ -58,9 +58,9 @@ static func _broadleaf(s: SurfaceTool, rng: RandomNumberGenerator, detail: bool,
 			var end := start+(out*rng.randf_range(0.75,1.5)+Vector3.UP*rng.randf_range(0.65,1.5))*scale_f
 			if detail:
 				_wood(s,[start,end],[0.045*scale_f,0.009*scale_f],4)
-			_leaf_cluster(s,rng,end,scale_f*(1.20 if detail else 1.55),shades,14 if detail else 9)
-		_leaf_cluster(s,rng,tip,scale_f*1.25,shades,18 if detail else 11)
-	_leaf_cluster(s,rng,Vector3(0.1,10.0,0.15)*scale_f,scale_f*1.55,shades,32 if detail else 18)
+			_leaf_cluster(s,rng,end,scale_f*(1.20 if detail else 1.55),shades,14 if detail else 5)
+		_leaf_cluster(s,rng,tip,scale_f*1.25,shades,18 if detail else 6)
+	_leaf_cluster(s,rng,Vector3(0.1,10.0,0.15)*scale_f,scale_f*1.55,shades,32 if detail else 9)
 
 static func _leaf_cluster(s: SurfaceTool, rng: RandomNumberGenerator, centre: Vector3, radius: float, shades: Array, count: int) -> void:
 	for i in count:
@@ -84,12 +84,12 @@ static func _leaf_cluster(s: SurfaceTool, rng: RandomNumberGenerator, centre: Ve
 static func _conifer(s: SurfaceTool, rng: RandomNumberGenerator, detail: bool) -> void:
 	_wood(s,[Vector3.ZERO,Vector3(0.1,5.1,0.13),Vector3(-0.14,10.4,0),Vector3(0.13,14.5,0.1)],[0.34,0.22,0.10,0.015],7 if detail else 5)
 	var shades: Array = PALETTES["pine"]
-	var levels := 8 if detail else 6
+	var levels := 8 if detail else 4
 	for i in levels:
 		var fraction := float(i)/levels
 		var height := lerpf(3.4,13.8,fraction)
 		var extent := lerpf(3.7,0.49,pow(fraction,0.85))
-		var spokes := 7 if detail else 5
+		var spokes := 7 if detail else 4
 		for k in spokes:
 			var angle := k*TAU/spokes+i*1.91+rng.randf_range(-0.17,0.17)
 			var out := Vector3(cos(angle),0,sin(angle))
@@ -99,7 +99,7 @@ static func _conifer(s: SurfaceTool, rng: RandomNumberGenerator, detail: bool) -
 			var tip := root+out*length+Vector3.UP*length*0.19
 			if detail:
 				_wood(s,[root,root.lerp(tip,0.55)-Vector3.UP*0.16,tip],[0.075,0.038,0.008],4)
-			var fans := 5 if detail else 3
+			var fans := 5 if detail else 2
 			for j in fans:
 				var f := lerpf(0.27,0.94,float(j)/maxf(1.0,fans-1.0))
 				var centre := root.lerp(tip,f)

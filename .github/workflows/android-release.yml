@@ -88,7 +88,7 @@ jobs:
               diff_args+=(':(exclude)export_presets.cfg')
             fi
             git diff --quiet "$source_commit" HEAD -- . \
-              ':(exclude).github/workflows/android-release.yml' \
+              ':(exclude).github/workflows/android-release.yml' ':(exclude).github/workflows/map-visual-preview.yml' \
               ':(exclude)scripts/**' ':(exclude)docs/**' ':(exclude)tests/**' \
               ':(exclude)README.md' ':(exclude)CHANGELOG.md' "${diff_args[@]}" || {
               echo "标签 $version 的工程内容与当前提交不同。"
@@ -102,7 +102,7 @@ jobs:
             git diff --quiet "refs/tags/$base_apk^{commit}" HEAD -- . \
               ':(exclude)src/ui/**' ':(exclude)src/map/**' ':(exclude)assets/**' ':(exclude)updates/content.json' \
               ':(exclude)docs/**' ':(exclude)README.md' ':(exclude)CHANGELOG.md' \
-              ':(exclude).github/workflows/android-release.yml' ':(exclude)scripts/**' ':(exclude)tests/**' || {
+              ':(exclude).github/workflows/android-release.yml' ':(exclude).github/workflows/map-visual-preview.yml' ':(exclude)scripts/**' ':(exclude)tests/**' || {
               echo "基础版本的引擎、权限、原生桥接或启动组件已变化，请发布新的 APK。"
               exit 1
             }

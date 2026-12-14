@@ -12,6 +12,9 @@ var boot_ready := false
 var main_panel: VBoxContainer
 const SettingsView := preload("res://src/ui/settings_view.gd")
 const Runtime := preload("res://src/ui/services/runtime.gd")
+const DisplayPrefs := preload("res://src/ui/display_settings.gd")
+var _fps_caption: Label
+var _fps_age := 0.0
 var settings_panel: VBoxContainer
 var runtime: Node
 var latest_label: Label
@@ -65,6 +68,12 @@ func _ready() -> void:
 	_button(main_panel, "退出游戏", _confirm_exit)
 
 	runtime = Runtime.ensure(self)
+	DisplayPrefs.apply_cap(DisplayPrefs.read())
+	_fps_caption = _label("",14,MUTED)
+	_fps_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fps_caption.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_fps_caption.position += Vector2(12,-24)
+	add_child(_fps_caption)
 	settings_panel = SettingsView.new()
 	margins.add_child(settings_panel)
 	settings_panel.build(self, runtime)
@@ -77,6 +86,15 @@ func _ready() -> void:
 	add_child(modal)
 	Updates.changed.connect(_refresh_update)
 	boot_ready = true
+
+func _process(delta: float) -> void:
+	if not visible or not is_instance_valid(_fps_caption):
+		return
+	_fps_age -= delta
+	if _fps_age <= 0.0:
+		_fps_age = 0.5
+		var pixels := DisplayPrefs.window_pixels(Vector2i(size))
+		_fps_caption.text = "%d FPS / %d · %d×%d" % [Engine.get_frames_per_second(),Engine.max_fps,pixels.x,pixels.y]
 
 func _build_background() -> void:
 	var color := ColorRect.new()
