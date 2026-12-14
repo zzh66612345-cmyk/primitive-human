@@ -25,6 +25,9 @@ var dialog: Control
 var _hud_age := 0.0
 var _blocked_touches := {}
 var _returning := false
+var climate_label: Label
+var weather_overlay: Control
+var _precip_time := 0.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -54,6 +57,11 @@ func _make_view() -> void:
 	canvas.mouse_filter = MOUSE_FILTER_IGNORE
 	canvas.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	add_child(canvas)
+	weather_overlay = Control.new()
+	weather_overlay.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	weather_overlay.mouse_filter = MOUSE_FILTER_IGNORE
+	weather_overlay.draw.connect(_draw_precipitation)
+	add_child(weather_overlay)
 	stream = Stream.new()
 	world_view.add_child(stream)
 	camera = Camera3D.new()
@@ -78,6 +86,14 @@ func _make_hud() -> void:
 	hud.add_theme_constant_override("separation", 9)
 	top.add_child(hud)
 	_button(hud, "返回主菜单", _return)
+	climate_label = Label.new()
+	climate_label.text = "正在初始化环境"
+	climate_label.add_theme_font_size_override("font_size", 15)
+	climate_label.add_theme_color_override("font_color", Color("#fff1d4"))
+	climate_label.add_theme_color_override("font_shadow_color", Color("#19130e"))
+	climate_label.add_theme_constant_override("shadow_offset_x", 1)
+	climate_label.add_theme_constant_override("shadow_offset_y", 2)
+	hud.add_child(climate_label)
 	var spacer := Control.new()
 	spacer.mouse_filter = MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -101,7 +117,26 @@ func _make_hud() -> void:
 	diagnostics = Label.new()
 	diagnostics.add_theme_font_size_override("font_size", 15)
 	diagnostics.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(diagnostics)
+	var debug_stack := VBoxContainer.new()
+	panel.add_child(debug_stack)
+	debug_stack.add_child(diagnostics)
+	var time_options := OptionButton.new()
+	for entry in ["时间暂停", "正常速度", "5倍速度", "20倍速度"]:
+		time_options.add_item(entry)
+	time_options.select(1)
+	time_options.item_selected.connect(func(index: int):
+		if stream.ecosystem != null:
+			stream.ecosystem.speed = [0.0,1.0,5.0,20.0][index]
+	)
+	debug_stack.add_child(time_options)
+	_button(debug_stack, "测试：下一季", func():
+		if stream.ecosystem != null:
+			stream.advance_season_for_test()
+	)
+	_button(debug_stack, "测试：下一天气时段", func():
+		if stream.ecosystem != null:
+			stream.advance_weather_for_test()
+	)
 	panel.hide()
 	show_info.toggled.connect(func(on: bool): panel.visible = on)
 
@@ -190,6 +225,10 @@ func _process(delta: float) -> void:
 	if controller == null:
 		return
 	controller.update(delta, size.y)
+	if stream.ecosystem != null:
+		climate_label.text = stream.ecosystem.clock_text() + "\n" + stream.ecosystem.weather_text()
+		_precip_time += delta
+		weather_overlay.queue_redraw()
 	stream.focus = Vector3(controller.centre.x, stream.world.height_at(controller.centre.x, controller.centre.y), controller.centre.y)
 	_hud_age -= delta
 	if diagnostics.is_visible_in_tree() and _hud_age <= 0.0:
@@ -200,6 +239,27 @@ func _process(delta: float) -> void:
 			Engine.get_frames_per_second(), Quality.NAMES[quality_index], controller.centre.x, controller.centre.y,
 			camera.position.y, seed_value, stream.world.config.GENERATOR_VERSION, stream.elapsed_ms / 1000.0,
 			stream.chunks.size(), stream.world.side * stream.world.side, stream.visible_chunk_count(), memory_text]
+
+func _draw_precipitation() -> void:
+	if stream == null or stream.ecosystem == null:
+		return
+	var weather: int = stream.ecosystem.weather
+	if weather not in [2,4,5]:
+		return
+	var snow := weather == 4
+	var count: int = [32,56,86,120][quality_index]
+	if weather==5:
+		count += 22
+	var area := weather_overlay.size
+	if area.x <= 0 or area.y <= 0:
+		return
+	for i in count:
+		var x := fposmod(i * 137.51 + _precip_time * (18.0 if snow else -96.0), area.x)
+		var y := fposmod(i * 83.71 + _precip_time * (39.0 if snow else 480.0), area.y)
+		if snow:
+			weather_overlay.draw_circle(Vector2(x + sin(_precip_time+i)*8.0,y), 1.4 + fposmod(i,2.2), Color(0.91,0.95,1.0,0.72))
+		else:
+			weather_overlay.draw_line(Vector2(x,y), Vector2(x-5,y+19), Color(0.69,0.79,0.87,0.41),1.1,true)
 
 func _input(event: InputEvent) -> void:
 	if controller == null:

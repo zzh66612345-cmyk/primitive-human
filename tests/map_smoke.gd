@@ -41,6 +41,32 @@ func _run() -> void:
 		return
 	var world: RefCounted = page.stream.world
 	expect(world.config.size_metres == 2000 and page.stream.chunks.size() == 64, "2,000 × 2,000 m and 64 chunks")
+	var eco: Node3D = page.stream.ecosystem
+	expect(eco != null and eco.records.size() == 12, "twelve natural species")
+	if eco != null:
+		for kind in eco.records:
+			expect(eco.records[kind].size() > 0, "species present " + kind)
+			var correct_habitat := true
+			for individual in eco.records[kind]:
+				var p: Vector3 = individual.position
+				correct_habitat = correct_habitat and (world.water_info(p.x,p.z).wet == (kind == "fish"))
+			expect(correct_habitat, "land or water placement " + kind)
+		var original_count: int = eco.total_count()
+		eco.speed = 0.0
+		for season in 4:
+			eco.set_day(season * 30.0)
+			expect(eco.season == season and eco.total_count() == original_count, "season advances without deleting species")
+		expect(eco.stage("apple") == "落叶休眠" and eco.stage("wheat") == "种子休眠", "winter phenology")
+		eco.set_day(120.0)
+		expect(eco.season == 0 and eco.stage("apple") == "开花", "annual cycle and spring regrowth")
+		eco.set_day(90.0)
+		var winter_weather := true
+		for slot in 12:
+			eco.next_weather()
+			winter_weather = winter_weather and eco.weather in [0,1,3,4]
+		expect(winter_weather, "winter weather distribution")
+		eco.set_day(0.0)
+		eco.speed = 1.0
 	var population: Array = world.populations.duplicate(true)
 	var clone := World.new(Config.new(), 128304)
 	clone.generate(func(_fraction: float): pass)

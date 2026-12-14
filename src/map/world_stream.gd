@@ -9,6 +9,7 @@ const Data := preload("res://src/map/world_data.gd")
 const Ground := preload("res://src/map/terrain_mesh.gd")
 const Nature := preload("res://src/map/nature_meshes.gd")
 const Quality := preload("res://src/map/quality.gd")
+const Ecosystem := preload("res://src/map/ecosystem.gd")
 const GROUND_SHADER := preload("res://src/map/shaders/ground.gdshader")
 const WATER_SHADER := preload("res://src/map/shaders/water.gdshader")
 const TYPES := ["oak", "pine", "shrub", "grass", "herb", "reed", "rock"]
@@ -40,6 +41,8 @@ var _lod_lock := Mutex.new()
 var _lod_results: Dictionary = {}
 var _environment: Environment
 var _sun: DirectionalLight3D
+var ecosystem: Node3D
+var _flora_materials := {}
 
 func begin(seed_value: int, quality_value: int, settings: Resource = null) -> void:
 	if settings == null:
@@ -57,6 +60,7 @@ func begin(seed_value: int, quality_value: int, settings: Resource = null) -> vo
 	_prop_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	for type in TYPES:
 		_prop_models[type] = [Nature.prototype(type, false), Nature.prototype(type, true)]
+		_flora_materials[type] = _prop_material.duplicate()
 	_add_environment()
 	apply_quality(quality_value)
 	GameRuntime.log_event("INFO", "地图生成", "开始生成 2×2 公里地形，生成器版本 %d" % Config.GENERATOR_VERSION)
@@ -75,6 +79,8 @@ func apply_quality(value: int) -> void:
 	if _environment != null:
 		_environment.ambient_light_energy = _profile.ambient
 		_environment.fog_density = _profile.fog
+	if ecosystem != null:
+		_apply_climate()
 	for chunk in chunks:
 		chunk.detail_wanted = -1
 		chunk.flora_refresh = true
@@ -130,6 +136,8 @@ func _process(delta: float) -> void:
 			_thread.wait_to_finish()
 			_finish_world()
 		return
+	if ecosystem != null and ecosystem.advance(delta, focus, quality_index):
+		_apply_climate()
 	_receive_mesh()
 	_visible_delay -= delta
 	if camera != null and _visible_delay <= 0.0:
@@ -178,6 +186,10 @@ func _finish_world() -> void:
 	cave.rotation.y = world.cave_heading
 	add_child(cave)
 	_add_occluder()
+	ecosystem = Ecosystem.new()
+	add_child(ecosystem)
+	ecosystem.start(world)
+	_apply_climate()
 	elapsed_ms = Time.get_ticks_msec() - _clock
 	built = true
 	generation_progress.emit(1.0, "地形、水系与植被区块已就绪")
@@ -215,6 +227,35 @@ func _add_environment() -> void:
 	_sun.shadow_bias = 0.14
 	_sun.shadow_normal_bias = 1.3
 	add_child(_sun)
+
+func _apply_climate() -> void:
+	if ecosystem == null:
+		return
+	var season: int = ecosystem.season
+	var weather: int = ecosystem.weather
+	var tint: Color = [Color("#b4c49d"), Color("#e2ead0"), Color("#d1a36b"), Color("#a2abb1")][season]
+	_terrain_material.set_shader_parameter("season_tint", tint)
+	_terrain_material.set_shader_parameter("snow", 0.83 if season == 3 else 0.0)
+	for type in _flora_materials:
+		var mat: StandardMaterial3D = _flora_materials[type]
+		mat.albedo_color = Color.WHITE if type in ["rock","pine"] else tint
+	var sun_factor: float = [1.0,0.70,0.43,0.52,0.57,0.32][weather]
+	_sun.light_energy = [0.88,1.02,0.78,0.65][season] * sun_factor
+	_sun.light_color = Color("#e1e9ff") if season==3 else Color("#fff0cd")
+	_environment.ambient_light_energy = _profile.ambient * (0.86 if weather==5 else 1.0)
+	_environment.fog_density = _profile.fog * [1.0,1.4,2.5,5.5,2.8,3.2][weather]
+	_environment.fog_light_color = Color("#b8c6d0") if season==3 else Color("#a9afa2")
+	var sky: ProceduralSkyMaterial = _environment.sky.sky_material
+	sky.sky_top_color = Color("#405c77") if weather==0 else Color("#77818b") if weather!=5 else Color("#404853")
+	sky.sky_horizon_color = Color("#bdc1b5") if weather==0 else Color("#a0a5a7")
+
+func advance_season_for_test() -> void:
+	ecosystem.next_season()
+	_apply_climate()
+
+func advance_weather_for_test() -> void:
+	ecosystem.next_weather()
+	_apply_climate()
 
 func _add_occluder() -> void:
 	# The lowered proxy gives conservative terrain occlusion without hiding silhouettes.
@@ -310,7 +351,7 @@ func _populate_one() -> void:
 			bundle.set_instance_color(i, Color(appearance.y, appearance.y, appearance.y))
 		var batch := MultiMeshInstance3D.new()
 		batch.multimesh = bundle
-		batch.material_override = _prop_material
+		batch.material_override = _flora_materials[type]
 		if type in ["grass", "herb", "reed", "shrub"] or quality_index == 0 and type == "rock":
 			batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		batch.visibility_range_end = _profile.grass + world.config.chunk_metres if type in ["grass", "herb", "reed"] else _profile.trees + world.config.chunk_metres
