@@ -49,7 +49,12 @@ jobs:
             XDG_DATA_HOME="$RUNNER_TEMP/test-$test" timeout 150 godot --headless --script "res://tests/$test.gd" 2>&1 | tee "$RUNNER_TEMP/v09/$test.log"
             if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/v09/$test.log"; then exit 1; fi
           done
+          XDG_DATA_HOME="$RUNNER_TEMP/test-settings_smoke" timeout 45 godot --headless --script res://tests/settings_smoke.gd -- reload 2>&1 | tee "$RUNNER_TEMP/v09/settings-reload.log"
+          XDG_DATA_HOME="$RUNNER_TEMP/test-settings_smoke" timeout 45 godot --headless --fixed-fps 60 --script res://tests/theme_smoke.gd 2>&1 | tee "$RUNNER_TEMP/v09/theme.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/v09/settings-reload.log" "$RUNNER_TEMP/v09/theme.log"; then exit 1; fi
           python3 tests/test_delta.py
+          timeout 90 bash tests/v010_patch_chain.sh 2>&1 | tee "$RUNNER_TEMP/v09/patch-chain.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/v09/patch-chain.log"; then exit 1; fi
       - name: Render valley and diagnose ground stripes
         run: |
           set -euo pipefail

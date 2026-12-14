@@ -9,6 +9,7 @@ on:
     paths:
       - '.github/release-requests/V0.8.json'
       - '.github/release-requests/V0.8.1.json'
+      - '.github/release-requests/V0.10.json'
   workflow_dispatch:
     inputs:
       version:
@@ -47,8 +48,8 @@ jobs:
             version="$INPUT_VERSION"
           elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
             # Explicit one-time release request, committed together with reviewed sources.
-            version=$(jq -er '.version | select(. == "V0.8.1")' .github/release-requests/V0.8.1.json)
-            [[ "$(jq -er '.approval' .github/release-requests/V0.8.1.json)" == "release-v081" ]]
+            version=$(jq -er '.version | select(. == "V0.10")' .github/release-requests/V0.10.json)
+            [[ "$(jq -er '.approval' .github/release-requests/V0.10.json)" == "release-v010" ]]
           else
             version="$GITHUB_REF_NAME"
           fi
@@ -77,6 +78,17 @@ jobs:
             git diff --quiet "$tested" HEAD -- project.godot export_presets.cfg updates src assets android_bridge scripts tests .github/workflows
             gh run view "$preview" -R "$GITHUB_REPOSITORY" --json conclusion,headBranch,headSha,workflowName |
               jq -e --arg sha "$tested" '.conclusion=="success" and .headSha==$sha and .headBranch=="development-v09" and .workflowName=="V0.9 candidate validation"'
+          fi
+          if [[ "$version" == V0.10 ]]; then
+            request=.github/release-requests/V0.10.json
+            [[ "$(jq -er '.version' "$request")" == "$version" ]]
+            [[ "$(jq -er '.approval' "$request")" == release-v010 ]]
+            tested=$(jq -er '.tested_commit | select(test("^[a-f0-9]{40}$"))' "$request")
+            preview=$(jq -er '.preview_run | numbers' "$request")
+            git merge-base --is-ancestor "$tested" HEAD
+            git diff --quiet "$tested" HEAD -- project.godot export_presets.cfg updates src assets android_bridge scripts tests .github/workflows
+            gh run view "$preview" -R "$GITHUB_REPOSITORY" --json conclusion,headBranch,headSha,workflowName |
+              jq -e --arg sha "$tested" '.conclusion=="success" and .headSha==$sha and .headBranch=="development-v010" and .workflowName=="V0.10 unified valley candidate (no release)"'
           fi
           resource_code=$(bash scripts/android/version.sh "$base_version" pck)
           base_apk="$base_version"
@@ -235,6 +247,18 @@ jobs:
       - name: V0.9 正式构建回归验收
         if: env.VERSION == 'V0.9'
         run: bash scripts/android/test-v09.sh "$RUNNER_TEMP/v09-release" headless
+
+      - name: V0.10 正式构建回归验收
+        if: env.VERSION == 'V0.10'
+        run: |
+          set -euo pipefail
+          for test in performance_smoke map_smoke v09_catalog_smoke; do
+            mkdir -p "$RUNNER_TEMP/release-$test"
+            XDG_DATA_HOME="$RUNNER_TEMP/release-$test" timeout 150 godot --headless --script "res://tests/$test.gd" 2>&1 | tee "$RUNNER_TEMP/release-$test.log"
+            if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/release-$test.log"; then exit 1; fi
+          done
+          timeout 90 bash tests/v010_patch_chain.sh 2>&1 | tee "$RUNNER_TEMP/patch-chain.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/patch-chain.log"; then exit 1; fi
 
       - name: V0.8 地图图形渲染验收
         if: env.VERSION == 'V0.8'

@@ -25,7 +25,7 @@ func _run() -> void:
 	root.add_child(menu)
 	await process_frame
 	menu.main_panel.get_child(1).pressed.emit()
-	expect(menu.map_setup.visible and menu.map_setup.cards.size() == 6, "new game opens six real map previews")
+	expect(menu.map_setup.visible and menu.map_setup.cards.size() == 1 and menu.map_setup.selected_id == "valley", "new game opens only the real valley preview")
 	menu.map_setup.confirm_button.pressed.emit()
 	var page: Control
 	for child in root.get_children():
