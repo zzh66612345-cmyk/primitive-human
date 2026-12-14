@@ -1,0 +1,39 @@
+name: V0.11 public release verification
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/v011-public-verification.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify public channel without authentication
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/v011-public"
+          mkdir -p "$root"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/V0.11"
+          fetch() {
+            curl --fail --silent --show-error --location --retry 8 --retry-all-errors --retry-max-time 180 --max-time 240 --proto '=https' --proto-redir '=https' "$1" -o "$2"
+          }
+          fetch "$base/update.json" "$root/tag.json"
+          fetch "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/update.json" "$root/latest.json"
+          cmp "$root/tag.json" "$root/latest.json"
+          python3 scripts/update/manifest.py unwrap "$root/tag.json" "$root/payload.json" "$root/signature"
+          openssl dgst -sha256 -verify updates/public-key.pem -signature "$root/signature" "$root/payload.json"
+          jq -e --arg url "$base/V0.11.apk" '.format==1 and (.updates|length)==1 and .updates[0].kind=="apk" and .updates[0].version=="V0.11" and .updates[0].version_code==13 and .updates[0].package=="com.zzh66612345.primitivehuman" and .updates[0].url==$url and .updates[0].size==125183499 and .updates[0].sha256=="ac5be8505ea41c6d2a3b8e4b2179752e336fee4411a778837047eec74ff50e38"' "$root/payload.json"
+          fetch "$base/V0.11.apk" "$root/app.apk"
+          echo "ac5be8505ea41c6d2a3b8e4b2179752e336fee4411a778837047eec74ff50e38  $root/app.apk" | sha256sum -c -
+          test "$(stat -c %s "$root/app.apk")" = 125183499
+          fetch "$base/v011-reviewed-art.zip" "$root/art.zip"
+          echo "e654445e3e357892f5b18c59550e072b5bfa6ca7e22142bfa1d9ccddb4e2df15  $root/art.zip" | sha256sum -c -
+          python3 scripts/art/freeze_validated_assets.py "$root/art.zip" e654445e3e357892f5b18c59550e072b5bfa6ca7e22142bfa1d9ccddb4e2df15
+          python3 scripts/art/verify_frozen_assets.py
+          echo V011_PUBLIC_RELEASE_VERIFIED
