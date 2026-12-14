@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: v011-art-sample-${{ github.ref }}
   cancel-in-progress: true
@@ -37,10 +38,21 @@ jobs:
           mkdir -p "$RUNNER_TEMP/v011-evidence"
           python3 scripts/art/fetch_reference_models.py "$RUNNER_TEMP/v011-sources" | tee "$RUNNER_TEMP/v011-evidence/download.log"
           cp "$RUNNER_TEMP/v011-sources/sources.json" "$RUNNER_TEMP/v011-evidence/"
-      - name: Prepare mobile model candidates in Blender
+      - name: Prepare verified intermediate meshes
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          blender -b --python-exit-code 1 --python scripts/art/prepare_mobile_models.py -- "$RUNNER_TEMP/v011-sources" assets/art/v011/candidates 2>&1 | tee "$RUNNER_TEMP/v011-evidence/blender.log"
+          # The earlier run completed the mesh stage before its crown check failed.
+          # Reuse only if the immutable archive, exact source hashes and report agree.
+          if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16761221629/zip" > "$RUNNER_TEMP/intermediate.zip" && python3 scripts/art/reuse_verified_meshes.py "$RUNNER_TEMP/intermediate.zip" "$RUNNER_TEMP/v011-sources" assets/art/v011/candidates; then
+            echo 'Reused verified intermediate meshes'
+          else
+            blender -b --python-exit-code 1 --python scripts/art/prepare_mobile_models.py -- "$RUNNER_TEMP/v011-sources" assets/art/v011/candidates 2>&1 | tee "$RUNNER_TEMP/v011-evidence/blender.log"
+          fi
+      - name: Bake crowns and import assets
+        run: |
+          set -euo pipefail
           cp assets/art/v011/candidates/model-report.json "$RUNNER_TEMP/v011-evidence/"
           blender -b --python-exit-code 1 --python scripts/art/bake_tree_crowns.py -- "$RUNNER_TEMP/v011-sources" assets/art/v011/candidates 2>&1 | tee "$RUNNER_TEMP/v011-evidence/crown-bake.log"
           cp assets/art/v011/candidates/crown-report.json "$RUNNER_TEMP/v011-evidence/"
