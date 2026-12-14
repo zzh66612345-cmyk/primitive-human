@@ -206,7 +206,7 @@ func _refresh_update() -> void:
 	_refresh_update_modal()
 	if not is_instance_valid(version_label) or not version_label.is_inside_tree():
 		return
-	version_label.text = "当前版本  %s" % Updates.current_version
+	version_label.text = "当前游戏版本  %s" % Updates.current_version
 	status_label.text = Updates.message
 	var update: Dictionary = Updates.offer
 	var latest: Variant = Updates.get("latest_version")
