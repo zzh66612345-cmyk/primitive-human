@@ -50,6 +50,15 @@ jobs:
           if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Program linking failed|Parse Error' "$RUNNER_TEMP/v011-evidence/render.log"; then exit 1; fi
           for capture in 01-v010-baseline 02-isotropic-ground 03-isotropic-no-shadow 04-original-no-shadow 05-original-no-shadow-no-texture 06-art-sample-overview 07-art-sample-close 08-art-sample-middle-lod; do test -s "$PRIMITIVE_MAP_CAPTURE/$capture.png"; done
           grep -F 'V011_SAMPLE_RESULT failures=0' "$RUNNER_TEMP/v011-evidence/render.log"
+      - name: Validate imported models through actual map streaming
+        run: |
+          set -euo pipefail
+          export PRIMITIVE_ART_CANDIDATE=1 LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          export PRIMITIVE_MAP_CAPTURE="$RUNNER_TEMP/v011-evidence/visual"
+          timeout 240 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v011_integrated_art.gd 2>&1 | tee "$RUNNER_TEMP/v011-evidence/integrated.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Program linking failed|Parse Error' "$RUNNER_TEMP/v011-evidence/integrated.log"; then exit 1; fi
+          grep -F 'V011_INTEGRATED_RESULT failures=0' "$RUNNER_TEMP/v011-evidence/integrated.log"
+          for view in near mid far return-near; do test -s "$PRIMITIVE_MAP_CAPTURE/integrated-$view.png"; done
       - name: Save real art evidence and processed candidates
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

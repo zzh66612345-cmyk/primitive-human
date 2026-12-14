@@ -19,6 +19,7 @@ const OAK_SPRAY := preload("res://assets/terrain/v09/oak_spray.png")
 const PINE_SPRAY := preload("res://assets/terrain/v09/pine_spray.png")
 const SKY_SHADER := preload("res://src/map/shaders/sky.gdshader")
 const Flora := preload("res://src/map/flora_instances.gd")
+const SourceArt := preload("res://src/map/source_art.gd")
 const StreamCache := preload("res://src/map/stream_cache.gd")
 const TYPES := Flora.TYPES
 const UPLOAD_BUDGET_USEC := 1600
@@ -54,6 +55,8 @@ var ecosystem: Node3D
 var _flora_materials := {}
 var _sky_material: ShaderMaterial
 var surface_maps_ready := false
+var source_art: Dictionary = {}
+var source_art_enabled := false
 var terrain_cache := StreamCache.new()
 var flora_cache := StreamCache.new()
 var lod_build_count := 0
@@ -130,6 +133,18 @@ func begin(seed_value: int, quality_value: int, settings: Resource = null) -> vo
 			var middle := Nature.prototype(type, false)
 			_prop_models[type] = [middle, middle, Nature.prototype(type, true)]
 			_flora_materials[type] = _prop_material.duplicate()
+	# Explicit development opt-in: baseline sample and existing release stay unchanged.
+	if OS.get_environment("PRIMITIVE_ART_CANDIDATE")=="1":
+		source_art=SourceArt.load_library()
+		if source_art.is_empty():
+			generation_failed.emit("专业模型候选资源不完整")
+			return
+		var variation:=load(SourceArt.ROOT+"ground_variation.png") as Texture2D
+		if variation==null:
+			generation_failed.emit("地表候选资源不完整")
+			return
+		_terrain_material.set_shader_parameter("variation_map",variation)
+		source_art_enabled=true
 	_add_environment()
 	apply_quality(quality_value)
 	GameRuntime.log_event("INFO", "地图生成", "开始生成 2×2 公里地形，生成器版本 %d" % Config.GENERATOR_VERSION)
@@ -521,12 +536,16 @@ func _apply_flora(entry: Dictionary, mode: int, instances: Dictionary) -> void:
 		var bundle := MultiMesh.new()
 		bundle.transform_format = MultiMesh.TRANSFORM_3D
 		bundle.use_colors = true
-		bundle.mesh = _prop_models[type][mode]
+		var imported := source_art_enabled and source_art.has(type)
+		bundle.mesh = source_art[type][mode] if imported else _prop_models[type][mode]
 		bundle.instance_count = buffer.size() / 16
 		bundle.buffer = buffer
 		var batch := MultiMeshInstance3D.new()
 		batch.multimesh = bundle
-		batch.material_override = _flora_materials[type]
+		batch.material_override = null if imported else _flora_materials[type]
+		batch.set_meta("source_art", imported)
+		batch.set_meta("species",type)
+		batch.set_meta("lod_mode",mode)
 		if mode != 2 or type in Flora.GROUND or type == "shrub" or quality_index == 0:
 			batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		entry.flora.add_child(batch)

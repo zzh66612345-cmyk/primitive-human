@@ -1,0 +1,73 @@
+extends SceneTree
+## Exercise the real map's streaming path with imported models, not separate sample nodes.
+var page: Control
+var out: String
+var failures:=0
+
+func _initialize()->void:
+	call_deferred("_run")
+
+func _run()->void:
+	out=OS.get_environment("PRIMITIVE_MAP_CAPTURE")
+	if out.is_empty() or OS.get_environment("PRIMITIVE_ART_CANDIDATE")!="1":
+		quit(1)
+		return
+	root.size=Vector2i(1280,720)
+	var menu: Control=load("res://src/ui/menu.tscn").instantiate()
+	root.add_child(menu)
+	await process_frame
+	menu.main_panel.get_child(1).pressed.emit()
+	menu.map_setup.confirm_button.pressed.emit()
+	for child in root.get_children():
+		if child.get("world_view") is SubViewport:
+			page=child
+			break
+	if page==null:
+		quit(2)
+		return
+	var deadline:=Time.get_ticks_msec()+60_000
+	while page.controller==null and Time.get_ticks_msec()<deadline:
+		await process_frame
+	if page.controller==null or not page.stream.source_art_enabled:
+		quit(3)
+		return
+	page._show_species=false
+	page.stream.ecosystem.speed=0.0
+	var world: RefCounted=page.stream.world
+	var river: Dictionary=world.river(110.0)
+	var center:=Vector2(river.x-65.0,110.0)
+	var seen: Dictionary={}
+	for pose in [[60.0,"near"],[310.0,"mid"],[950.0,"far"],[60.0,"return-near"]]:
+		page.controller.set_pose(center,float(pose[0]),-0.4,deg_to_rad(55.0))
+		var stop:=Time.get_ticks_msec()+9_000
+		while Time.get_ticks_msec()<stop:
+			await process_frame
+		await RenderingServer.frame_post_draw
+		var counts: Dictionary={}
+		for entry in page.stream.chunks:
+			for batch in entry.flora.get_children():
+				if batch.get_meta("source_art",false):
+					var kind: String=batch.get_meta("species")
+					var mode: int=batch.get_meta("lod_mode")
+					var key: String=kind+":"+str(mode)
+					counts[key]=int(counts.get(key,0))+batch.multimesh.instance_count
+					seen[key]=true
+					if batch.multimesh.mesh!=page.stream.source_art[kind][mode] or batch.material_override!=null:
+						failures+=1
+		if counts.is_empty():
+			failures+=1
+			push_error("No imported map batches "+str(pose[1]))
+		var image:=page.world_view.get_texture().get_image()
+		if image==null or image.is_empty() or image.save_png(out.path_join("integrated-"+str(pose[1])+".png"))!=OK:
+			failures+=1
+		print("V011_INTEGRATED ",pose[1]," counts=",counts," draw_calls=",page.world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)," primitives=",page.world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME))
+	for kind in ["pine","oak","rock"]:
+		var found:=false
+		for key in seen:
+			if key.begins_with(kind+":"):
+				found=true
+		if not found:
+			failures+=1
+			push_error("Missing integrated species "+kind)
+	print("V011_INTEGRATED_RESULT failures=",failures)
+	quit(failures)
