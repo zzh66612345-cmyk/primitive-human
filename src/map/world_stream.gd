@@ -366,6 +366,31 @@ func _populate_one() -> void:
 		if count == 0:
 			continue
 		var look: Array = objects[type + "_look"]
+		# Dense nearby ground-cover rendering only; world resource records remain unchanged.
+		if mode == 1 and type == "grass":
+			var extra_locations: Array = []
+			var extra_looks: Array = []
+			var rng := RandomNumberGenerator.new()
+			rng.seed = int(world.map_seed) ^ (entry.coordinate.x*83492791) ^ (entry.coordinate.y*19349663) ^ 7291
+			var copies: int = [5,9,15,22][quality_index]
+			for i in count:
+				var source: Vector4 = locations[i]
+				extra_locations.append(source)
+				extra_looks.append(look[i])
+				for k in copies:
+					var angle := rng.randf_range(0,TAU)
+					var radius := sqrt(rng.randf())*4.5
+					var x := source.x+cos(angle)*radius
+					var z := source.z+sin(angle)*radius
+					if x < origin.x+0.2 or z < origin.y+0.2 or x >= origin.x+world.config.chunk_metres-0.2 or z >= origin.y+world.config.chunk_metres-0.2:
+						continue
+					if world.water_info(x,z).wet or world.normal_at(x,z).y < 0.82:
+						continue
+					extra_locations.append(Vector4(x,world.height_at(x,z)-0.05,z,source.w*rng.randf_range(0.64,1.16)))
+					extra_looks.append(Vector2(rng.randf_range(0,TAU),rng.randf_range(0.82,1.08)))
+			locations = extra_locations
+			look = extra_looks
+			count = locations.size()
 		var bundle := MultiMesh.new()
 		bundle.transform_format = MultiMesh.TRANSFORM_3D
 		bundle.use_colors = true

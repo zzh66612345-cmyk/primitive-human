@@ -46,6 +46,7 @@ func _run() -> void:
 				forest = p
 				best = d
 	await _capture("03-forest-ground",forest,50.0,1.1,34.0)
+	await _capture("07-tree-close",forest,23.0,0.9,28.0)
 	page.stream.ecosystem.set_day(90.0)
 	page.stream.ecosystem.weather = 0
 	page.stream._apply_climate()

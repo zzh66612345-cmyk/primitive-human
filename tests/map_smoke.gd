@@ -3,6 +3,7 @@ extends SceneTree
 const Config := preload("res://src/map/map_config.gd")
 const World := preload("res://src/map/world_data.gd")
 const Ground := preload("res://src/map/terrain_mesh.gd")
+const Nature := preload("res://src/map/nature_meshes.gd")
 var errors := 0
 
 func _initialize() -> void:
@@ -14,6 +15,12 @@ func expect(value: bool, label: String) -> void:
 		errors += 1
 
 func _run() -> void:
+	for kind in ["oak","pine","shrub"]:
+		var low: ArrayMesh = Nature.prototype(kind,false)
+		var high: ArrayMesh = Nature.prototype(kind,true)
+		var low_count: int = low.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size()
+		var high_count: int = high.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size()
+		expect(low_count > 0 and high_count > low_count and high_count < 16000, "branch/leaf LOD vertex budget "+kind)
 	var menu := load("res://src/ui/menu.tscn").instantiate() as Control
 	root.add_child(menu)
 	await process_frame

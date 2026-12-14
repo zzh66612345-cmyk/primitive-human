@@ -18,40 +18,11 @@ static func prototype(kind: String, detail: bool) -> ArrayMesh:
 	var shades: Array = PALETTES[kind]
 	match kind:
 		"oak":
-			_wood(mesh, [Vector3.ZERO, Vector3(0.15, 2.8, 0.2), Vector3(-0.26, 6.1, -0.1), Vector3(0.2, 9, 0.5)], [0.44, 0.29, 0.16, 0.035], 7 if detail else 5)
-			var count := 7 if detail else 4
-			for i in count:
-				var angle := TAU * i / count + rng.randf_range(-0.41, 0.41)
-				var horizontal := Vector3(cos(angle), 0, sin(angle))
-				var peak := horizontal * rng.randf_range(1.46, 3.1) + Vector3.UP * rng.randf_range(7.0, 10.9)
-				if detail:
-					_wood(mesh, [Vector3(0, 4.0 + i * 0.28, 0), peak * 0.78 + horizontal * 0.50, peak], [0.145, 0.082, 0.018], 5)
-				if detail:
-					for j in 3:
-						var scatter := Vector3(rng.randf_range(-1.35,1.35),rng.randf_range(-0.9,1.1),rng.randf_range(-1.35,1.35))
-						_blob(mesh,peak+scatter,Vector3(1.20,1.12,1.18)*rng.randf_range(0.75,1.2),8,4,shades,rng,false)
-					_leaf_sprays(mesh,peak,2.35,52,shades,rng)
-				else:
-					_blob(mesh,peak,Vector3(2.45,2.05,2.4)*rng.randf_range(0.78,1.12),6,3,shades,rng,true)
-			_blob(mesh,Vector3(-0.2,10.0,0.4),Vector3(2.45,2.15,2.3),7 if detail else 6,3,shades,rng,true)
+			_broadleaf(mesh, rng, detail, false)
 		"pine":
-			_wood(mesh, [Vector3.ZERO, Vector3(0.14, 5.0, 0.2), Vector3(-0.16, 10.0, 0), Vector3(0.26, 14.2, 0.23)], [0.35, 0.21, 0.11, 0.024], 6 if detail else 5)
-			var layers := 7 if detail else 4
-			for i in layers:
-				var t := float(i) / layers
-				var width := lerpf(3.15, 0.69, t)
-				var centre := Vector3(rng.randf_range(-0.27, 0.27), lerpf(4.2, 13.2, t), rng.randf_range(-0.34, 0.34))
-				_bough(mesh,centre,width,3.45-t,10 if detail else 6,shades,rng)
-				if detail:
-					for j in 5:
-						var angle := TAU*j/5.0 + t*3.1
-						var tip := centre+Vector3(cos(angle)*width*0.72,0.18,sin(angle)*width*0.72)
-						_bough(mesh,tip,width*0.43,1.25-t*0.50,5,shades,rng)
+			_conifer(mesh, rng, detail)
 		"shrub":
-			for i in (5 if detail else 3):
-				var a := i * 2.399
-				_blob(mesh, Vector3(cos(a) * 0.66, 0.67 + rng.randf_range(0, 0.43), sin(a) * 0.72),
-					Vector3(1.0, 0.76, 0.88) * rng.randf_range(0.70, 1.15), 6, 3, shades, rng, false)
+			_broadleaf(mesh, rng, detail, true)
 		"rock":
 			_blob(mesh, Vector3(0, 0.48, 0), Vector3(1.25, 0.74, 0.98), 8 if detail else 6, 3, shades, rng, true)
 			if detail:
@@ -59,6 +30,88 @@ static func prototype(kind: String, detail: bool) -> ArrayMesh:
 		_:
 			_blades(mesh, kind, 19 if detail else 5, shades, rng)
 	return mesh.commit()
+
+# Each canopy is assembled from tapered branches and individual clusters of leaf
+# silhouettes, rather than opaque spheres. Far LOD retains the same main silhouette.
+static func _broadleaf(s: SurfaceTool, rng: RandomNumberGenerator, detail: bool, shrub: bool) -> void:
+	var scale_f := 0.15 if shrub else 1.0
+	var trunk := [Vector3.ZERO,Vector3(0.18,3.1,0.10),Vector3(-0.15,6.3,0.28),Vector3(0.22,9.5,0.18)]
+	for i in trunk.size():
+		trunk[i] *= scale_f
+	_wood(s,trunk,[0.42*scale_f,0.26*scale_f,0.13*scale_f,0.02*scale_f],8 if detail else 5)
+	var shades: Array = PALETTES["shrub" if shrub else "oak"]
+	var branches := 9 if detail else 6
+	for i in branches:
+		var angle := i*2.39996+rng.randf_range(-0.24,0.24)
+		var direction := Vector3(cos(angle),0,sin(angle))
+		var rise := float(i)/maxf(1.0,branches-1.0)
+		var root := Vector3(0,lerpf(3.3,8.3,rise),0)*scale_f
+		var spread := lerpf(3.9,1.65,rise)*rng.randf_range(0.84,1.12)
+		var fork := root+(direction*spread*0.56+Vector3.UP*1.1)*scale_f
+		var tip := root+(direction*spread+Vector3.UP*rng.randf_range(1.3,2.8))*scale_f
+		_wood(s,[root,fork,tip],[0.16*scale_f,0.077*scale_f,0.014*scale_f],5 if detail else 4)
+		var twigs := 4 if detail else 2
+		for k in twigs:
+			var side_angle := angle+lerpf(-1.1,1.1,float(k)/maxf(1.0,twigs-1.0))
+			var out := Vector3(cos(side_angle),0,sin(side_angle))
+			var start: Vector3 = fork.lerp(tip,float(k)/twigs)
+			var end := start+(out*rng.randf_range(0.75,1.5)+Vector3.UP*rng.randf_range(0.65,1.5))*scale_f
+			if detail:
+				_wood(s,[start,end],[0.045*scale_f,0.009*scale_f],4)
+			_leaf_cluster(s,rng,end,scale_f*(1.20 if detail else 1.55),shades,14 if detail else 9)
+		_leaf_cluster(s,rng,tip,scale_f*1.25,shades,18 if detail else 11)
+	_leaf_cluster(s,rng,Vector3(0.1,10.0,0.15)*scale_f,scale_f*1.55,shades,32 if detail else 18)
+
+static func _leaf_cluster(s: SurfaceTool, rng: RandomNumberGenerator, centre: Vector3, radius: float, shades: Array, count: int) -> void:
+	for i in count:
+		var angle := rng.randf_range(0.0,TAU)
+		var out := Vector3(cos(angle),rng.randf_range(-0.46,0.56),sin(angle)).normalized()
+		var side := out.cross(Vector3.UP).normalized()
+		var p := centre+out*radius*rng.randf_range(0.12,0.85)+Vector3.UP*radius*rng.randf_range(-0.43,0.43)
+		var length := radius*rng.randf_range(0.34,0.69)
+		var width := length*rng.randf_range(0.25,0.43)
+		var tip := p+out*length+Vector3.UP*length*0.14
+		var middle := p+out*length*0.48+Vector3.UP*length*0.20
+		var left := middle-side*width
+		var right := middle+side*width
+		var tone: Color = shades[i%shades.size()]
+		tone = tone.lerp(shades[0],0.55)*rng.randf_range(0.85,1.09)
+		_tri(s,p,left,middle,tone)
+		_tri(s,left,tip,middle,tone*0.94)
+		_tri(s,p,middle,right,tone*0.88)
+		_tri(s,middle,tip,right,tone*0.90)
+
+static func _conifer(s: SurfaceTool, rng: RandomNumberGenerator, detail: bool) -> void:
+	_wood(s,[Vector3.ZERO,Vector3(0.1,5.1,0.13),Vector3(-0.14,10.4,0),Vector3(0.13,14.5,0.1)],[0.34,0.22,0.10,0.015],7 if detail else 5)
+	var shades: Array = PALETTES["pine"]
+	var levels := 8 if detail else 6
+	for i in levels:
+		var fraction := float(i)/levels
+		var height := lerpf(3.4,13.8,fraction)
+		var extent := lerpf(3.7,0.49,pow(fraction,0.85))
+		var spokes := 7 if detail else 5
+		for k in spokes:
+			var angle := k*TAU/spokes+i*1.91+rng.randf_range(-0.17,0.17)
+			var out := Vector3(cos(angle),0,sin(angle))
+			var side := Vector3(-out.z,0,out.x)
+			var root := Vector3(0,height,0)
+			var length := extent*rng.randf_range(0.73,1.14)
+			var tip := root+out*length+Vector3.UP*length*0.19
+			if detail:
+				_wood(s,[root,root.lerp(tip,0.55)-Vector3.UP*0.16,tip],[0.075,0.038,0.008],4)
+			var fans := 5 if detail else 3
+			for j in fans:
+				var f := lerpf(0.27,0.94,float(j)/maxf(1.0,fans-1.0))
+				var centre := root.lerp(tip,f)
+				var width := length*lerpf(0.32,0.09,f)
+				var forward := out*length*0.24
+				var colour: Color = shades[(i+j+k)%shades.size()]
+				# Narrow tapered needle sprays leave gaps between branches.
+				for sign_value in [-1.0,1.0]:
+					var end := centre+side*width*sign_value+forward+Vector3.UP*width*0.22
+					_tri(s,centre,centre+forward*0.82,end,colour)
+					_tri(s,centre, end,centre+forward*0.35+Vector3.DOWN*width*0.25,colour*0.87)
+				_tri(s,centre-side*width*0.24,centre+side*width*0.24,centre+forward*1.3+Vector3.UP*width*0.63,colour*1.05)
 
 static func _leaf_sprays(s: SurfaceTool, centre: Vector3, radius: float, count: int, shades: Array, rng: RandomNumberGenerator) -> void:
 	for i in count:
