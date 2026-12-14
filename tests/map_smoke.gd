@@ -104,7 +104,16 @@ func _run() -> void:
 			if point.x == edge:
 				points[point.z] = point.y
 		return points
+	var water_arrays: Array = Ground.water(world).surface_get_arrays(0)
+	var water_colours: PackedColorArray = water_arrays[Mesh.ARRAY_COLOR]
+	var shallow := false
+	var deep := false
+	for colour in water_colours:
+		shallow = shallow or colour.r < 0.08
+		deep = deep or colour.r > 0.28
+	expect(shallow and deep, "water mesh carries shallow and deep bed data")
 	var a: Array = Ground.build(world, Vector2i(2, 3), 5)
+	expect(a[Mesh.ARRAY_TEX_UV].size() == a[Mesh.ARRAY_VERTEX].size(), "terrain mesh carries material habitat coordinates")
 	var b: Array = Ground.build(world, Vector2i(3, 3), 50)
 	expect(seam.call(a, 250.0) == seam.call(b, 0.0) and seam.call(a, 250.0).size() == 51, "LOD edge positions match all canonical vertices")
 	for tier in 4:

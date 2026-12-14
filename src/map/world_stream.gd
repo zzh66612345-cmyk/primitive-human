@@ -12,6 +12,7 @@ const Quality := preload("res://src/map/quality.gd")
 const Ecosystem := preload("res://src/map/ecosystem.gd")
 const GROUND_SHADER := preload("res://src/map/shaders/ground.gdshader")
 const WATER_SHADER := preload("res://src/map/shaders/water.gdshader")
+const SKY_SHADER := preload("res://src/map/shaders/sky.gdshader")
 const TYPES := ["oak", "pine", "shrub", "grass", "herb", "reed", "rock"]
 
 var world: RefCounted
@@ -43,6 +44,7 @@ var _environment: Environment
 var _sun: DirectionalLight3D
 var ecosystem: Node3D
 var _flora_materials := {}
+var _sky_material: ShaderMaterial
 
 func begin(seed_value: int, quality_value: int, settings: Resource = null) -> void:
 	if settings == null:
@@ -199,33 +201,29 @@ func _finish_world() -> void:
 func _add_environment() -> void:
 	_environment = Environment.new()
 	_environment.background_mode = Environment.BG_SKY
-	var atmosphere := ProceduralSkyMaterial.new()
-	atmosphere.sky_top_color = Color("#405c77")
-	atmosphere.sky_horizon_color = Color("#bdc1b5")
-	atmosphere.ground_horizon_color = Color("#a9afa2")
-	atmosphere.ground_bottom_color = Color("#a9afa2")
-	atmosphere.sun_angle_max = 12.0
-	atmosphere.sun_curve = 0.25
+	_sky_material = ShaderMaterial.new()
+	_sky_material.shader = SKY_SHADER
 	var sky := Sky.new()
-	sky.sky_material = atmosphere
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	sky.sky_material = _sky_material
 	_environment.sky = sky
 	_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_environment.ambient_light_color = Color("#c7d6e3")
+	_environment.ambient_light_color = Color("#dce5ee")
 	_environment.fog_enabled = true
 	_environment.fog_light_color = Color("#a9afa2")
-	_environment.fog_sun_scatter = 0.16
-	_environment.fog_aerial_perspective = 0.44
+	_environment.fog_sun_scatter = 0.03
+	_environment.fog_aerial_perspective = 0.08
 	_environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	var env := WorldEnvironment.new()
 	env.environment = _environment
 	add_child(env)
 	_sun = DirectionalLight3D.new()
-	_sun.rotation_degrees = Vector3(-41, -35, 0)
+	_sun.rotation_degrees = Vector3(-48, -35, 0)
 	_sun.light_color = Color("#fff0cd")
 	_sun.light_energy = 0.82
 	_sun.shadow_enabled = true
-	_sun.shadow_bias = 0.14
-	_sun.shadow_normal_bias = 1.3
+	_sun.shadow_bias = 0.08
+	_sun.shadow_normal_bias = 0.85
 	add_child(_sun)
 
 func _apply_climate() -> void:
@@ -233,21 +231,25 @@ func _apply_climate() -> void:
 		return
 	var season: int = ecosystem.season
 	var weather: int = ecosystem.weather
-	var tint: Color = [Color("#b4c49d"), Color("#e2ead0"), Color("#d1a36b"), Color("#a2abb1")][season]
-	_terrain_material.set_shader_parameter("season_tint", tint)
-	_terrain_material.set_shader_parameter("snow", 0.83 if season == 3 else 0.0)
+	var tint: Color = [Color("#e5efcd"),Color("#f3f5d9"),Color("#dfbb83"),Color("#c0c4b8")][season]
+	_terrain_material.set_shader_parameter("season_tint",tint)
+	_terrain_material.set_shader_parameter("snow",0.88 if season==3 else 0.0)
+	_terrain_material.set_shader_parameter("wetness",0.84 if weather in [2,5] else 0.15 if weather==3 else 0.0)
+	_water_material.set_shader_parameter("storm",0.85 if weather==5 else 0.48 if weather==2 else 0.0)
+	_water_material.set_shader_parameter("reflection_tint",Color("#879cae") if weather in [1,2,3,4,5] else Color("#8bb5cd"))
 	for type in _flora_materials:
 		var mat: StandardMaterial3D = _flora_materials[type]
 		mat.albedo_color = Color.WHITE if type in ["rock","pine"] else tint
-	var sun_factor: float = [1.0,0.70,0.43,0.52,0.57,0.32][weather]
-	_sun.light_energy = [0.88,1.02,0.78,0.65][season] * sun_factor
-	_sun.light_color = Color("#e1e9ff") if season==3 else Color("#fff0cd")
-	_environment.ambient_light_energy = _profile.ambient * (0.86 if weather==5 else 1.0)
-	_environment.fog_density = _profile.fog * [1.0,1.4,2.5,5.5,2.8,3.2][weather]
-	_environment.fog_light_color = Color("#b8c6d0") if season==3 else Color("#a9afa2")
-	var sky: ProceduralSkyMaterial = _environment.sky.sky_material
-	sky.sky_top_color = Color("#405c77") if weather==0 else Color("#77818b") if weather!=5 else Color("#404853")
-	sky.sky_horizon_color = Color("#bdc1b5") if weather==0 else Color("#a0a5a7")
+	var sun_factor: float = [1.0,0.76,0.52,0.66,0.66,0.40][weather]
+	_sun.light_energy = [1.04,1.14,0.93,0.82][season] * sun_factor
+	_sun.light_color = Color("#e9efff") if season==3 else Color("#fff2d8")
+	_environment.ambient_light_energy = _profile.ambient * (0.91 if weather==5 else 1.0)
+	_environment.fog_density = _profile.fog * [1.0,1.22,1.85,4.0,2.05,2.65][weather]
+	_environment.fog_light_color = Color("#b0c0ce") if season==3 else Color("#a6b5b4")
+	_sky_material.set_shader_parameter("zenith",Color("#3d78b1") if weather==0 else Color("#637e96") if weather!=5 else Color("#3d4b60"))
+	_sky_material.set_shader_parameter("horizon",Color("#bacfdb") if weather==0 else Color("#acb9c1"))
+	_sky_material.set_shader_parameter("cloud_cover",[0.26,0.67,0.86,0.72,0.80,0.95][weather])
+	_sky_material.set_shader_parameter("cloud_dark",[0.02,0.21,0.53,0.32,0.25,0.82][weather])
 
 func advance_season_for_test() -> void:
 	ecosystem.next_season()

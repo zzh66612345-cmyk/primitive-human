@@ -1,11 +1,11 @@
 extends RefCounted
 
 const PALETTES := {
-	"oak": [Color("#78814b"), Color("#596339"), Color("#9c9b66")],
-	"pine": [Color("#576548"), Color("#38462d"), Color("#79836a")],
+	"oak": [Color("#657d3e"), Color("#43592e"), Color("#8d9b54")],
+	"pine": [Color("#4f6944"), Color("#344b31"), Color("#71825a")],
 	"shrub": [Color("#656f43"), Color("#75794b"), Color("#888354")],
 	"rock": [Color("#7c7b71"), Color("#66685e"), Color("#92907f")],
-	"grass": [Color("#6b7943"), Color("#8d8d51"), Color("#545d32")],
+	"grass": [Color("#708742"), Color("#98a65b"), Color("#4c6735")],
 	"herb": [Color("#65784c"), Color("#9b955d"), Color("#556647")],
 	"reed": [Color("#73794d"), Color("#a59461"), Color("#62633b")],
 }
@@ -26,8 +26,14 @@ static func prototype(kind: String, detail: bool) -> ArrayMesh:
 				var peak := horizontal * rng.randf_range(1.46, 3.1) + Vector3.UP * rng.randf_range(7.0, 10.9)
 				if detail:
 					_wood(mesh, [Vector3(0, 4.0 + i * 0.28, 0), peak * 0.78 + horizontal * 0.50, peak], [0.145, 0.082, 0.018], 5)
-				_blob(mesh, peak, Vector3(2.5, 2.4, 2.6) * rng.randf_range(0.75, 1.17), 8 if detail else 5, 4 if detail else 3, shades, rng, false)
-			_blob(mesh, Vector3(-0.2, 10.0, 0.4), Vector3(2.95, 2.8, 2.7), 8 if detail else 6, 4, shades, rng, false)
+				if detail:
+					for j in 3:
+						var scatter := Vector3(rng.randf_range(-1.35,1.35),rng.randf_range(-0.9,1.1),rng.randf_range(-1.35,1.35))
+						_blob(mesh,peak+scatter,Vector3(1.55,1.35,1.52)*rng.randf_range(0.75,1.2),6,3,shades,rng,true)
+					_leaf_sprays(mesh,peak,2.15,16,shades,rng)
+				else:
+					_blob(mesh,peak,Vector3(2.45,2.05,2.4)*rng.randf_range(0.78,1.12),6,3,shades,rng,true)
+			_blob(mesh,Vector3(-0.2,10.0,0.4),Vector3(2.45,2.15,2.3),7 if detail else 6,3,shades,rng,true)
 		"pine":
 			_wood(mesh, [Vector3.ZERO, Vector3(0.14, 5.0, 0.2), Vector3(-0.16, 10.0, 0), Vector3(0.26, 14.2, 0.23)], [0.35, 0.21, 0.11, 0.024], 6 if detail else 5)
 			var layers := 7 if detail else 4
@@ -35,7 +41,12 @@ static func prototype(kind: String, detail: bool) -> ArrayMesh:
 				var t := float(i) / layers
 				var width := lerpf(3.15, 0.69, t)
 				var centre := Vector3(rng.randf_range(-0.27, 0.27), lerpf(4.2, 13.2, t), rng.randf_range(-0.34, 0.34))
-				_bough(mesh, centre, width, 3.45 - t, 10 if detail else 6, shades, rng)
+				_bough(mesh,centre,width,3.45-t,10 if detail else 6,shades,rng)
+				if detail:
+					for j in 5:
+						var angle := TAU*j/5.0 + t*3.1
+						var tip := centre+Vector3(cos(angle)*width*0.72,0.18,sin(angle)*width*0.72)
+						_bough(mesh,tip,width*0.43,1.25-t*0.50,5,shades,rng)
 		"shrub":
 			for i in (5 if detail else 3):
 				var a := i * 2.399
@@ -46,8 +57,18 @@ static func prototype(kind: String, detail: bool) -> ArrayMesh:
 			if detail:
 				_blob(mesh, Vector3(0.68, 0.30, 0.33), Vector3(0.64, 0.43, 0.63), 6, 3, shades, rng, true)
 		_:
-			_blades(mesh, kind, 7 if detail else 4, shades, rng)
+			_blades(mesh, kind, 12 if detail else 5, shades, rng)
 	return mesh.commit()
+
+static func _leaf_sprays(s: SurfaceTool, centre: Vector3, radius: float, count: int, shades: Array, rng: RandomNumberGenerator) -> void:
+	for i in count:
+		var a := rng.randf_range(0,TAU)
+		var out := Vector3(cos(a),rng.randf_range(-0.45,0.60),sin(a)).normalized()
+		var p := centre + out * rng.randf_range(radius*0.55,radius)
+		var side := out.cross(Vector3.UP).normalized()
+		var length := rng.randf_range(0.25,0.53)
+		var leaf: Color = shades[i % shades.size()]
+		_quad(s,p-side*length*0.34,p+out*length*0.55+Vector3.UP*length*0.24,p+out*length,p+out*length*0.48+side*length*0.34,leaf)
 
 static func cave_mesh() -> ArrayMesh:
 	var surface := SurfaceTool.new()
@@ -137,7 +158,7 @@ static func _blades(surface: SurfaceTool, kind: String, count: int, shades: Arra
 		var lateral := Vector3(-along.z, 0, along.x)
 		var base := along * rng.randf_range(0.02, 0.54)
 		var tall := height * rng.randf_range(0.58, 1.24)
-		var half_width := rng.randf_range(0.05, 0.11)
+		var half_width := rng.randf_range(0.025, 0.075)
 		var midpoint := base + along * 0.11 + Vector3.UP * tall * 0.58
 		var tip := base + along * rng.randf_range(0.21, 0.48) + Vector3.UP * tall
 		_quad(surface, base - lateral * half_width, base + lateral * half_width,

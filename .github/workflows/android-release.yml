@@ -191,13 +191,39 @@ jobs:
           XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 45 godot --headless --script res://tests/settings_smoke.gd
           XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 30 godot --headless --script res://tests/settings_smoke.gd -- reload
           XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 30 godot --headless --fixed-fps 60 --script res://tests/theme_smoke.gd
-          if [[ "$VERSION" == V0.3 || "$VERSION" == V0.4 || "$VERSION" == V0.5 ]]; then
+          if [[ "$VERSION" == V0.3 || "$VERSION" == V0.4 || "$VERSION" == V0.5 || "$VERSION" == V0.6 ]]; then
             XDG_DATA_HOME="$RUNNER_TEMP/map-smoke" timeout 70 godot --headless --script res://tests/map_smoke.gd
           fi
           jq -cn --arg version "$VERSION" --arg base "$BASE_VERSION" \
             '{version:$version,base:$base,format:1}' > updates/content.json
           godot --headless --export-release Android "$RUNNER_TEMP/unsigned.apk"
           bash scripts/android/add-installer.sh "$RUNNER_TEMP/unsigned.apk"
+
+      - name: V0.6 地图图形渲染验收
+        if: env.VERSION == 'V0.6'
+        run: |
+          set -euo pipefail
+          if ! command -v xvfb-run >/dev/null || ! command -v xauth >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          fi
+          mkdir -p "$RUNNER_TEMP/map-visual"
+          export PRIMITIVE_MAP_CAPTURE="$RUNNER_TEMP/map-visual"
+          export XDG_DATA_HOME="$RUNNER_TEMP/map-visual-data"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          timeout 240 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --script res://tests/map_visual_smoke.gd 2>&1 | tee "$RUNNER_TEMP/map-visual/render.log"
+          if grep -Ei 'shader (compilation|compile) (failed|error)|SHADER ERROR|SCRIPT ERROR' "$RUNNER_TEMP/map-visual/render.log"; then
+            echo '地图着色器或脚本错误，停止发布。'
+            exit 1
+          fi
+
+      - name: 保存地图渲染截图
+        if: always() && env.VERSION == 'V0.6'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: V0.6-map-visual
+          path: ${{ runner.temp }}/map-visual
+          if-no-files-found: warn
 
       - name: 使用长期密钥签名并校验
         if: env.UPDATE_KIND != 'pck'
