@@ -1,0 +1,54 @@
+name: V0.12 terrain and material preview (no release)
+on:
+  push:
+    branches: [development-v012]
+permissions:
+  contents: read
+concurrency:
+  group: v012-preview
+  cancel-in-progress: true
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Restore baseline art and install Godot
+        run: |
+          set -euo pipefail
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y xvfb xauth libgl1-mesa-dri
+          export XDG_DATA_HOME="$RUNNER_TEMP/godot-data" XDG_CONFIG_HOME="$RUNNER_TEMP/godot-config"
+          bash scripts/android/install-godot.sh
+          printf '%s\n' "XDG_DATA_HOME=$XDG_DATA_HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" >> "$GITHUB_ENV"
+          bash scripts/art/restore_v011_release_assets.sh
+          python3 scripts/map/fetch_surface_maps.py
+          mkdir -p "$RUNNER_TEMP/v012-evidence"
+          godot --headless --editor --import 2>&1 | tee "$RUNNER_TEMP/v012-evidence/import.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error' "$RUNNER_TEMP/v012-evidence/import.log"; then exit 1; fi
+      - name: Check terrain geometry and existing world invariants
+        run: |
+          set -euo pipefail
+          for test in v012_terrain_smoke map_smoke performance_smoke; do
+            XDG_DATA_HOME="$RUNNER_TEMP/test-$test" timeout 150 godot --headless --script "res://tests/$test.gd" 2>&1 | tee "$RUNNER_TEMP/v012-evidence/$test.log"
+            if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/v012-evidence/$test.log"; then exit 1; fi
+          done
+          grep -F 'failures=0' "$RUNNER_TEMP/v012-evidence/v012_terrain_smoke.log"
+      - name: Render real river valley
+        run: |
+          set -euo pipefail
+          export PRIMITIVE_ART_CANDIDATE=1 LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          export PRIMITIVE_MAP_CAPTURE="$RUNNER_TEMP/v012-evidence"
+          timeout 240 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v011_integrated_art.gd 2>&1 | tee "$PRIMITIVE_MAP_CAPTURE/render.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|Program linking failed' "$PRIMITIVE_MAP_CAPTURE/render.log"; then exit 1; fi
+          grep -F 'V011_INTEGRATED_RESULT failures=0' "$PRIMITIVE_MAP_CAPTURE/render.log"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v012-terrain-preview
+          path: ${{ runner.temp }}/v012-evidence
+          if-no-files-found: warn

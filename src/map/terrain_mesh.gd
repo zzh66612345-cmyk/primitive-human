@@ -139,7 +139,7 @@ static func backdrop(world: RefCounted) -> Array:
 	var uv := PackedVector2Array()
 	var edge: int = world.config.size_metres / world.config.sample_metres
 	var count := edge * 4
-	var rings := [0.0, 85.0, 230.0, 490.0, 790.0, 1250.0, 1940.0, 2900.0, 4400.0]
+	var rings := [0.0, 85.0, 160.0, 230.0, 350.0, 490.0, 640.0, 790.0, 1020.0, 1250.0, 1580.0, 1940.0, 2400.0, 2900.0, 3650.0, 4400.0]
 	var corners := [Vector2(-1,-1), Vector2(1,-1), Vector2(1,1), Vector2(-1,1)]
 	for row in rings.size():
 		var distance: float = rings[row]
@@ -152,7 +152,7 @@ static func backdrop(world: RefCounted) -> Array:
 			var p := boundary + direction * distance * irregular
 			var h: float = world.visual_height(p.x, p.y)
 			var normal := Vector3.UP
-			if row <= 2:
+			if distance <= 230.0:
 				normal = world.normal_at(p.x, p.y)
 			else:
 				var skyline := 68.0 + (sin(angle * 4.0 + 1.1) + sin(angle * 9.0 - 0.8) * 0.46) * 54.0
@@ -165,6 +165,21 @@ static func backdrop(world: RefCounted) -> Array:
 				var a := row * count + i
 				var b := row * count + (i + 1) % count
 				indices.append_array(PackedInt32Array([a, a + count, b + count, a, b + count, b]))
+	# Derive the apron normals from its actual geometry, not the unmodified height
+	# field. Preserve the exact first-ring normals to keep the playable seam intact.
+	for row in range(1, rings.size()):
+		for i in count:
+			var index: int = row * count + i
+			var along: Vector3 = vertices[row * count + (i + 1) % count] - vertices[row * count + (i + count - 1) % count]
+			var radial: Vector3 = vertices[mini(row + 1, rings.size() - 1) * count + i] - vertices[(row - 1) * count + i]
+			var n: Vector3 = along.cross(radial).normalized()
+			if n.y < 0.0:
+				n = -n
+			if n.length_squared() < 0.5:
+				n = Vector3.UP
+			normals[index] = n
+			var p: Vector3 = vertices[index]
+			colours[index] = world.ground_colour(p.x, p.z, p.y, n.y)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
