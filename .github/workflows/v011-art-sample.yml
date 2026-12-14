@@ -38,6 +38,8 @@ jobs:
           set -euo pipefail
           blender -b --python-exit-code 1 --python scripts/art/prepare_mobile_models.py -- "$RUNNER_TEMP/v011-sources" assets/art/v011/candidates 2>&1 | tee "$RUNNER_TEMP/v011-evidence/blender.log"
           cp assets/art/v011/candidates/model-report.json "$RUNNER_TEMP/v011-evidence/"
+          blender -b --python-exit-code 1 --python scripts/art/bake_tree_crowns.py -- "$RUNNER_TEMP/v011-sources" assets/art/v011/candidates 2>&1 | tee "$RUNNER_TEMP/v011-evidence/crown-bake.log"
+          cp assets/art/v011/candidates/crown-report.json "$RUNNER_TEMP/v011-evidence/"
           for kind in pine broadleaf rock; do for lod in 0 1 2; do test -s "assets/art/v011/candidates/${kind}_lod${lod}.glb"; done; done
           /usr/bin/python3 scripts/art/make_ground_variation.py assets/art/v011/candidates/ground_variation.png
           python3 scripts/map/fetch_surface_maps.py
@@ -71,4 +73,5 @@ jobs:
             ${{ runner.temp }}/v011-evidence
             assets/art/v011/candidates/*.glb
             assets/art/v011/candidates/ground_variation.png
+            assets/art/v011/candidates/bakes/*.png
           if-no-files-found: warn

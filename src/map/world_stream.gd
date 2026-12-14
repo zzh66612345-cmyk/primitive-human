@@ -401,6 +401,8 @@ func _blend_climate(weight: float, old: Dictionary, next: Dictionary) -> void:
 			mat.set_shader_parameter("leaf_loss", c.leaf_loss * (0.11 if type == "pine" else 1.0))
 		elif type != "rock":
 			mat.albedo_color = tint
+	if source_art_enabled:
+		SourceArt.apply_climate(source_art,c.tint,c.leaf_loss)
 	_sun.light_energy = c.sun
 	_sun.light_color = c.solar_color
 	_environment.ambient_light_energy = c.ambient
