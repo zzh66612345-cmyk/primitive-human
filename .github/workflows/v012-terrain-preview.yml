@@ -23,6 +23,8 @@ jobs:
           sudo apt-get "${apt_sources[@]}" install -y xvfb xauth libgl1-mesa-dri
           export XDG_DATA_HOME="$RUNNER_TEMP/godot-data" XDG_CONFIG_HOME="$RUNNER_TEMP/godot-config"
           bash scripts/android/install-godot.sh
+          export PATH="$RUNNER_TEMP/primitive-human-godot:$PATH"
+          godot --version
           printf '%s\n' "XDG_DATA_HOME=$XDG_DATA_HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" >> "$GITHUB_ENV"
           bash scripts/art/restore_v011_release_assets.sh
           python3 scripts/map/fetch_surface_maps.py
@@ -33,6 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           for test in v012_terrain_smoke map_smoke performance_smoke; do
+            mkdir -p "$RUNNER_TEMP/test-$test"
             XDG_DATA_HOME="$RUNNER_TEMP/test-$test" timeout 150 godot --headless --script "res://tests/$test.gd" 2>&1 | tee "$RUNNER_TEMP/v012-evidence/$test.log"
             if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/v012-evidence/$test.log"; then exit 1; fi
           done

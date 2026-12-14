@@ -69,6 +69,27 @@ func _run()->void:
 			failures+=1
 			push_error("Far-view geometry/draw call regression")
 		print("V011_INTEGRATED ",pose[1]," counts=",counts," draw_calls=",page.world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)," primitives=",page.world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME))
+	# Capture the same close pose with clear and rain climate, verifying reduced shadow contrast.
+	page.stream.ecosystem.weather=0
+	page.stream._apply_climate()
+	await create_timer(5.4).timeout
+	var clear_shadow: float=page.stream._sun.shadow_opacity
+	await RenderingServer.frame_post_draw
+	var clear_image: Image=page.world_view.get_texture().get_image()
+	if clear_image.save_png(out.path_join("v012-clear.png"))!=OK:
+		failures+=1
+	page.stream.ecosystem.weather=2
+	page.stream._apply_climate()
+	await create_timer(5.4).timeout
+	var rain_shadow: float=page.stream._sun.shadow_opacity
+	await RenderingServer.frame_post_draw
+	var rain_image: Image=page.world_view.get_texture().get_image()
+	if rain_image.save_png(out.path_join("v012-rain.png"))!=OK:
+		failures+=1
+	if clear_shadow<0.75 or rain_shadow>0.30 or rain_shadow>=clear_shadow:
+		failures+=1
+		push_error("Weather shadow contrast regression")
+	print("V012_WEATHER clear_shadow=",clear_shadow," rain_shadow=",rain_shadow)
 	for kind in ["pine","oak","rock"]:
 		var found:=false
 		for key in seen:

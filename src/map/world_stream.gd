@@ -369,7 +369,8 @@ func _apply_climate() -> void:
 		"water": Color("#80a4b8") if weather <= 1 else Color("#687d88"),
 		"sun": [0.87, 0.97, 0.78, 0.66][season] * [1.0, 0.78, 0.56, 0.61, 0.64, 0.40][weather],
 		"solar_color": Color("#e8f0fa") if season == 3 else Color("#fff0d5"),
-		"ambient": _profile.ambient * (0.70 if weather == 5 else 0.88),
+		"ambient": _profile.ambient * [0.88, 0.95, 1.0, 0.99, 0.99, 0.86][weather],
+		"shadow_opacity": [0.86, 0.59, 0.24, 0.30, 0.35, 0.16][weather],
 		"fog": _profile.fog * [0.28, 0.42, 0.60, 2.65, 0.65, 0.75][weather],
 		"fog_color": Color("#a7b9c4") if season == 3 else Color("#809591"),
 		"zenith": [Color("#3974a9"), Color("#597790"), Color("#526778"), Color("#708690"), Color("#637788"), Color("#354456")][weather],
@@ -405,6 +406,7 @@ func _blend_climate(weight: float, old: Dictionary, next: Dictionary) -> void:
 	if source_art_enabled:
 		SourceArt.apply_climate(source_art,c.tint,c.leaf_loss)
 	_sun.light_energy = c.sun
+	_sun.shadow_opacity = c.shadow_opacity
 	_sun.light_color = c.solar_color
 	_environment.ambient_light_energy = c.ambient
 	_environment.fog_enabled = true
