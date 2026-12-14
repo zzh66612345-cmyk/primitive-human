@@ -65,10 +65,18 @@ jobs:
           if git show-ref --verify --quiet "refs/tags/$version"; then
             source_commit=$(git rev-parse "refs/tags/$version^{commit}")
             git merge-base --is-ancestor "$source_commit" HEAD
+            diff_args=()
+            if [[ "$kind" == hybrid ]]; then
+              # The resource-only preset can be repaired independently of the installed APK.
+              git show "$source_commit:export_presets.cfg" | sed '/^\[preset\.1\]/,$d' > "$RUNNER_TEMP/tag-apk-preset.cfg"
+              sed '/^\[preset\.1\]/,$d' export_presets.cfg > "$RUNNER_TEMP/main-apk-preset.cfg"
+              cmp "$RUNNER_TEMP/tag-apk-preset.cfg" "$RUNNER_TEMP/main-apk-preset.cfg"
+              diff_args+=(':(exclude)export_presets.cfg')
+            fi
             git diff --quiet "$source_commit" HEAD -- . \
               ':(exclude).github/workflows/android-release.yml' \
-              ':(exclude)scripts/**' ':(exclude)docs/**' \
-              ':(exclude)README.md' ':(exclude)CHANGELOG.md' || {
+              ':(exclude)scripts/**' ':(exclude)docs/**' ':(exclude)tests/**' \
+              ':(exclude)README.md' ':(exclude)CHANGELOG.md' "${diff_args[@]}" || {
               echo "标签 $version 的工程内容与当前提交不同。"
               exit 1
             }
@@ -212,6 +220,19 @@ jobs:
           godot --headless --editor --import
           godot --headless --export-pack "Resource Update" "$RUNNER_TEMP/resources.zip"
           godot --headless --script scripts/update/pack.gd -- "$RUNNER_TEMP/resources.zip" "$RUNNER_TEMP/resources.pck"
+
+      - name: 在 V0.2 资源基线验证兼容包
+        if: env.UPDATE_KIND == 'hybrid'
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/legacy-v02"
+          mkdir -p "$baseline"
+          git archive refs/tags/V0.2 | tar -xf - -C "$baseline"
+          cp tests/legacy_pck_smoke.gd "$baseline/"
+          cd "$baseline"
+          godot --headless --editor --import
+          mkdir -p "$RUNNER_TEMP/legacy-smoke-data"
+          XDG_DATA_HOME="$RUNNER_TEMP/legacy-smoke-data" timeout 45 godot --headless --script res://legacy_pck_smoke.gd -- "$RUNNER_TEMP/resources.pck"
 
       - name: 发布并验证下载附件
         if: env.UPDATE_KIND != 'pck'
