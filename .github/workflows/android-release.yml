@@ -56,6 +56,7 @@ jobs:
           if [[ "$release_tag" == V0.2.1 ]]; then
             kind=hybrid
           fi
+          python3 scripts/update/release_guard.py "$version" "$kind" "$base_version"
           resource_code=$(bash scripts/android/version.sh "$base_version" pck)
           base_apk="$base_version"
           if [[ "$kind" == pck && "$base_version" == V0.2 ]]; then
@@ -87,14 +88,18 @@ jobs:
             }
           fi
           if [[ "$kind" == pck ]]; then
+            [[ "$(printf '%s\n' V0.8 "$base_version" | sort -V | head -1)" == V0.8 ]] || { echo '历史基础版本不支持地图差量更新'; exit 1; }
             git show-ref --verify --quiet "refs/tags/$base_apk"
             git merge-base --is-ancestor "refs/tags/$base_apk^{commit}" HEAD
             git diff --quiet "refs/tags/$base_apk^{commit}" HEAD -- . \
-              ':(exclude)src/ui/**' ':(exclude)assets/**' ':(exclude)updates/content.json' \
+              ':(exclude)src/ui/**' ':(exclude)src/map/**' ':(exclude)assets/**' ':(exclude)updates/content.json' \
               ':(exclude)docs/**' ':(exclude)README.md' ':(exclude)CHANGELOG.md' \
               ':(exclude).github/workflows/android-release.yml' ':(exclude)scripts/**' || {
               echo "基础版本的引擎、权限、原生桥接或启动组件已变化，请发布新的 APK。"
               exit 1
+            }
+            git diff --quiet "refs/tags/$base_apk^{commit}" HEAD -- src/ui/services src/ui/theme.gd src/ui/modal.gd || {
+              echo "启动期间预加载的服务或主题已变化，需 APK 更新。"; exit 1;
             }
           fi
           releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name')
@@ -180,8 +185,7 @@ jobs:
             echo "ANDROID_BUILD_TOOLS=$android_tools"
           } >> "$GITHUB_ENV"
 
-      - name: 获取V0.7地图材质
-        if: env.UPDATE_KIND != 'pck'
+      - name: 获取已锁定的地图材质
         run: python3 scripts/map/fetch_surface_maps.py
 
       - name: 编译并导出 APK
@@ -195,7 +199,7 @@ jobs:
           XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 45 godot --headless --script res://tests/settings_smoke.gd
           XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 30 godot --headless --script res://tests/settings_smoke.gd -- reload
           XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 30 godot --headless --fixed-fps 60 --script res://tests/theme_smoke.gd
-          if [[ "$VERSION" == V0.3 || "$VERSION" == V0.4 || "$VERSION" == V0.5 || "$VERSION" == V0.6 || "$VERSION" == V0.7 ]]; then
+          if [[ "$VERSION" == V0.3 || "$VERSION" == V0.4 || "$VERSION" == V0.5 || "$VERSION" == V0.6 || "$VERSION" == V0.7 || "$VERSION" == V0.8 ]]; then
             XDG_DATA_HOME="$RUNNER_TEMP/map-smoke" timeout 70 godot --headless --script res://tests/map_smoke.gd
           fi
           jq -cn --arg version "$VERSION" --arg base "$BASE_VERSION" \
@@ -203,8 +207,8 @@ jobs:
           godot --headless --export-release Android "$RUNNER_TEMP/unsigned.apk"
           bash scripts/android/add-installer.sh "$RUNNER_TEMP/unsigned.apk"
 
-      - name: V0.7 地图图形渲染验收
-        if: env.VERSION == 'V0.7'
+      - name: V0.8 地图图形渲染验收
+        if: env.VERSION == 'V0.8'
         run: |
           set -euo pipefail
           if ! command -v xvfb-run >/dev/null || ! command -v xauth >/dev/null; then
@@ -222,10 +226,10 @@ jobs:
           fi
 
       - name: 保存地图渲染截图
-        if: always() && env.VERSION == 'V0.7'
+        if: always() && env.VERSION == 'V0.8'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: V0.7-map-visual
+          name: V0.8-map-visual
           path: ${{ runner.temp }}/map-visual
           if-no-files-found: warn
 
@@ -254,15 +258,23 @@ jobs:
           gh api -H 'Accept: application/octet-stream' "$api/releases/assets/$asset_id" > "$previous_apk"
           bash scripts/android/verify-apk.sh "$previous_apk" "$PREVIOUS_VERSION" "$PREVIOUS_VERSION_CODE"
 
-      - name: 编译并导出资源包
-        if: env.UPDATE_KIND != 'apk'
+      - name: 编译并导出差量资源包
+        if: env.UPDATE_KIND == 'pck'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          jq -cn --arg version "$VERSION" --arg base "$BASE_VERSION" \
-            '{version:$version,base:$base,format:1}' > updates/content.json
+          # Compare the exact published base APK, not a nondeterministic rebuild.
+          asset_id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$BASE_APK_RELEASE" |
+            jq -er --arg name "原始人($BASE_VERSION).apk" '[.assets[] | select(.state == "uploaded" and (.name == $name or .label == $name or .name == "'"$BASE_VERSION"'.apk"))] | if length == 1 then .[0].id else error("基础APK缺失") end')
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" > "$RUNNER_TEMP/base.apk"
+          bash scripts/android/verify-apk.sh "$RUNNER_TEMP/base.apk" "$BASE_VERSION" "$(bash scripts/android/version.sh "$BASE_APK_RELEASE")"
           godot --headless --editor --import
-          godot --headless --export-pack "Resource Update" "$RUNNER_TEMP/resources.zip"
-          godot --headless --script scripts/update/pack.gd -- "$RUNNER_TEMP/resources.zip" "$RUNNER_TEMP/resources.pck"
+          godot --headless --export-pack Android "$RUNNER_TEMP/target.zip"
+          python3 scripts/update/delta.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/target.zip" "$RUNNER_TEMP/changed.zip"
+          godot --headless --script scripts/update/pack_delta.gd -- "$RUNNER_TEMP/changed.zip" "$RUNNER_TEMP/resources.pck"
+          ls -l "$RUNNER_TEMP/resources.pck"
+
 
       - name: 在已发布的资源基线验证兼容包
         if: env.UPDATE_KIND == 'hybrid' || env.BASE_VERSION == 'V0.2' && env.UPDATE_KIND == 'pck'

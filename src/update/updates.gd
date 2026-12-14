@@ -226,7 +226,7 @@ func _download_complete(dest: String) -> void:
 		return
 	phase = Phase.RESTART
 	_trace("INFO", "PCK 已准备好", "签名清单、文件完整性和兼容基础均已验证，等待重新启动")
-	_status("更新已验证。重启后将加载新版本。")
+	_status("差量资源已下载并验证。重启后将加载新版本，无需系统安装。")
 	if OS.get_name() == "Android" or (OS.get_name() in ["Linux", "Windows", "macOS"] and not OS.has_feature("editor")):
 		await get_tree().create_timer(0.45).timeout
 		if phase == Phase.RESTART:

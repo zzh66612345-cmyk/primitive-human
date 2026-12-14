@@ -50,7 +50,7 @@ void fragment() {
 	float bank = UV.x;
 	float moisture = clamp(UV.y, 0.0, 1.0);
 	float exposed = max(smoothstep(0.16, 0.43, slope), smoothstep(100.0, 185.0, land_position.y) * 0.66);
-	float grass_mask = smoothstep(0.27, 0.69, patch * 0.68 + moisture * 0.32);
+	float grass_mask = smoothstep(0.20, 0.64, patch * 0.46 + moisture * 0.54);
 	vec3 grass = mix(vec3(0.28, 0.34, 0.13), vec3(0.40, 0.48, 0.23), macro);
 	vec3 soil = mix(vec3(0.35, 0.26, 0.16), vec3(0.48, 0.38, 0.25), patch);
 	vec3 land = mix(soil, grass, grass_mask);
@@ -69,10 +69,12 @@ void fragment() {
 			stone = texture(rock_albedo,land_position.yz/5.5).rgb*weights.x
 				+ stone*weights.y+texture(rock_albedo,land_position.xy/5.5).rgb*weights.z;
 		}
-		grass = field * mix(vec3(0.76,0.78,0.69),vec3(1.0),macro);
-		soil = forest_floor * 0.86;
+		// Reduce photographic patch contrast at strategic view distance.
+		vec3 meadow_tint = mix(vec3(0.24,0.32,0.13),vec3(0.36,0.43,0.20),macro);
+		grass = mix(meadow_tint,field,0.56+0.26*near_mask);
+		soil = mix(vec3(0.32,0.26,0.17),forest_floor*0.90,0.58+0.23*near_mask);
 		land = mix(soil,grass,grass_mask);
-		rock = stone * mix(0.79,1.02,strata);
+		rock = mix(vec3(0.43,0.43,0.40),stone,0.76) * mix(0.91,1.03,strata);
 	}
 	land = mix(land * season_tint.rgb, rock, exposed);
 	vec3 shore = mix(vec3(0.34, 0.27, 0.18), vec3(0.58, 0.49, 0.32), patch);

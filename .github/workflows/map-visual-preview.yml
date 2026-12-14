@@ -1,8 +1,8 @@
-name: V0.7 地图预览（不发布APK）
+name: V0.8 地图预览（不发布APK）
 
 on:
   push:
-    branches: [map-visual-v07]
+    branches: [development-v08]
   workflow_dispatch:
 
 permissions:
@@ -16,6 +16,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: 校验差量算法
+        run: python3 tests/test_delta.py
       - name: 下载并校验CC0材质
         run: python3 scripts/map/fetch_surface_maps.py
       - name: 安装与项目一致的Godot图形引擎
@@ -51,6 +53,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: V0.7-map-preview
+          name: V0.8-map-preview
           path: ${{ runner.temp }}/map-visual
           if-no-files-found: warn

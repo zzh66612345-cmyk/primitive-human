@@ -219,7 +219,7 @@ func _refresh_update() -> void:
 		details_label.text = "%s · %s · %s\n%s" % [update.version, type_name, String.humanize_size(update.size), update.notes]
 	check_button.disabled = Updates.phase in [Updates.Phase.CHECKING, Updates.Phase.DOWNLOADING, Updates.Phase.RESTART, Updates.Phase.INSTALL]
 	download_button.visible = not update.is_empty() and Updates.phase != Updates.Phase.DOWNLOADING
-	download_button.text = "重启游戏" if Updates.phase == Updates.Phase.RESTART else ("打开安装界面" if Updates.phase == Updates.Phase.INSTALL else "下载更新")
+	download_button.text = "重启游戏" if Updates.phase == Updates.Phase.RESTART else ("打开安装界面" if Updates.phase == Updates.Phase.INSTALL else ("下载差量资源" if update.get("kind") == "pck" else "下载完整APK"))
 	cancel_button.visible = Updates.phase in [Updates.Phase.DOWNLOADING, Updates.Phase.RESTART]
 	cancel_button.text = "退出并手动重启" if Updates.phase == Updates.Phase.RESTART else "取消下载"
 	progress_bar.visible = Updates.phase == Updates.Phase.DOWNLOADING

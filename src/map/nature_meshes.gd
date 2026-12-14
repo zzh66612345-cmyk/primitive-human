@@ -29,8 +29,8 @@ static func prototype(kind: String, detail: bool) -> ArrayMesh:
 				if detail:
 					for j in 3:
 						var scatter := Vector3(rng.randf_range(-1.35,1.35),rng.randf_range(-0.9,1.1),rng.randf_range(-1.35,1.35))
-						_blob(mesh,peak+scatter,Vector3(1.55,1.35,1.52)*rng.randf_range(0.75,1.2),6,3,shades,rng,true)
-					_leaf_sprays(mesh,peak,2.15,16,shades,rng)
+						_blob(mesh,peak+scatter,Vector3(1.20,1.12,1.18)*rng.randf_range(0.75,1.2),8,4,shades,rng,false)
+					_leaf_sprays(mesh,peak,2.35,52,shades,rng)
 				else:
 					_blob(mesh,peak,Vector3(2.45,2.05,2.4)*rng.randf_range(0.78,1.12),6,3,shades,rng,true)
 			_blob(mesh,Vector3(-0.2,10.0,0.4),Vector3(2.45,2.15,2.3),7 if detail else 6,3,shades,rng,true)
@@ -57,7 +57,7 @@ static func prototype(kind: String, detail: bool) -> ArrayMesh:
 			if detail:
 				_blob(mesh, Vector3(0.68, 0.30, 0.33), Vector3(0.64, 0.43, 0.63), 6, 3, shades, rng, true)
 		_:
-			_blades(mesh, kind, 12 if detail else 5, shades, rng)
+			_blades(mesh, kind, 19 if detail else 5, shades, rng)
 	return mesh.commit()
 
 static func _leaf_sprays(s: SurfaceTool, centre: Vector3, radius: float, count: int, shades: Array, rng: RandomNumberGenerator) -> void:
@@ -66,7 +66,7 @@ static func _leaf_sprays(s: SurfaceTool, centre: Vector3, radius: float, count: 
 		var out := Vector3(cos(a),rng.randf_range(-0.45,0.60),sin(a)).normalized()
 		var p := centre + out * rng.randf_range(radius*0.55,radius)
 		var side := out.cross(Vector3.UP).normalized()
-		var length := rng.randf_range(0.25,0.53)
+		var length := rng.randf_range(0.35,0.78)
 		var leaf: Color = shades[i % shades.size()]
 		_quad(s,p-side*length*0.34,p+out*length*0.55+Vector3.UP*length*0.24,p+out*length,p+out*length*0.48+side*length*0.34,leaf)
 
@@ -134,7 +134,7 @@ static func _blob(surface: SurfaceTool, centre: Vector3, scale_factor: Vector3, 
 		for i in sides:
 			var k := (i + 1) % sides
 			var shade: Color = shades[(i + j * 2) % shades.size()]
-			shade *= lerpf(1.08, 0.74, float(j) / layers)
+			shade *= lerpf(1.03, 0.83, float(j) / layers)
 			_quad(surface, rings[j][i], rings[j + 1][i], rings[j + 1][k], rings[j][k], shade)
 
 static func _bough(surface: SurfaceTool, centre: Vector3, width: float, h: float,
@@ -151,7 +151,7 @@ static func _bough(surface: SurfaceTool, centre: Vector3, width: float, h: float
 		_tri(surface, centre + Vector3.DOWN * 0.39, vertices[end], vertices[i], shades[1])
 
 static func _blades(surface: SurfaceTool, kind: String, count: int, shades: Array, rng: RandomNumberGenerator) -> void:
-	var height := 1.55 if kind == "reed" else (0.76 if kind == "herb" else 0.62)
+	var height := 1.40 if kind == "reed" else (0.52 if kind == "herb" else 0.32)
 	for i in count:
 		var angle := rng.randf_range(0.0, TAU)
 		var along := Vector3(cos(angle), 0, sin(angle))

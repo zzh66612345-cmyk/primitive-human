@@ -15,6 +15,13 @@ assets = {
     "Ground037": {"Color": "soil_color", "NormalGL": "soil_normal"},
     "Rock030": {"Color": "rock_color"},
 }
+expected = {
+    "grass_color": "b9b6d61bc3b6137b868a3447eef18737896acd26d58fe2f4b83ce8c0e9d3f8ad",
+    "grass_normal": "eef0b56db5f00a6fcb3d0e0f8463e4e141e88aa85b26527a04d617b75a4ab5d2",
+    "soil_color": "d92bec8a35b9cb16ec79b421ca0f572a7400286eae109beafa266629ef49a6cf",
+    "soil_normal": "ea59dbdcfa5bf2f28bdd4aa896d4e5f96c4cce5939100dcc6db4bbbcdebfe38d",
+    "rock_color": "1dca8a336518ce0adca4b5cbe2ab30819c8769388f1c15278082a99f022c615a",
+}
 report = []
 with tempfile.TemporaryDirectory(prefix="primitive-surfaces-") as temp:
     for asset, maps in assets.items():
@@ -35,6 +42,8 @@ with tempfile.TemporaryDirectory(prefix="primitive-surfaces-") as temp:
                 data = z.read(matches[0])
                 if not data.startswith(b"\xff\xd8"):
                     raise RuntimeError("Not a JPEG")
+                if hashlib.sha256(data).hexdigest() != expected[target]:
+                    raise RuntimeError("Material bytes changed: "+target)
                 (output / f"{target}.jpg").write_bytes(data)
                 report.append({"asset": asset, "source": url, "license": "CC0", "archive_sha256": archive_hash,
                                "file": target + ".jpg", "sha256": hashlib.sha256(data).hexdigest()})

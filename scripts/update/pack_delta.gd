@@ -1,0 +1,32 @@
+extends SceneTree
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() != 2:
+		quit(1)
+		return
+	var archive := ZIPReader.new()
+	var pack := PCKPacker.new()
+	if archive.open(args[0]) != OK or pack.pck_start(args[1]) != OK:
+		quit(2)
+		return
+	var names := archive.get_files()
+	if not names.has("updates/content.json") or names.size() < 2:
+		quit(3)
+		return
+	for path in names:
+		if path.begins_with("/") or ".." in path.split("/") or path.ends_with("/") or path.contains("\\"):
+			quit(4)
+			return
+		var allowed := path == "updates/content.json" or path == ".godot/uid_cache.bin"
+		for prefix in ["src/map/", "src/ui/", "assets/", ".godot/imported/", ".godot/exported/"]:
+			allowed = allowed or path.begins_with(prefix)
+		if not allowed or pack.add_file_from_buffer("res://" + path, archive.read_file(path)) != OK:
+			quit(5)
+			return
+	if pack.flush() != OK:
+		quit(6)
+		return
+	print("DELTA_PCK_FILES ", names.size())
+	archive.close()
+	quit()
