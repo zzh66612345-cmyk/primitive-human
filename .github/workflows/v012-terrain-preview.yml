@@ -28,13 +28,15 @@ jobs:
           printf '%s\n' "XDG_DATA_HOME=$XDG_DATA_HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" >> "$GITHUB_ENV"
           bash scripts/art/restore_v011_release_assets.sh
           python3 scripts/map/fetch_surface_maps.py
+          python3 -m pip install numpy --quiet
+          python3 scripts/art/generate_v012_audio.py
           mkdir -p "$RUNNER_TEMP/v012-evidence"
           godot --headless --editor --import 2>&1 | tee "$RUNNER_TEMP/v012-evidence/import.log"
           if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error' "$RUNNER_TEMP/v012-evidence/import.log"; then exit 1; fi
       - name: Check terrain geometry and existing world invariants
         run: |
           set -euo pipefail
-          for test in v012_terrain_smoke map_smoke performance_smoke; do
+          for test in v012_terrain_smoke v012_audio_smoke map_smoke performance_smoke; do
             mkdir -p "$RUNNER_TEMP/test-$test"
             XDG_DATA_HOME="$RUNNER_TEMP/test-$test" timeout 150 godot --headless --script "res://tests/$test.gd" 2>&1 | tee "$RUNNER_TEMP/v012-evidence/$test.log"
             if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/v012-evidence/$test.log"; then exit 1; fi

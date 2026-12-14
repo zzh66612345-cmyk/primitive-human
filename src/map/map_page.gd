@@ -261,6 +261,8 @@ func _progress(fraction: float, message: String) -> void:
 	progress_caption.text = message + " · %d FPS" % Engine.get_frames_per_second()
 
 func _world_ready(_elapsed: int) -> void:
+	GameRuntime.audio.start_world_audio()
+	GameRuntime.audio.suspend_world_audio(_suspended)
 	controller = CameraInput.new(stream.world, camera)
 	world_view.render_target_update_mode = SubViewport.UPDATE_DISABLED if _suspended else SubViewport.UPDATE_ALWAYS
 	stream.camera = camera
@@ -277,6 +279,7 @@ func _return() -> void:
 	if _returning:
 		return
 	_returning = true
+	GameRuntime.audio.stop_world_audio()
 	GameRuntime.log_event("INFO", "性能", _performance_summary())
 	RenderingServer.directional_shadow_atlas_set_size(2048, true)
 	GameRuntime.set_scene("主菜单")
@@ -289,6 +292,8 @@ func _notification(what: int) -> void:
 
 func _set_suspended(value: bool) -> void:
 	_suspended = value
+	if is_instance_valid(GameRuntime.audio):
+		GameRuntime.audio.suspend_world_audio(value)
 	if not is_instance_valid(stream):
 		return
 	stream.set_suspended(value)
@@ -327,6 +332,8 @@ func _process(delta: float) -> void:
 		_precip_time += delta
 		if _status_age <= 0.0:
 			_status_age = 0.5
+			var centre: Vector2=controller.centre
+			GameRuntime.audio.update_world_audio(stream.ecosystem.weather,maxf(0.0,stream.world.bank_distance(centre.x,centre.y)))
 			climate_label.text = stream.ecosystem.clock_text()+"\n"+stream.ecosystem.weather_text()+"\n%d FPS / %d" % [Engine.get_frames_per_second(),Engine.max_fps]
 		if _overlay_age <= 0.0:
 			_overlay_age = 1.0 / (20.0 if _policy.workload == 0 else 12.0)
