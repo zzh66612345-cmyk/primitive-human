@@ -191,6 +191,9 @@ jobs:
           XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 45 godot --headless --script res://tests/settings_smoke.gd
           XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 30 godot --headless --script res://tests/settings_smoke.gd -- reload
           XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 30 godot --headless --fixed-fps 60 --script res://tests/theme_smoke.gd
+          if [[ "$VERSION" == V0.3 ]]; then
+            XDG_DATA_HOME="$RUNNER_TEMP/map-smoke" timeout 70 godot --headless --script res://tests/map_smoke.gd
+          fi
           jq -cn --arg version "$VERSION" --arg base "$BASE_VERSION" \
             '{version:$version,base:$base,format:1}' > updates/content.json
           godot --headless --export-release Android "$RUNNER_TEMP/unsigned.apk"

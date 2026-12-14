@@ -51,10 +51,9 @@ func _run() -> void:
 	_check(not modal.visible and menu.main_panel.visible, "cancel returns to the menu")
 	menu.main_panel.get_child(1).pressed.emit()
 	await create_timer(0.24).timeout
-	_check(modal.visible and modal.heading.text == "新的游戏" and not modal.cancel_button.visible, "new game notice uses themed modal")
+	_check(menu.map_setup.visible and not modal.visible, "new game opens the themed map creation panel")
 	_capture("new-game")
-	modal.accept_button.pressed.emit()
-	await create_timer(0.24).timeout
+	menu._open_main()
 
 	menu._open_settings()
 	menu.settings_panel._logs_page()

@@ -1,0 +1,229 @@
+extends Control
+
+signal returned
+
+const Stream := preload("res://src/map/world_stream.gd")
+const CameraInput := preload("res://src/map/strategy_camera.gd")
+const Quality := preload("res://src/map/quality.gd")
+const VisualTheme := preload("res://src/ui/theme.gd")
+const Modal := preload("res://src/ui/modal.gd")
+
+var seed_value := 0
+var quality_index := 1
+var world_view: SubViewport
+var stream: Node3D
+var camera: Camera3D
+var controller: RefCounted
+var load_screen: ColorRect
+var hud: HBoxContainer
+var top: MarginContainer
+var diagnostics: Label
+var progress: ProgressBar
+var progress_caption: Label
+var quality_select: OptionButton
+var dialog: Control
+var _hud_age := 0.0
+var _blocked_touches := {}
+var _returning := false
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	theme = VisualTheme.shared()
+	mouse_filter = MOUSE_FILTER_IGNORE
+	quality_index = GameRuntime.settings.values.quality
+	GameRuntime.set_scene("3D 自然地图")
+	_make_view()
+	_make_hud()
+	_make_loading()
+	stream.generation_progress.connect(_progress)
+	stream.ready_to_explore.connect(_world_ready)
+	stream.generation_failed.connect(_generation_error)
+	resized.connect(_view_size)
+	_select_quality(quality_index, false)
+	_view_size()
+	stream.begin.call_deferred(seed_value, quality_index)
+
+func _make_view() -> void:
+	world_view = SubViewport.new()
+	world_view.own_world_3d = true
+	world_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(world_view)
+	var canvas := TextureRect.new()
+	canvas.texture = world_view.get_texture()
+	canvas.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	canvas.mouse_filter = MOUSE_FILTER_IGNORE
+	canvas.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	add_child(canvas)
+	stream = Stream.new()
+	world_view.add_child(stream)
+	camera = Camera3D.new()
+	camera.current = true
+	camera.fov = 54.0
+	camera.near = 0.9
+	camera.far = 5700.0
+	camera.position = Vector3(0, 340, 280)
+	world_view.add_child(camera)
+	camera.look_at(Vector3.ZERO)
+
+func _make_hud() -> void:
+	top = MarginContainer.new()
+	top.set_anchors_and_offsets_preset(PRESET_TOP_WIDE)
+	top.mouse_filter = MOUSE_FILTER_IGNORE
+	for margin in ["left", "right"]:
+		top.add_theme_constant_override("margin_" + margin, 14)
+	top.add_theme_constant_override("margin_top", 12)
+	add_child(top)
+	hud = HBoxContainer.new()
+	hud.mouse_filter = MOUSE_FILTER_IGNORE
+	hud.add_theme_constant_override("separation", 9)
+	top.add_child(hud)
+	_button(hud, "返回主菜单", _return)
+	var spacer := Control.new()
+	spacer.mouse_filter = MOUSE_FILTER_IGNORE
+	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
+	hud.add_child(spacer)
+	var show_info := CheckButton.new()
+	show_info.text = "测试信息"
+	show_info.custom_minimum_size = Vector2(117, 44)
+	hud.add_child(show_info)
+	quality_select = OptionButton.new()
+	quality_select.custom_minimum_size = Vector2(112, 44)
+	for name_label in Quality.NAMES:
+		quality_select.add_item(name_label + "画质")
+	quality_select.select(quality_index)
+	quality_select.item_selected.connect(_select_quality)
+	hud.add_child(quality_select)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", VisualTheme.box(Color("#211a14df"), VisualTheme.BORDER, 8, 1, 12))
+	panel.position = Vector2(15, 69)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(panel)
+	diagnostics = Label.new()
+	diagnostics.add_theme_font_size_override("font_size", 15)
+	diagnostics.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(diagnostics)
+	panel.hide()
+	show_info.toggled.connect(func(on: bool): panel.visible = on)
+
+func _make_loading() -> void:
+	load_screen = ColorRect.new()
+	load_screen.color = Color("#18120d")
+	load_screen.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	add_child(load_screen)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	load_screen.add_child(center)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", VisualTheme.box(VisualTheme.INNER, VisualTheme.BORDER, 13, 2, 24))
+	center.add_child(panel)
+	var stack := VBoxContainer.new()
+	stack.custom_minimum_size.x = 380.0
+	stack.add_theme_constant_override("separation", 14)
+	panel.add_child(stack)
+	var title := Label.new()
+	title.text = "正在创建自然地图"
+	title.add_theme_font_size_override("font_size", 25)
+	title.add_theme_color_override("font_color", VisualTheme.GOLD)
+	stack.add_child(title)
+	progress_caption = Label.new()
+	progress_caption.text = "种子 %d · 正在初始化" % seed_value
+	stack.add_child(progress_caption)
+	progress = ProgressBar.new()
+	progress.custom_minimum_size.y = 22.0
+	stack.add_child(progress)
+	_button(stack, "返回主菜单", _return)
+	dialog = Modal.new()
+	add_child(dialog)
+
+func _button(parent: Control, label: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = label
+	button.custom_minimum_size.y = 44
+	button.pressed.connect(action)
+	parent.add_child(button)
+	return button
+
+func _select_quality(index: int, persist := true) -> void:
+	quality_index = index
+	quality_select.select(index)
+	var profile := Quality.get_profile(quality_index)
+	world_view.msaa_3d = profile.msaa
+	world_view.use_occlusion_culling = profile.occlusion
+	RenderingServer.directional_shadow_atlas_set_size(profile.atlas, true)
+	if stream.world != null:
+		stream.apply_quality(index)
+	if persist:
+		GameRuntime.settings.values.quality = index
+		if not GameRuntime.apply_settings():
+			dialog.show_message("画质已应用", "当前画质已调整，但无法保存设置。", "确定")
+	_view_size()
+
+func _view_size() -> void:
+	var factor: float = Quality.get_profile(quality_index).scale
+	world_view.size = Vector2i(maxi(2, int(size.x * factor)), maxi(2, int(size.y * factor)))
+
+func _progress(fraction: float, message: String) -> void:
+	progress.value = fraction * 100.0
+	progress_caption.text = message
+
+func _world_ready(_elapsed: int) -> void:
+	controller = CameraInput.new(stream.world, camera)
+	world_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	stream.camera = camera
+	load_screen.hide()
+	GameRuntime.log_event("INFO", "地图摄像机", "战略摄像机与地图边界已启用")
+
+func _generation_error(reason: String) -> void:
+	GameRuntime.log_event("ERROR", "地图生成", reason)
+	dialog.show_message("地图加载失败", reason, "返回主菜单", _return)
+
+func _return() -> void:
+	if _returning:
+		return
+	_returning = true
+	RenderingServer.directional_shadow_atlas_set_size(4096, true)
+	GameRuntime.set_scene("主菜单")
+	returned.emit()
+	queue_free()
+
+func _process(delta: float) -> void:
+	if controller == null:
+		return
+	controller.update(delta, size.y)
+	stream.focus = Vector3(controller.centre.x, stream.world.height_at(controller.centre.x, controller.centre.y), controller.centre.y)
+	_hud_age -= delta
+	if diagnostics.is_visible_in_tree() and _hud_age <= 0.0:
+		_hud_age = 0.25
+		var memory := OS.get_static_memory_usage()
+		var memory_text := String.humanize_size(memory) if memory > 0 else "系统未提供"
+		diagnostics.text = ("%d FPS · %s画质\n坐标 %.0f, %.0f 米 · 相机海拔 %.0f 米\n种子 %d · 生成器 %d · 生成 %.2f 秒\n区块 %d / %d · 细节 %d\n引擎静态内存 %s") % [
+			Engine.get_frames_per_second(), Quality.NAMES[quality_index], controller.centre.x, controller.centre.y,
+			camera.position.y, seed_value, stream.world.config.GENERATOR_VERSION, stream.elapsed_ms / 1000.0,
+			stream.chunks.size(), stream.world.side * stream.world.side, stream.visible_chunk_count(), memory_text]
+
+func _input(event: InputEvent) -> void:
+	if controller == null:
+		return
+	if event is InputEventScreenTouch:
+		if not event.pressed:
+			controller.touch_end(event.index)
+			_blocked_touches.erase(event.index)
+		elif Rect2(Vector2.ZERO, Vector2(size.x, 60.0)).has_point(event.position):
+			_blocked_touches[event.index] = true
+			controller.cancel_touch()
+	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION and not event.pressed:
+		controller.mouse(event)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if controller == null or dialog.visible or not _blocked_touches.is_empty():
+		return
+	var handled := false
+	if event is InputEventScreenTouch and event.pressed:
+		controller.touch_start(event.index, event.position)
+		handled = true
+	elif event is InputEventScreenDrag:
+		handled = controller.touch_drag(event.index, event.position)
+	elif event is InputEventMouse and event.device != InputEvent.DEVICE_ID_EMULATION:
+		handled = controller.mouse(event)
+	if handled:
+		get_viewport().set_input_as_handled()

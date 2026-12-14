@@ -1,0 +1,232 @@
+extends RefCounted
+
+const Config := preload("res://src/map/map_config.gd")
+const SAND := Color("#a99571")
+const LOAM := Color("#786751")
+const MEADOW := Color("#797c51")
+const GRASS := Color("#526745")
+const FOREST := Color("#3b4f3c")
+const STONE := Color("#79796d")
+const SUMMIT := Color("#a4a399")
+
+var config: Resource
+var map_seed: int
+var half: float
+var side: int
+var axis_samples: int
+var heights := PackedFloat32Array()
+var populations: Array[Dictionary] = []
+var cave := Vector3.ZERO
+var cave_heading := 0.0
+var _noise := FastNoiseLite.new()
+var _fine := FastNoiseLite.new()
+var _wet := FastNoiseLite.new()
+var _phase: float
+var _lake_z: float
+
+func _init(settings: Resource, seed_value: int) -> void:
+	config = settings
+	map_seed = seed_value
+	half = settings.size_metres * 0.5
+	side = settings.size_metres / settings.chunk_metres
+	axis_samples = settings.size_metres / settings.sample_metres + 1
+	heights.resize(axis_samples * axis_samples)
+	for item in [[_noise, 8191, 0.0031, 4], [_fine, 2729, 0.012, 3], [_wet, 4241, 0.005, 3]]:
+		var source := item[0] as FastNoiseLite
+		source.seed = int((seed_value + item[1]) % 2147483647)
+		source.frequency = item[2]
+		source.fractal_octaves = item[3]
+	_phase = float(posmod(seed_value, 983)) / 983.0 * TAU
+	_lake_z = half * (0.30 + sin(_phase) * 0.10)
+
+func generate(report: Callable) -> void:
+	for row in axis_samples:
+		var z: float = row * config.sample_metres - half
+		for column in axis_samples:
+			var x: float = column * config.sample_metres - half
+			heights[row * axis_samples + column] = snappedf(_shape(x, z), 1.0 / 1024.0)
+		if row % 12 == 0:
+			report.call(0.62 * (row + 1) / axis_samples)
+	_place_cave()
+	for z in side:
+		for x in side:
+			populations.append(_grow_chunk(Vector2i(x, z)))
+		report.call(0.62 + 0.38 * (z + 1) / side)
+
+func chunk_origin(index: Vector2i) -> Vector2:
+	return Vector2(index) * config.chunk_metres - Vector2(half, half)
+
+func river(z: float) -> Dictionary:
+	var bend := 104.0 * sin(z * 0.0044 + _phase) + 41.0 * sin(z * 0.011 - _phase * 0.47) + z * 0.11
+	var lake_z := (z - _lake_z) / float(config.lake_radius.y)
+	var bank := float(config.river_half_width) + 5.4 * sin(z * 0.018 + _phase) + 3.8 * cos(z * 0.031)
+	var lake: float = config.lake_radius.x * sqrt(maxf(0.0, 1.0 - lake_z * lake_z))
+	var left := maxf(bank, lake * (0.91 + 0.11 * sin(z * 0.027)))
+	var right := maxf(bank, lake * (1.13 + 0.16 * cos(z * 0.021)))
+	# The lake reach is level. The two adjoining reaches descend monotonically.
+	var d := z - _lake_z
+	var fall := maxf(0.0, d - config.lake_radius.y) - maxf(0.0, -d - config.lake_radius.y)
+	return {"x": bend, "left": left, "right": right, "level": 26.0 - fall * 0.020, "lake": lake}
+
+func bank_distance(x: float, z: float) -> float:
+	var stream := river(z)
+	return maxf(stream.x - stream.left - x, x - stream.x - stream.right)
+
+func water_info(x: float, z: float) -> Dictionary:
+	var stream := river(z)
+	var distance := maxf(stream.x - stream.left - x, x - stream.x - stream.right)
+	var ground := height_at(x, z)
+	var submerged: bool = distance <= 0.0 and ground < stream.level
+	return {"wet": submerged, "kind": ("湖泊" if stream.lake > 30.0 else "河流") if submerged else ("湿地" if distance < 22.0 else "陆地"),
+		"level": stream.level, "depth": maxf(0.0, stream.level - ground) if submerged else 0.0, "bank_distance": distance, "flow": Vector2(0.0, 1.0)}
+
+func height_at(x: float, z: float) -> float:
+	var stride := float(config.sample_metres)
+	var fx := clampf((x + half) / stride, 0.0, axis_samples - 1.0)
+	var fz := clampf((z + half) / stride, 0.0, axis_samples - 1.0)
+	var ix := mini(int(fx), axis_samples - 2)
+	var iz := mini(int(fz), axis_samples - 2)
+	var offset := iz * axis_samples + ix
+	return lerpf(lerpf(heights[offset], heights[offset + 1], fx - ix),
+		lerpf(heights[offset + axis_samples], heights[offset + axis_samples + 1], fx - ix), fz - iz)
+
+func visual_height(x: float, z: float) -> float:
+	var outside := maxf(absf(x), absf(z)) - half
+	if outside <= 0.0:
+		return height_at(x, z)
+	var edge_sample := height_at(x, z)
+	return lerpf(edge_sample, _shape(x, z), smoothstep(0.0, 85.0, outside))
+
+func normal_at(x: float, z: float) -> Vector3:
+	var step := float(config.sample_metres)
+	return Vector3(visual_height(x - step, z) - visual_height(x + step, z), 2.0 * step,
+		visual_height(x, z - step) - visual_height(x, z + step)).normalized()
+
+func moisture(x: float, z: float) -> float:
+	return clampf(0.49 + 0.69 * _wet.get_noise_2d(x, z) + 0.27 * exp(-maxf(0.0, bank_distance(x, z)) / 145.0), 0.0, 1.0)
+
+func ground_colour(x: float, z: float, h: float, normal_y: float) -> Color:
+	var bank := bank_distance(x, z)
+	var wet := moisture(x, z)
+	var variation := 0.5 + 0.75 * _fine.get_noise_2d(x, z)
+	var shade := MEADOW.lerp(GRASS, smoothstep(0.29, 0.72, wet))
+	shade = shade.lerp(FOREST, _tree_cover(x, z, wet) * 0.78)
+	shade = shade.lerp(LOAM, smoothstep(0.57, 0.89, variation) * 0.40)
+	shade = LOAM.lerp(SAND, smoothstep(-6.0, 6.0, bank)).lerp(shade, smoothstep(5.0, 51.0, bank))
+	var exposed := maxf(smoothstep(0.15, 0.44, 1.0 - normal_y), smoothstep(104.0, 225.0, h) * 0.78)
+	shade = shade.lerp(STONE.lerp(SUMMIT, smoothstep(158.0, 245.0, h) * 0.54), exposed)
+	return shade * (0.92 + 0.15 * variation)
+
+func _shape(x: float, z: float) -> float:
+	var stream := river(z)
+	var outside := maxf(stream.x - stream.left - x, x - stream.x - stream.right)
+	var wave := _noise.get_noise_2d(x, z)
+	var fine := _fine.get_noise_2d(x, z)
+	var nx := x / half
+	var nz := z / half
+	var west := exp(-pow((nx + 0.66 + 0.10 * sin(nz * 5.3 + _phase)) / 0.37, 2.0)) * smoothstep(0.55, -1.03, nz)
+	var east := exp(-pow((nx - 0.76 + 0.08 * cos(nz * 6.5 - _phase)) / 0.28, 2.0))
+	var relief: float = config.mountain_height * (west * 1.04 + east * 0.77)
+	var ridges := 1.0 - absf(_fine.get_noise_2d(x * 0.33 + 73.0, z * 0.33))
+	var high: float = stream.level + 12.0 + relief * (0.53 + 0.49 * ridges + 0.56 * wave) + config.hill_height * maxf(-0.15, wave) + fine * (4.0 + relief * 0.055)
+	if outside <= 0.0:
+		var depth: float = 2.7 + 5.6 * smoothstep(27.0, 145.0, stream.lake)
+		return stream.level - 0.15 - depth * smoothstep(0.0, 31.0, -outside)
+	var shallow: float = stream.level - 0.15 + smoothstep(0.0, 93.0, outside) * (8.0 + 2.7 * wave)
+	var land := lerpf(shallow, maxf(stream.level + 5.0, high), smoothstep(31.0, 218.0, outside))
+	# Broad dry terraces leave room for later construction without imposing a grid.
+	var terrace := exp(-pow((nx + 0.35) / 0.25, 2.0) - pow((nz - 0.58) / 0.32, 2.0))
+	return lerpf(land, stream.level + 15.0 + 1.7 * wave + fine, terrace * smoothstep(55.0, 125.0, outside) * 0.88)
+
+func _place_cave() -> void:
+	var point := Vector2(-half * 0.58, -half * 0.21)
+	var flat := normal_at(point.x, point.y)
+	var downslope := Vector2(flat.x, flat.z)
+	if downslope.length() < 0.04:
+		downslope = Vector2.RIGHT
+	downslope = downslope.normalized()
+	cave_heading = atan2(downslope.x, downslope.y)
+	var entry := point + downslope * 5.0
+	var floor_height := height_at(entry.x, entry.y) - 0.35
+	cave = Vector3(point.x, floor_height, point.y)
+	var stride: float = config.sample_metres
+	var centre := Vector2i((point + Vector2.ONE * half) / stride)
+	for z in range(maxi(0, centre.y - 6), mini(axis_samples, centre.y + 7)):
+		for x in range(maxi(0, centre.x - 6), mini(axis_samples, centre.x + 7)):
+			var offset := Vector2(x * stride - half, z * stride - half) - point
+			var across := absf(offset.cross(downslope))
+			var depth := offset.dot(downslope)
+			var core := (1.0 - smoothstep(4.0, 12.0, across)) * smoothstep(-11.0, -3.0, depth) * (1.0 - smoothstep(9.0, 25.0, depth))
+			var index := z * axis_samples + x
+			heights[index] = snappedf(lerpf(heights[index], floor_height - 0.08 * maxf(0, depth), core), 1.0 / 1024.0)
+
+func _tree_cover(x: float, z: float, humidity: float) -> float:
+	var grove := _fine.get_noise_2d(x * 0.41 + 113.0, z * 0.41 - 83.0)
+	return smoothstep(0.36, 0.71, humidity * 0.79 + 0.15 + grove * 0.58)
+
+func _grow_chunk(index: Vector2i) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = map_seed ^ (index.x * 73856093) ^ (index.y * 19349663) ^ 5017
+	var start := chunk_origin(index)
+	var kinds := {"oak": [], "pine": [], "shrub": [], "grass": [], "herb": [], "reed": [], "rock": []}
+	var span: float = config.chunk_metres
+	for i in config.forest_density + config.ground_cover_density:
+		var x := start.x + rng.randf_range(1.5, span - 1.5)
+		var z := start.y + rng.randf_range(1.5, span - 1.5)
+		var bank := bank_distance(x, z)
+		var normal := normal_at(x, z)
+		var height := height_at(x, z)
+		var humidity := moisture(x, z)
+		var roll := rng.randf()
+		var scale_random := rng.randf()
+		var heading := rng.randf_range(0.0, TAU)
+		var tint := rng.randf_range(0.83, 1.13)
+		if bank < -1.0 or Vector2(x - cave.x, z - cave.z).length_squared() < 25.0 * 25.0:
+			continue
+		var species := ""
+		var size := 1.0
+		if i < config.forest_density:
+			if roll < (0.14 + (1.0 - normal.y) * 0.74) and bank > 1.5:
+				species = "rock"
+				size = lerpf(0.25, 2.15, pow(scale_random, 2.2))
+			elif bank > 5.0 and normal.y > 0.73 and height < 224.0 and roll < _tree_cover(x, z, humidity) * 0.91:
+				species = "pine" if height > 91.0 or scale_random > 0.63 else "oak"
+				size = lerpf(0.60, 1.56, scale_random)
+			elif bank > 2.0 and normal.y > 0.77 and roll > 0.80 and humidity > 0.43:
+				species = "shrub"
+				size = lerpf(0.55, 1.5, scale_random)
+		elif bank < 13.0 and height < 56.0:
+			species = "reed" if humidity > 0.56 else "herb"
+			size = lerpf(0.62, 1.65, scale_random)
+		elif normal.y > 0.80 and height < 190.0 and roll < humidity + 0.12:
+			species = "herb" if roll < 0.13 else "grass"
+			size = lerpf(0.68, 1.42, scale_random)
+		if not species.is_empty():
+			kinds[species].append(Vector4(x, height - 0.17, z, size))
+			var extra: String = species + "_look"
+			if not kinds.has(extra):
+				kinds[extra] = []
+			kinds[extra].append(Vector2(heading, tint))
+	return kinds
+
+func natural_objects(index: Vector2i) -> Dictionary:
+	return populations[index.y * side + index.x]
+
+func camera_clearance(x: float, z: float) -> float:
+	var floor_height := height_at(x, z)
+	var water := water_info(x, z)
+	if water.wet:
+		floor_height = maxf(floor_height, water.level)
+	var world_point := Vector2(x, z)
+	if world_point.distance_squared_to(Vector2(cave.x, cave.z)) < 22.0 * 22.0:
+		floor_height = maxf(floor_height, cave.y + 10.0)
+	var chunk := Vector2i((world_point + Vector2(half, half)) / float(config.chunk_metres))
+	for bz in range(maxi(0, chunk.y - 1), mini(side, chunk.y + 2)):
+		for bx in range(maxi(0, chunk.x - 1), mini(side, chunk.x + 2)):
+			var local := natural_objects(Vector2i(bx, bz))
+			for species in ["oak", "pine", "rock"]:
+				for item: Vector4 in local[species]:
+					var radius := (5.6 if species == "oak" else 3.6) * item.w
+					if world_point.distance_squared_to(Vector2(item.x, item.z)) < radius * radius:
+						floor_height = maxf(floor_height, item.y + item.w * (13.0 if species != "rock" else 2.0))
+	return floor_height + 3.7

@@ -72,7 +72,7 @@ func _quality_page() -> void:
 		select.add_item(quality)
 	select.select(runtime.settings.values.quality)
 	detail.add_child(select)
-	_body(detail, "画质档位会保存。阴影、特效、纹理、渲染距离及性能调节将在后续画面系统中实现。")
+	_body(detail, "画质档位会保存并应用于 3D 地图。档位调整分辨率、细节、植被、阴影、水面及抗锯齿，地图数据保持一致。")
 	var result := _body(detail, "")
 	select.item_selected.connect(func(index: int):
 		runtime.settings.values.quality = index

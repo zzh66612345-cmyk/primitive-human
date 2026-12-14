@@ -1,6 +1,6 @@
 # 原始人
 
-《原始人》是一款面向安卓手机的横屏游戏。V0.2.1 提供分类设置、音量管理、运行日志及应用内更新。
+《原始人》是一款面向安卓手机的横屏游戏。V0.3 可在「新的游戏」中用种子创建 2×2 公里的三维自然地图，并保留分类设置、音量管理、运行日志和应用内更新。
 
 ## 工程结构
 
@@ -8,6 +8,7 @@
 project.godot          Godot 工程、横屏、渲染和语言设置
 export_presets.cfg     Android APK 导出配置
 src/app/               启动场景和应用初始化
+src/map/               地图生成、地形水系、相机、分块及画质
 assets/app-icon.png    Android 启动图标
 assets/fonts/          简体中文标题字体及其许可
 docs/                  版本管理和开发进度
@@ -26,10 +27,10 @@ CHANGELOG.md           版本变更记录
 godot --headless --editor --import
 godot --headless --quit-after 10
 mkdir -p build
-godot --headless --export-debug Android build/primitive-human-v0.2.1.apk
+godot --headless --export-debug Android build/primitive-human-v0.3.apk
 ```
 
-APK 使用包名 `com.zzh66612345.primitivehuman`，支持 ARM64 和 ARMv7，要求 Android 7.0（API 24）或以上，目标 API 为 36。可用 `adb install -r build/primitive-human-v0.2.1.apk` 安装到已连接且启用 USB 调试的兼容设备。
+APK 使用包名 `com.zzh66612345.primitivehuman`，支持 ARM64 和 ARMv7，要求 Android 7.0（API 24）或以上，目标 API 为 36。可用 `adb install -r build/primitive-human-v0.3.apk` 安装到已连接且启用 USB 调试的兼容设备。
 
 - [版本管理](docs/VERSIONING.md)
 - [开发进度](docs/PROGRESS.md)
@@ -39,3 +40,5 @@ APK 使用包名 `com.zzh66612345.primitivehuman`，支持 ARM64 和 ARMv7，要
 标题字体为 Noto Sans CJK SC 的三字子集 `PrimitiveHumanTitle.otf`，按 [SIL Open Font License 1.1](assets/fonts/OFL.txt) 分发。新增文案时应补充所需字形。
 
 - [设置与诊断接口](docs/SETTINGS_AND_LOGS.md)
+
+- [V0.3 地图架构与验收](docs/MAP_V03.md)

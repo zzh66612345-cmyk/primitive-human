@@ -1,0 +1,118 @@
+extends SceneTree
+
+const Config := preload("res://src/map/map_config.gd")
+const World := preload("res://src/map/world_data.gd")
+const Ground := preload("res://src/map/terrain_mesh.gd")
+var errors := 0
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func expect(value: bool, label: String) -> void:
+	print("PASS " if value else "FAIL ", label)
+	if not value:
+		errors += 1
+
+func _run() -> void:
+	var menu := load("res://src/ui/menu.tscn").instantiate() as Control
+	root.add_child(menu)
+	await process_frame
+	menu.main_panel.get_child(1).pressed.emit()
+	expect(menu.map_setup.visible and menu.seed_entry.text.is_valid_int(), "new game opens themed map creation")
+	menu.seed_entry.text = "128304"
+	menu._create_map()
+	var page: Control
+	for child in root.get_children():
+		if child.get("seed_value") == 128304:
+			page = child as Control
+			break
+	if page == null:
+		expect(false, "map loading screen created")
+		quit(errors)
+		return
+	var deadline := Time.get_ticks_msec() + 30000
+	var peak_progress := 0.0
+	while page.controller == null and Time.get_ticks_msec() < deadline:
+		await process_frame
+		peak_progress = maxf(peak_progress, page.progress.value)
+	expect(page.controller != null and peak_progress == 100.0 and not page.load_screen.visible, "actual chunk progress reaches 100 and enters 3D")
+	if page.controller == null:
+		quit(1)
+		return
+	var world: RefCounted = page.stream.world
+	expect(world.config.size_metres == 2000 and page.stream.chunks.size() == 64, "2,000 × 2,000 m and 64 chunks")
+	var population: Array = world.populations.duplicate(true)
+	var clone := World.new(Config.new(), 128304)
+	clone.generate(func(_fraction: float): pass)
+	expect(world.heights == clone.heights and world.populations == clone.populations, "same seed and generator reproduce terrain and ecology")
+	var other := World.new(Config.new(), 128305)
+	other.generate(func(_fraction: float): pass)
+	expect(world.heights != other.heights, "different seeds generate different terrain")
+	var last := INF
+	var flooded := true
+	var dry_shores := true
+	for zi in range(-995, 996, 10):
+		var water: Dictionary = world.river(float(zi))
+		last = minf(last, water.level)
+		flooded = flooded and is_equal_approx(last, water.level) and world.height_at(water.x, float(zi)) < water.level
+		dry_shores = dry_shores and world.height_at(water.x + water.right + 17.0, float(zi)) > water.level
+	expect(flooded and dry_shores, "river descends and has submerged bed with dry outer banks")
+	var totals := {}
+	for type in ["oak", "pine", "shrub", "grass", "herb", "reed", "rock"]:
+		totals[type] = 0
+		for chunk in world.populations:
+			totals[type] += chunk[type].size()
+		expect(totals[type] > 0, "natural species distributed " + type)
+	print("Ecology counts ", totals)
+	var heights: PackedFloat32Array = world.heights
+	print("Terrain extents metres ", Array(heights).min(), " to ", Array(heights).max(), "; initial build ", page.stream.elapsed_ms, " ms")
+	var seam := func(geometry: Array, edge: float) -> Dictionary:
+		var points := {}
+		for point: Vector3 in geometry[Mesh.ARRAY_VERTEX]:
+			if point.x == edge:
+				points[point.z] = point.y
+		return points
+	var a: Array = Ground.build(world, Vector2i(2, 3), 5)
+	var b: Array = Ground.build(world, Vector2i(3, 3), 50)
+	expect(seam.call(a, 250.0) == seam.call(b, 0.0) and seam.call(a, 250.0).size() == 51, "LOD edge positions match all canonical vertices")
+	for tier in 4:
+		page._select_quality(tier, false)
+		await process_frame
+		expect(page.stream.quality_index == tier and page.world_view.size.x >= 2 and world.heights == heights and world.populations == population,
+			"quality %d updates viewport and preserves world data" % tier)
+	var controls: RefCounted = page.controller
+	controls.set_pose(Vector2(0, 0), 470, 0, deg_to_rad(60.0))
+	var before: Vector2 = controls.desired_centre
+	controls.touch_start(0, Vector2(80, 90))
+	controls.touch_drag(0, Vector2(180, 142))
+	controls.touch_end(0)
+	expect(controls.desired_centre != before, "one-finger pan")
+	var zoom: float = controls.desired_distance
+	controls.touch_start(0, Vector2(100, 110))
+	controls.touch_start(1, Vector2(220, 110))
+	controls.touch_drag(1, Vector2(262, 110))
+	expect(controls.desired_distance < zoom, "two-finger pinch")
+	controls.cancel_touch()
+	var angle: float = controls.desired_yaw
+	controls.touch_start(0, Vector2(100, 110))
+	controls.touch_start(1, Vector2(220, 110))
+	controls.touch_drag(1, Vector2(209, 160))
+	expect(not is_equal_approx(controls.desired_yaw, angle), "two-finger rotation")
+	controls.cancel_touch()
+	var pitch: float = controls.desired_pitch
+	controls.touch_start(0, Vector2(100, 110))
+	controls.touch_start(1, Vector2(220, 110))
+	for i in 8:
+		controls.touch_drag(0, Vector2(100, 110 + (i + 1) * 4))
+		controls.touch_drag(1, Vector2(220, 110 + (i + 1) * 4))
+	expect(not is_equal_approx(controls.desired_pitch, pitch), "aligned two-finger tilt")
+	controls.cancel_touch()
+	expect(page.hud.get_child(0).is_visible_in_tree(), "return to main available")
+	controls.set_pose(Vector2(4000, -4000), 3, PI * 1.2, 0.0)
+	controls.update(10.0, 540)
+	var eye: Vector3 = page.camera.position
+	expect(absf(eye.x) < world.half and absf(eye.z) < world.half and eye.y >= world.height_at(eye.x, eye.z), "camera clamps edges, distance and terrain")
+	page._return()
+	await process_frame
+	expect(menu.visible and menu.main_panel.visible, "return opens original main menu")
+	quit(errors)
