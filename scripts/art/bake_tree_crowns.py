@@ -101,7 +101,15 @@ def render_views(kind,source):
     scene=bpy.context.scene
     scene.render.engine="CYCLES"
     scene.cycles.device="CPU"
-    scene.cycles.samples=12
+    # Ubuntu Blender may be compiled without OpenImageDenoiser.
+    # These emission/alpha bakes require no denoising; avoid filtering the cutout edge.
+    scene.cycles.use_denoising=False
+    if hasattr(scene.cycles,"use_preview_denoising"):
+        scene.cycles.use_preview_denoising=False
+    for layer in scene.view_layers:
+        if hasattr(layer.cycles,"use_denoising"):
+            layer.cycles.use_denoising=False
+    scene.cycles.samples=24
     scene.cycles.max_bounces=3
     scene.cycles.transparent_max_bounces=12
     scene.render.film_transparent=True
