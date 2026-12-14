@@ -1,6 +1,6 @@
 # 原始人
 
-《原始人》是一款面向安卓手机的横屏游戏。V0.3 可在「新的游戏」中用种子创建 2×2 公里的三维自然地图，并保留分类设置、音量管理、运行日志和应用内更新。
+《原始人》是一款面向安卓手机的横屏游戏。V0.9 可选择六张 2×2 公里自然地图，保留四季、天气、十二类自然物种、运行日志和应用内更新。
 
 ## 工程结构
 
@@ -27,10 +27,10 @@ CHANGELOG.md           版本变更记录
 godot --headless --editor --import
 godot --headless --quit-after 10
 mkdir -p build
-godot --headless --export-debug Android build/primitive-human-v0.3.apk
+godot --headless --export-debug Android build/primitive-human-v0.9.apk
 ```
 
-APK 使用包名 `com.zzh66612345.primitivehuman`，支持 ARM64 和 ARMv7，要求 Android 7.0（API 24）或以上，目标 API 为 36。可用 `adb install -r build/primitive-human-v0.3.apk` 安装到已连接且启用 USB 调试的兼容设备。
+APK 使用包名 `com.zzh66612345.primitivehuman`，支持 ARM64 和 ARMv7，要求 Android 7.0（API 24）或以上，目标 API 为 36。可用 `adb install -r build/primitive-human-v0.9.apk` 安装到已连接且启用 USB 调试的兼容设备。
 
 - [版本管理](docs/VERSIONING.md)
 - [开发进度](docs/PROGRESS.md)
@@ -42,3 +42,6 @@ APK 使用包名 `com.zzh66612345.primitivehuman`，支持 ARM64 和 ARMv7，要
 - [设置与诊断接口](docs/SETTINGS_AND_LOGS.md)
 
 - [V0.3 地图架构与验收](docs/MAP_V03.md)
+
+- [V0.9 开发与图形性能](docs/V09_DEVELOPMENT.md)
+- [V0.9 安卓真机验收](docs/V09_ANDROID_QA.md)
