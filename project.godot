@@ -4,7 +4,7 @@ config_version=5
 [application]
 
 config/name="原始人"
-config/version="V0.2"
+config/version="V0.2.1"
 config/icon="res://assets/app-icon.png"
 run/main_scene="res://src/app/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
@@ -12,6 +12,13 @@ config/features=PackedStringArray("4.7", "GL Compatibility")
 [autoload]
 
 Updates="*res://src/update/updates.gd"
+GameRuntime="*res://src/ui/services/runtime.gd"
+
+[debug]
+
+settings/gdscript/always_track_call_stacks=true
+file_logging/enable_file_logging=false
+file_logging/enable_file_logging.pc=false
 
 [display]
 

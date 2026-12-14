@@ -23,7 +23,7 @@ def notes_for(version):
 
 
 def write_payload(args):
-    version, code, kind, base, url, artifact, fallback, output = args
+    version, code, kind, base, url, artifact, output = args
     file = Path(artifact)
     with file.open("rb") as contents:
         digest = hashlib.file_digest(contents, "sha256").hexdigest()
@@ -39,17 +39,7 @@ def write_payload(args):
         "sha256": digest,
         "notes": notes_for(version),
     }
-    entries = [record]
-    if kind == "pck":
-        old = json.loads(Path(fallback).read_bytes())
-        matches = [
-            item for item in old["updates"]
-            if item["kind"] == "apk" and item["version"] == base
-        ]
-        if len(matches) != 1:
-            raise ValueError("缺少对应基础版本的 APK 信息")
-        entries.extend(matches)
-    Path(output).write_bytes(canonical({"format": 1, "updates": entries}))
+    Path(output).write_bytes(canonical({"format": 1, "updates": [record]}))
 
 
 def unwrap(filename, payload, signature):

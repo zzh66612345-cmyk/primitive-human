@@ -7,7 +7,11 @@ const PANEL := Color("#1c1913ef")
 
 var boot_ready := false
 var main_panel: VBoxContainer
+const SettingsView := preload("res://src/ui/settings_view.gd")
+const Runtime := preload("res://src/ui/services/runtime.gd")
 var settings_panel: VBoxContainer
+var runtime: Node
+var latest_label: Label
 var version_label: Label
 var details_label: RichTextLabel
 var status_label: Label
@@ -54,32 +58,13 @@ func _ready() -> void:
 	_button(main_panel, "设置", _open_settings)
 	_button(main_panel, "退出游戏", func(): exit_dialog.popup_centered(Vector2i(370, 155)))
 
-	settings_panel = VBoxContainer.new()
-	settings_panel.alignment = BoxContainer.ALIGNMENT_CENTER
-	settings_panel.add_theme_constant_override("separation", 8)
+	runtime = Runtime.ensure(self)
+	settings_panel = SettingsView.new()
 	margins.add_child(settings_panel)
+	settings_panel.build(self, runtime)
 	settings_panel.hide()
-	settings_panel.add_child(_label("设置", 31, GOLD))
-	version_label = _label("", 18, WARM_WHITE)
-	settings_panel.add_child(version_label)
-	check_button = _button(settings_panel, "在线更新", func(): Updates.check())
-	details_label = RichTextLabel.new()
-	details_label.fit_content = false
-	details_label.custom_minimum_size.y = 110
-	details_label.add_theme_color_override("default_color", MUTED)
-	settings_panel.add_child(details_label)
-	status_label = _label("", 16, WARM_WHITE)
-	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	settings_panel.add_child(status_label)
-	progress_bar = ProgressBar.new()
-	progress_bar.custom_minimum_size.y = 20
-	settings_panel.add_child(progress_bar)
-	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation", 8)
-	settings_panel.add_child(actions)
-	download_button = _button(actions, "下载更新", _update_action)
-	cancel_button = _button(actions, "取消下载", _cancel_or_quit)
-	_button(settings_panel, "返回主界面", _open_main)
+	runtime.set_scene("主菜单")
+	runtime.log_event("INFO", "主菜单", "主界面就绪")
 
 	exit_dialog = ConfirmationDialog.new()
 	exit_dialog.theme = theme
@@ -94,7 +79,6 @@ func _ready() -> void:
 	notice.ok_button_text = "确定"
 	add_child(notice)
 	Updates.changed.connect(_refresh_update)
-	_refresh_update()
 	boot_ready = true
 
 func _build_background() -> void:
@@ -150,12 +134,38 @@ func _label(caption: String, size: int, color: Color) -> Label:
 func _open_settings() -> void:
 	main_panel.hide()
 	settings_panel.show()
-	_refresh_update()
-	check_button.grab_focus()
+	settings_panel.show_categories()
 
 func _open_main() -> void:
+	settings_panel.show_categories()
 	settings_panel.hide()
 	main_panel.show()
+	runtime.set_scene("主菜单")
+
+func _label_add(parent: Control, text: String, size: int) -> Label:
+	var label := _label(text, size, GOLD if size >= 28 else WARM_WHITE)
+	parent.add_child(label)
+	return label
+
+func build_update_page(detail: Control) -> void:
+	version_label = _label_add(detail, "", 18)
+	latest_label = _label_add(detail, "", 18)
+	check_button = _button(detail, "检查更新", func(): Updates.check())
+	details_label = RichTextLabel.new()
+	details_label.custom_minimum_size.y = 92
+	details_label.add_theme_color_override("default_color", MUTED)
+	detail.add_child(details_label)
+	status_label = _label_add(detail, "", 16)
+	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	progress_bar = ProgressBar.new()
+	progress_bar.custom_minimum_size.y = 20
+	detail.add_child(progress_bar)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 8)
+	detail.add_child(actions)
+	download_button = _button(actions, "下载更新", _update_action)
+	cancel_button = _button(actions, "取消下载", _cancel_or_quit)
+	_refresh_update()
 
 func _continue_game() -> void:
 	if FileAccess.file_exists("user://savegame.json"):
@@ -175,9 +185,15 @@ func _update_action() -> void:
 		Updates.download_update()
 
 func _refresh_update() -> void:
+	if not is_instance_valid(version_label) or not version_label.is_inside_tree():
+		return
 	version_label.text = "当前版本  %s" % Updates.current_version
 	status_label.text = Updates.message
 	var update: Dictionary = Updates.offer
+	var latest: Variant = Updates.get("latest_version")
+	if not latest is String or latest.is_empty():
+		latest = str(update.get("version", "尚未获取"))
+	latest_label.text = "最新版本  %s" % latest
 	details_label.text = ""
 	if not update.is_empty():
 		var type_name := "资源更新" if update.kind == "pck" else "完整 APK"

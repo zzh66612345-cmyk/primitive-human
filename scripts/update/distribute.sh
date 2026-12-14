@@ -1,84 +1,95 @@
 #!/usr/bin/env bash
 set -euo pipefail
-public_repo=zzh66612345-cmyk/primitive-human-updates
+repo=${GITHUB_REPOSITORY:?}
+api="repos/$repo"
 kind=${UPDATE_KIND:?}
 version=${VERSION:?}
-
-if [[ -z "${UPDATE_DISTRIBUTION_TOKEN:-}" ]]; then
-  if [[ "$kind" == apk ]]; then
-    echo "::warning::私有仓库 APK 已发布。配置 UPDATE_DISTRIBUTION_TOKEN 后可重跑以发布应用内更新。"
-    exit 0
-  fi
-  echo "::error::PCK 发布需要 UPDATE_DISTRIBUTION_TOKEN。"
-  exit 1
-fi
-
-export GH_TOKEN="$UPDATE_DISTRIBUTION_TOKEN"
-unset UPDATE_DISTRIBUTION_TOKEN
-gh api "repos/$public_repo" --jq 'select(.private == false) | .full_name' | grep -Fqx "$public_repo"
+base_url="https://github.com/$repo/releases/download"
+gh api "$api" --jq 'select(.private == false) | .full_name' | grep -Fqx "$repo"
 
 umask 077
 work=$(mktemp -d "${RUNNER_TEMP:?}/update-channel.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cert_key=updates/public-key.pem
-fallback="$work/fallback.json"
-if [[ "$kind" == pck ]]; then
-  artifact="$RUNNER_TEMP/resources.pck"
-  asset=resources.pck
-  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 \
-    "https://github.com/$public_repo/releases/download/$BASE_VERSION/update.json" -o "$work/base.json"
-  python3 scripts/update/manifest.py unwrap "$work/base.json" "$fallback" "$work/base.sig"
-  openssl dgst -sha256 -verify "$cert_key" -signature "$work/base.sig" "$fallback"
+released=$(gh api --paginate "$api/releases?per_page=100" |
+  jq -sc --arg version "$version" 'add | map(select(.tag_name == $version)) | first // empty')
+if [[ -z "$released" ]]; then
+  [[ "$kind" == pck ]]
+  released=$(gh api --method POST "$api/releases" -f "tag_name=$version" -f "target_commitish=$SOURCE_COMMIT" \
+    -f "name=$TITLE" -F draft=true -F generate_release_notes=true)
+fi
+release_id=$(jq -er '.id | numbers' <<< "$released")
+draft=$(jq -r '.draft' <<< "$released")
+
+if [[ "$kind" != pck ]]; then
+  apk_url=$(jq -er --arg name "$APK_NAME" '
+    [.assets[] | select(.state == "uploaded" and (.name == $name or .label == $name))]
+    | if length == 1 then .[0].browser_download_url else error("找不到 APK") end' <<< "$released")
+  python3 scripts/update/manifest.py payload "$version" "$VERSION_CODE" apk "$BASE_VERSION" \
+    "$apk_url" "$RUNNER_TEMP/downloaded.apk" "$work/apk.json"
 else
-  asset=primitive-human.apk
-  # Mirror the verified private Release bytes, including when rerunning to configure distribution.
-  artifact="$RUNNER_TEMP/downloaded.apk"
+  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 \
+    "$base_url/$BASE_APK_RELEASE/update.json" -o "$work/base.json"
+  python3 scripts/update/manifest.py unwrap "$work/base.json" "$work/base-payload.json" "$work/base.sig"
+  openssl dgst -sha256 -verify "$cert_key" -signature "$work/base.sig" "$work/base-payload.json"
+  jq -ce --arg version "$BASE_APK_RELEASE" '
+    {format:1,updates:[.updates[] | select(.kind == "apk" and .version == $version)]}
+    | select(.updates | length == 1)' "$work/base-payload.json" > "$work/apk.json"
 fi
 
-cp "$artifact" "$work/$asset"
-python3 scripts/update/manifest.py payload "$version" "$VERSION_CODE" "$kind" "$BASE_VERSION" \
-  "https://github.com/$public_repo/releases/download/$version/$asset" "$work/$asset" "$fallback" "$work/payload.json"
+names=()
+if [[ "$kind" != apk ]]; then
+  cp "$RUNNER_TEMP/resources.pck" "$work/resources.pck"
+  python3 scripts/update/manifest.py payload "$version" "$RESOURCE_VERSION_CODE" pck "$BASE_VERSION" \
+    "$base_url/$version/resources.pck" "$work/resources.pck" "$work/pck.json"
+  jq -cs '{format:1,updates:(.[0].updates+.[1].updates)}' "$work/pck.json" "$work/apk.json" > "$work/payload.json"
+  names+=(resources.pck)
+else
+  cp "$work/apk.json" "$work/payload.json"
+fi
+
 printf '%s' "${ANDROID_KEYSTORE_BASE64:?}" | base64 --decode > "$work/release.p12"
 unset ANDROID_KEYSTORE_BASE64
-java scripts/update/ManifestSignature.java "$work/release.p12" "$work/payload.json" "$work/payload.sig"
-openssl dgst -sha256 -verify "$cert_key" -signature "$work/payload.sig" "$work/payload.json"
-python3 scripts/update/manifest.py wrap "$work/payload.json" "$work/payload.sig" "$work/update.json"
-
-# Do not roll back the public feed if an older workflow is retried.
-latest=$(gh api "repos/$public_repo/releases" --jq '.[] | select(.draft | not) | .tag_name')
-while IFS= read -r tag; do
-  if [[ "$tag" =~ ^V[0-9]+\.[0-9]+(\.[0-9]+)?$ && "$tag" != "$version" ]]; then
-    highest=$(printf '%s\n' "$tag" "$version" | sort -V | tail -1)
-    [[ "$highest" == "$version" ]] || { echo "::error::公开更新渠道已有更高版本 $tag。"; exit 1; }
-  fi
-done <<< "$latest"
-
-releases=$(gh api --paginate "repos/$public_repo/releases?per_page=100")
-release=$(jq -sc --arg version "$version" 'add | map(select(.tag_name == $version)) | first // empty' <<< "$releases")
-if [[ -z "$release" ]]; then
-  notes=$(jq -r '.updates[0].notes' "$work/payload.json")
-  release=$(gh api --method POST "repos/$public_repo/releases" -f "tag_name=$version" -f "name=$TITLE" -f "body=$notes" -F draft=true)
+sign_feed() {
+  local payload=$1 output=$2
+  java scripts/update/ManifestSignature.java "$work/release.p12" "$payload" "$work/payload.sig"
+  openssl dgst -sha256 -verify "$cert_key" -signature "$work/payload.sig" "$payload"
+  python3 scripts/update/manifest.py wrap "$payload" "$work/payload.sig" "$output"
+}
+if [[ "$kind" == hybrid ]]; then
+  sign_feed "$work/pck.json" "$work/legacy-v0.2.json"
+  names+=(legacy-v0.2.json)
 fi
-release_id=$(jq -er '.id | numbers' <<< "$release")
-draft=$(jq -r '.draft' <<< "$release")
-for name in "$asset" update.json; do
-  existing=$(gh api "repos/$public_repo/releases/$release_id/assets" |
+sign_feed "$work/payload.json" "$work/update.json"
+names+=(update.json)
+
+for name in "${names[@]}"; do
+  existing=$(gh api "$api/releases/$release_id/assets" |
     jq -r --arg name "$name" '.[] | select(.state == "uploaded" and .name == $name) | .id')
-  if [[ -z "$existing" && "$draft" == true ]]; then
+  if [[ -z "$existing" ]]; then
     response=$(curl --fail-with-body --silent --show-error --max-time 300 \
       --config <(printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN") \
       --header 'Content-Type: application/octet-stream' --data-binary "@$work/$name" \
-      "https://uploads.github.com/repos/$public_repo/releases/$release_id/assets?name=$name")
+      "https://uploads.github.com/repos/$repo/releases/$release_id/assets?name=$name")
     existing=$(jq -er '.id | numbers' <<< "$response")
   fi
-  gh api -H 'Accept: application/octet-stream' "repos/$public_repo/releases/assets/$existing" > "$work/remote-$name"
+  gh api -H 'Accept: application/octet-stream' "$api/releases/assets/$existing" > "$work/remote-$name"
   cmp "$work/$name" "$work/remote-$name"
 done
 if [[ "$draft" == true ]]; then
-  gh api --method PATCH "repos/$public_repo/releases/$release_id" -F draft=false -f make_latest=true --jq .html_url
+  gh api --method PATCH "$api/releases/$release_id" -F draft=false -f make_latest=true --jq .html_url
 fi
-for name in "$asset" update.json; do
-  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 \
-    "https://github.com/$public_repo/releases/download/$version/$name" -o "$work/public-$name"
+public_download() {
+  curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+    --proto '=https' --proto-redir '=https' --max-time 120 "$@"
+}
+for name in "${names[@]}"; do
+  public_download "$base_url/$version/$name" -o "$work/public-$name"
   cmp "$work/$name" "$work/public-$name"
 done
+public_download "https://github.com/$repo/releases/latest/download/update.json" -o "$work/latest.json"
+cmp "$work/update.json" "$work/latest.json"
+download_url=$(jq -r '.updates[0].url' "$work/payload.json")
+partial_status=$(public_download --range 0-31 -o "$work/partial" -w '%{http_code}' "$download_url")
+[[ "$partial_status" == 206 && "$(wc -c < "$work/partial")" == 32 ]]
+echo "公开 HTTPS 渠道验证通过，支持分段下载。"

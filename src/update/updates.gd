@@ -11,12 +11,14 @@ const STATE := DIR + "/state.json"
 const CHUNK := 2 * 1024 * 1024
 
 var current_version := ""
+var latest_version := ""
 var phase := Phase.IDLE
 var offer: Dictionary = {}
 var message := "尚未检查更新"
 var percent := 0.0
 var reboot_required := false
 var _base := ""
+var _installed_version := ""
 var _public_key := ""
 var _manifest := ""
 var _state: Dictionary = {}
@@ -27,8 +29,9 @@ var _resume_at := 0
 var _final_path := ""
 
 func _ready() -> void:
-	_base = str(ProjectSettings.get_setting("application/config/version"))
-	current_version = _base
+	_installed_version = str(ProjectSettings.get_setting("application/config/version"))
+	_base = Protocol.base_version(_installed_version)
+	current_version = _installed_version
 	_public_key = FileAccess.get_file_as_string("res://updates/public-key.pem")
 	_transport = Transport.new()
 	add_child(_transport)
@@ -52,6 +55,10 @@ func check() -> void:
 	if entries.is_empty():
 		_status("版本信息签名无效或格式不兼容。")
 		return
+	latest_version = ""
+	for item in entries:
+		if latest_version.is_empty() or Protocol.newer(item.version, latest_version):
+			latest_version = item.version
 	var selected := Protocol.select(entries, _base, current_version)
 	offer = selected
 	_manifest = body
@@ -226,13 +233,15 @@ func _restore() -> void:
 	if previous is Dictionary and not previous.is_empty() and not _mount(previous):
 		next_state.erase("good")
 		_save(next_state)
-		message = "上次资源包无法加载，已恢复安装版本。"
+		var old: String = str(previous.get("version", ""))
+		if Protocol.newer(old, _installed_version):
+			message = "上次资源包无法加载，已恢复安装版本。"
 
 func _mount(record: Dictionary) -> bool:
 	var desired: String = str(record.get("version", ""))
 	var entries := Protocol.decode(str(record.get("manifest", "")), _public_key)
 	for entry in entries:
-		if entry.kind != "pck" or entry.base != _base or entry.version != desired:
+		if entry.kind != "pck" or entry.base != _base or entry.version != desired or not Protocol.newer(entry.version, _installed_version):
 			continue
 		var file := _path(entry)
 		if _file_size(file) != entry.size or Protocol.hash_file(file) != entry.sha256:

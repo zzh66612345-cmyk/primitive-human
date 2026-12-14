@@ -29,18 +29,17 @@ keytool -genkeypair -keystore primitive-human-release.p12 -storetype PKCS12 \
 
 ## 版本与权限
 
-发布版本使用 `V<主版本>.<次版本>`，次版本为 0 至 9999。Android `versionCode` 等于 `主版本 × 10000 + 次版本`，例如 V0.1、V0.2、V1.0 分别对应 1、2、10000。工作流会拒绝低于或等于其他已发布版本的版本号，且同版本的已发布文件只做验证。发布版本只写入本次临时构建目录。
+发布版本使用 `V<主版本>.<次版本>`，次版本为 0 至 9999。Android `versionCode` 等于 `主版本 × 10000 + 次版本`，V0.1 和 V0.2 分别为 1 和 2。保留 3 给 V0.2.1 的修复 APK，此后的基础 APK 在计算结果上加 1。PCK 清单保留基础版本的资源编号。工作流会拒绝低于或等于其他已发布版本的版本号，且同版本的已发布文件只做验证。发布版本只写入本次临时构建目录。
 
 工作流通过内置 `GITHUB_TOKEN` 和 `contents: write` 创建版本标签或 GitHub Release。仓库设置需允许 Actions 执行，若组织规则或标签保护拒绝创建标签，可以用有权限的账号为 `main` 上目标提交推送标签。密钥配置错误时，修正仓库 Secrets 后可在失败的运行中点击 **Re-run jobs**。
 
-## V0.2 更新渠道
+## GitHub Releases 更新渠道
 
-私有仓库继续发布正式 APK。独立的公开仓库 `zzh66612345-cmyk/primitive-human-updates` 仅保存发布文件和签名后的 `update.json`。在私有仓库 Actions Secrets 中添加 `UPDATE_DISTRIBUTION_TOKEN`，令牌仅需对公开仓库有 Contents 读写权限。公开仓库需要一个默认分支，可用空白 README 初始化。应用通过 HTTPS 匿名读取公开仓库，令牌只在发布步骤使用。
+发行文件和签名清单位于公开仓库 `zzh66612345-cmyk/primitive-human` 的 GitHub Releases。构建及发布使用内置 `GITHUB_TOKEN`，客户端匿名通过 HTTPS 请求 `releases/latest/download/update.json`。
 
-- 发布 `V0.2`、`V0.3` 等基础版本时，工作流生成已签名 APK，校验上一正式版证书，再镜像到公开仓库。下载后可通过安卓系统安装器覆盖安装，保留私有存档和设置。设备可能要求用户允许应用安装来源，然后在系统界面确认。
-- 发布 `V0.2.1` 等资源版本时，工作流检查相对于 `V0.2` 的变更范围，仅打包菜单及其资源。应用只在基础 APK 对应时接受 PCK，并使用公开渠道的基础 APK 作为跨版本更新选项。引擎、启动和更新组件、安卓权限或桥接等变更要提高基础版本号，重新构建 APK。
-- `update.json` 外层包含 Base64 编码的载荷和 RSA-SHA256 签名。载荷包含版本、更新类型、说明、下载地址、文件大小、SHA-256、应用包名和最低兼容版本。APK 发行证书的 RSA 公钥随应用发布，私钥保留在现有 PKCS12 Secrets 中。
-- PCK 只在下次启动挂载。试运行状态先持久化，菜单正常出现后才提交为有效版本。试运行中断时使用上一已确认版本；已确认包损坏时恢复为 APK 自带资源。
-- 发布后通过公开 HTTPS 重新下载并比对文件。未配置公开仓库令牌时，APK 仍可在私有仓库发布。配置后在 `main` 重跑同版本可补发布公开文件。
+- V0.2 正式 APK 内嵌旧的 `primitive-human-updates` 域路径，该地址返回 404，无法通过它获取线上修复。请首次用 V0.2.1 的正式 APK 覆盖安装。包名和发行证书保持一致，安卓版本号由 2 升为 3。
+- V0.2.1 同时发布 `resources.pck`、`legacy-v0.2.json` 和 `update.json`。旧 V0.2 的兼容 PCK 测试使用签名的独立旧协议清单。生产应用使用统一清单。
+- 后续同基础资源版本使用 PCK。例如 V0.2.2 的兼容基础是 V0.2.1 正式 APK。资源包只覆盖菜单及依赖资源，保留已安装 APK 的更新器、原生代码及权限。Android 的原生、权限及引擎变化需要新的完整 APK。
+- 清单载荷以 RSA-SHA256 签名，涵盖文件 URL、SHA-256、大小、兼容版本及版本号。证书公钥在应用内，私钥仅从签名 Secrets 读取。工作流在发布后匿名回下载文件并比对，验证 Range 返回 206。
 
-首次本地导出支持安装更新的 APK 时，先安装 Android SDK Platform 36 和 JDK 21。Godot 导出未签名文件后运行 `scripts/android/add-installer.sh`，再使用正式密钥签名。该脚本编译应用内的安卓包检查与系统安装调用，并为重新签名对齐 APK。
+本地构建安卓安装组件需要 Android SDK Platform 36 和 JDK 21。Godot 导出未签名文件后运行 `scripts/android/add-installer.sh`，然后签名和校验。

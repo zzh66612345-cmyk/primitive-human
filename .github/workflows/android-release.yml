@@ -48,7 +48,18 @@ jobs:
             kind=pck
             base_version="${BASH_REMATCH[1]}"
           fi
-          version_code=$(bash scripts/android/version.sh "$base_version")
+          if [[ "$version" == V0.2.1 ]]; then
+            kind=hybrid
+          fi
+          resource_code=$(bash scripts/android/version.sh "$base_version" pck)
+          base_apk="$base_version"
+          if [[ "$kind" == pck && "$base_version" == V0.2 ]]; then
+            base_apk=V0.2.1
+          fi
+          version_code="$resource_code"
+          if [[ "$kind" != pck ]]; then
+            version_code=$(bash scripts/android/version.sh "$version")
+          fi
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
           source_commit=$(git rev-parse HEAD)
           if git show-ref --verify --quiet "refs/tags/$version"; then
@@ -63,9 +74,9 @@ jobs:
             }
           fi
           if [[ "$kind" == pck ]]; then
-            git show-ref --verify --quiet "refs/tags/$base_version"
-            git merge-base --is-ancestor "refs/tags/$base_version^{commit}" HEAD
-            git diff --quiet "refs/tags/$base_version^{commit}" HEAD -- . \
+            git show-ref --verify --quiet "refs/tags/$base_apk"
+            git merge-base --is-ancestor "refs/tags/$base_apk^{commit}" HEAD
+            git diff --quiet "refs/tags/$base_apk^{commit}" HEAD -- . \
               ':(exclude)src/ui/**' ':(exclude)assets/**' ':(exclude)updates/content.json' \
               ':(exclude)docs/**' ':(exclude)README.md' ':(exclude)CHANGELOG.md' \
               ':(exclude).github/workflows/android-release.yml' ':(exclude)scripts/**' || {
@@ -77,7 +88,14 @@ jobs:
           previous_version=""
           previous_code=0
           while IFS= read -r released; do
-            if [[ "$released" == "$base_version" ]] || ! old_code=$(bash scripts/android/version.sh "$released" 2>/dev/null); then
+            if [[ "$released" == "$version" ]]; then
+              continue
+            fi
+            if [[ "$released" =~ ^V[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] && [[ "$(printf '%s\n' "$released" "$version" | sort -V | tail -1)" != "$version" ]]; then
+              echo "已有更高的发布版本 $released。"
+              exit 1
+            fi
+            if [[ "$kind" == pck ]] || ! old_code=$(bash scripts/android/version.sh "$released" 2>/dev/null); then
               continue
             fi
             if (( old_code >= version_code )); then
@@ -92,6 +110,8 @@ jobs:
           {
             echo "UPDATE_KIND=$kind"
             echo "BASE_VERSION=$base_version"
+            echo "BASE_APK_RELEASE=$base_apk"
+            echo "RESOURCE_VERSION_CODE=$resource_code"
             echo "SOURCE_COMMIT=$source_commit"
             echo "VERSION=$version"
             echo "VERSION_CODE=$version_code"
@@ -144,18 +164,22 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: 编译并导出 APK
-        if: env.UPDATE_KIND == 'apk'
+        if: env.UPDATE_KIND != 'pck'
         run: |
           set -euo pipefail
           sed -i "s/^config\/version=.*/config\/version=\"$VERSION\"/" project.godot
           sed -i "s/^version\/code=.*/version\/code=$VERSION_CODE/; s/^package\/signed=.*/package\/signed=false/" export_presets.cfg
           godot --headless --editor --import
-          godot --headless --quit-after 10
+          mkdir -p "$RUNNER_TEMP/settings-smoke"
+          XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 45 godot --headless --script res://tests/settings_smoke.gd
+          XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 30 godot --headless --script res://tests/settings_smoke.gd -- reload
+          jq -cn --arg version "$VERSION" --arg base "$BASE_VERSION" \
+            '{version:$version,base:$base,format:1}' > updates/content.json
           godot --headless --export-release Android "$RUNNER_TEMP/unsigned.apk"
           bash scripts/android/add-installer.sh "$RUNNER_TEMP/unsigned.apk"
 
       - name: 使用长期密钥签名并校验
-        if: env.UPDATE_KIND == 'apk'
+        if: env.UPDATE_KIND != 'pck'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -164,7 +188,7 @@ jobs:
         run: bash scripts/android/sign-apk.sh
 
       - name: 核对上一发行版本的签名证书
-        if: env.UPDATE_KIND == 'apk' && env.PREVIOUS_VERSION != ''
+        if: env.UPDATE_KIND != 'pck' && env.PREVIOUS_VERSION != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -179,20 +203,21 @@ jobs:
           gh api -H 'Accept: application/octet-stream' "$api/releases/assets/$asset_id" > "$previous_apk"
           bash scripts/android/verify-apk.sh "$previous_apk" "$PREVIOUS_VERSION" "$PREVIOUS_VERSION_CODE"
 
-      - name: 发布并验证下载附件
-        if: env.UPDATE_KIND == 'apk'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/android/publish.sh
-
       - name: 编译并导出资源包
-        if: env.UPDATE_KIND == 'pck'
+        if: env.UPDATE_KIND != 'apk'
         run: |
           set -euo pipefail
-          jq -cn --arg version "$VERSION" --arg base "$BASE_VERSION"             '{version:$version,base:$base,format:1}' > updates/content.json
+          jq -cn --arg version "$VERSION" --arg base "$BASE_VERSION" \
+            '{version:$version,base:$base,format:1}' > updates/content.json
           godot --headless --editor --import
           godot --headless --export-pack "Resource Update" "$RUNNER_TEMP/resources.zip"
           godot --headless --script scripts/update/pack.gd -- "$RUNNER_TEMP/resources.zip" "$RUNNER_TEMP/resources.pck"
+
+      - name: 发布并验证下载附件
+        if: env.UPDATE_KIND != 'pck'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/android/publish.sh
 
       - name: 保存资源版本标签
         if: env.UPDATE_KIND == 'pck'
@@ -207,7 +232,7 @@ jobs:
 
       - name: 签名并发布公开更新文件
         env:
-          UPDATE_DISTRIBUTION_TOKEN: ${{ secrets.UPDATE_DISTRIBUTION_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
