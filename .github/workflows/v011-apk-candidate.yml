@@ -1,0 +1,117 @@
+name: V0.11 reviewed Android candidate (no release)
+on:
+  workflow_dispatch:
+    inputs:
+      art_run:
+        description: Successful reviewed art sample run
+        required: true
+        type: string
+      archive_sha256:
+        description: Reviewed art archive SHA256
+        required: true
+        type: string
+  push:
+    branches: [development-v011-release-prep]
+    paths: ['.github/candidates/V0.11.json']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  android-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify reviewed upstream resource artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RUN: ${{ inputs.art_run }}
+          INPUT_SHA: ${{ inputs.archive_sha256 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$INPUT_RUN" ]]; then
+            INPUT_RUN=$(jq -er '.art_run | numbers' .github/candidates/V0.11.json)
+            INPUT_SHA=$(jq -er '.archive_sha256' .github/candidates/V0.11.json)
+          fi
+          [[ "$INPUT_RUN" =~ ^[0-9]+$ && "$INPUT_SHA" =~ ^[0-9a-f]{64}$ ]]
+          gh run view "$INPUT_RUN" --json conclusion,headBranch,headSha,workflowName > "$RUNNER_TEMP/art-run.json"
+          jq -e '.conclusion=="success" and .headBranch=="development-v011" and .workflowName=="V0.11 source art pipeline and valley sample (no release)"' "$RUNNER_TEMP/art-run.json"
+          tested=$(jq -er '.headSha' "$RUNNER_TEMP/art-run.json")
+          git merge-base --is-ancestor "$tested" HEAD
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$INPUT_RUN/artifacts" > "$RUNNER_TEMP/artifacts.json"
+          asset=$(jq -er --arg sha "sha256:$INPUT_SHA" '[.artifacts[] | select(.name=="v011-art-sample" and .expired==false and .digest==$sha)] | if length==1 then .[0].id else error("missing reviewed artifact") end' "$RUNNER_TEMP/artifacts.json")
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$asset/zip" > "$RUNNER_TEMP/reviewed.zip"
+          python3 scripts/art/freeze_validated_assets.py "$RUNNER_TEMP/reviewed.zip" "$INPUT_SHA"
+          python3 scripts/art/verify_frozen_assets.py
+      - name: Install Android SDK and rendering tools
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export XDG_DATA_HOME="$RUNNER_TEMP/godot-data" XDG_CONFIG_HOME="$RUNNER_TEMP/godot-config"
+          export ANDROID_BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y xvfb xauth libgl1-mesa-dri
+          bash scripts/android/install-godot.sh
+          mkdir -p "$XDG_CONFIG_HOME/godot"
+          cat > "$XDG_CONFIG_HOME/godot/editor_settings-4.7.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          SETTINGS
+          printf '%s\n' "JAVA_HOME=$JAVA_HOME" "XDG_DATA_HOME=$XDG_DATA_HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" "ANDROID_BUILD_TOOLS=$ANDROID_BUILD_TOOLS" >> "$GITHUB_ENV"
+      - name: Validate resource import and seasonal materials
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/v011-android-evidence"
+          python3 scripts/map/fetch_surface_maps.py
+          python3 scripts/art/verify_frozen_assets.py
+          godot --headless --editor --import 2>&1 | tee "$RUNNER_TEMP/v011-android-evidence/import.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error' "$RUNNER_TEMP/v011-android-evidence/import.log"; then exit 1; fi
+          for test in v011_climate_smoke settings_smoke performance_smoke map_smoke v09_catalog_smoke; do
+            mkdir -p "$RUNNER_TEMP/test-$test"
+            XDG_DATA_HOME="$RUNNER_TEMP/test-$test" PRIMITIVE_ART_CANDIDATE=1 timeout 150 godot --headless --script "res://tests/$test.gd" 2>&1 | tee "$RUNNER_TEMP/v011-android-evidence/$test.log"
+            if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/v011-android-evidence/$test.log"; then exit 1; fi
+          done
+          grep -F 'V011_CLIMATE_RESULT failures=0' "$RUNNER_TEMP/v011-android-evidence/v011_climate_smoke.log"
+      - name: Render integrated candidate
+        run: |
+          set -euo pipefail
+          export PRIMITIVE_ART_CANDIDATE=1 LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          export PRIMITIVE_MAP_CAPTURE="$RUNNER_TEMP/v011-android-evidence"
+          timeout 240 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v011_integrated_art.gd 2>&1 | tee "$PRIMITIVE_MAP_CAPTURE/render.log"
+          grep -F 'V011_INTEGRATED_RESULT failures=0' "$PRIMITIVE_MAP_CAPTURE/render.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Program linking failed|Parse Error' "$PRIMITIVE_MAP_CAPTURE/render.log"; then exit 1; fi
+      - name: Export and verify unsigned Android candidate
+        run: |
+          set -euo pipefail
+          # Candidate must be explicitly promoted to production defaults in source.
+          grep -Fx 'config/version="V0.11"' project.godot
+          grep -Fx 'version/code=13' export_presets.cfg
+          grep -F 'const SOURCE_ART_DEFAULT := true' src/map/world_stream.gd
+          python3 scripts/update/release_guard.py V0.11 apk V0.11
+          python3 scripts/art/verify_frozen_assets.py
+          sed -i 's/^package\/signed=.*/package\/signed=false/' export_presets.cfg
+          godot --headless --export-release Android "$RUNNER_TEMP/candidate.apk"
+          bash scripts/android/add-installer.sh "$RUNNER_TEMP/candidate.apk"
+          "$ANDROID_BUILD_TOOLS/aapt" dump badging "$RUNNER_TEMP/candidate.apk" > "$RUNNER_TEMP/v011-android-evidence/badging.txt"
+          grep -F "package: name='com.zzh66612345.primitivehuman' versionCode='13' versionName='V0.11'" "$RUNNER_TEMP/v011-android-evidence/badging.txt"
+          unzip -Z1 "$RUNNER_TEMP/candidate.apk" > "$RUNNER_TEMP/v011-android-evidence/apk-entries.txt"
+          for kind in pine broadleaf rock; do for lod in 0 1 2; do grep -F "assets/art/v011/candidates/${kind}_lod${lod}.glb.import" "$RUNNER_TEMP/v011-android-evidence/apk-entries.txt"; done; done
+          grep -F 'assets/art/v011/candidates/ground_variation.png.import' "$RUNNER_TEMP/v011-android-evidence/apk-entries.txt"
+          sha256sum "$RUNNER_TEMP/candidate.apk" > "$RUNNER_TEMP/v011-android-evidence/apk-sha256.txt"
+      - name: Store unsigned APK and validation evidence (not a release)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v011-android-candidate
+          path: |
+            ${{ runner.temp }}/v011-android-evidence
+            ${{ runner.temp }}/candidate.apk
+          if-no-files-found: warn
