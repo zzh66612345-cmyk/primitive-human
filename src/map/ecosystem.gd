@@ -4,8 +4,8 @@ extends Node3D
 # Animals persist throughout the year; only their activity changes.
 const Nature := preload("res://src/map/nature_meshes.gd")
 const SPECIES := {
-	"cow": ["牛（原牛）", 424, "meadow"], "sheep": ["羊（野羊）", 72, "slope"],
-	"pig": ["猪（野猪）", 48, "forest"], "dog": ["狗", 8, "meadow"],
+	"cow": ["牛（原牛）", 48, "meadow"], "sheep": ["羊（野羊）", 72, "slope"],
+	"pig": ["猪（野猪）", 48, "forest"], "dog": ["狗", 24, "meadow"],
 	"wolf": ["狼", 24, "forest"], "rabbit": ["兔", 80, "meadow"],
 	"fish": ["鱼", 100, "water"], "wheat": ["野生小麦", 200, "meadow"],
 	"barley": ["野生大麦", 180, "slope"], "berries": ["浆果", 140, "forest"],
@@ -145,7 +145,10 @@ func summary_text() -> String:
 	var rows: PackedStringArray = []
 	for kind in SPECIES:
 		rows.append("%s %d/%d" % [SPECIES[kind][0], int(visible_counts.get(kind,0)), records.get(kind,[]).size()])
-	return " / ".join(rows)
+	var lines: PackedStringArray = []
+	for i in range(0, rows.size(), 3):
+		lines.append(" / ".join(rows.slice(i,mini(i+3,rows.size()))))
+	return "\n".join(lines)
 
 func clock_text() -> String:
 	return "第%d年 · %s 第%d天" % [floori(day / 120.0) + 1, SEASONS[season], posmod(floori(day), DAYS_PER_SEASON) + 1]

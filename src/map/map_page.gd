@@ -33,6 +33,7 @@ var species_marker: Control
 var species_info: Label
 var _selected_species := "cow"
 var _show_species := true
+var species_toggle: CheckButton
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -113,11 +114,11 @@ func _make_hud() -> void:
 		species_select.set_item_metadata(species_select.item_count - 1, kind)
 	species_select.item_selected.connect(_locate_species)
 	hud.add_child(species_select)
-	var markers := CheckButton.new()
-	markers.text = "标识"
-	markers.button_pressed = true
-	markers.toggled.connect(func(enabled: bool): _show_species = enabled)
-	hud.add_child(markers)
+	species_toggle = CheckButton.new()
+	species_toggle.text = "标识"
+	species_toggle.button_pressed = true
+	species_toggle.toggled.connect(func(enabled: bool): _show_species = enabled)
+	hud.add_child(species_toggle)
 	var spacer := Control.new()
 	spacer.mouse_filter = MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -282,6 +283,7 @@ func _locate_species(index: int) -> void:
 		return
 	controller.set_pose(Vector2(point.x,point.z),18.0 if _selected_species in ["rabbit","fish","strawberry","wheat","barley"] else 26.0,controller.yaw,deg_to_rad(55.0))
 	_show_species = true
+	species_toggle.set_pressed_no_signal(true)
 	GameRuntime.log_event("INFO","自然生态","定位 "+_selected_species)
 	species_select.select(0)
 
