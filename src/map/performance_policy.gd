@@ -2,7 +2,7 @@ extends RefCounted
 
 const DISPLAY := preload("res://src/ui/display_settings.gd")
 const THERMAL_NAMES := ["正常", "轻度", "中度", "严重", "危急", "紧急", "关机级"]
-const RESOURCE_CAPS := [120, 90, 60, 30]
+const RESOURCE_CAPS := [120, 60, 45, 30]
 var bridge: Variant
 var activity: Variant
 var thermal_status := -1
@@ -33,17 +33,17 @@ func update(prefs: Dictionary, measured_fps: float) -> bool:
 	var old := Vector3i(workload, scale_index, cap)
 	var mode: int = prefs.mode
 	var target_workload := [2, 0, 0, 0][mode] as int
-	var heat := 3 if thermal_status >= 4 else (2 if thermal_status >= 3 else (1 if thermal_status >= 2 else 0))
+	var heat := 3 if thermal_status >= 3 else (2 if thermal_status >= 2 else (1 if thermal_status == 1 else 0))
 	target_workload = maxi(target_workload, heat)
 	if target_workload >= workload:
 		workload = target_workload
 		_cool_samples = 0
 	elif thermal_status >= 0:
 		_cool_samples += 1
-		if _cool_samples >= 4:
+		if _cool_samples >= 8:
 			workload = maxi(target_workload, workload - 1)
 			_cool_samples = 0
-	cap = mini(prefs.fps, RESOURCE_CAPS[heat])
+	cap = mini(prefs.fps, RESOURCE_CAPS[workload])
 	var requested: int = prefs.scale
 	scale_index = maxi(requested, scale_index)
 	if not prefs.dynamic:

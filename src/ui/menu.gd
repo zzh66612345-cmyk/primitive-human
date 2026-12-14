@@ -70,7 +70,7 @@ func _ready() -> void:
 	_button(main_panel, "退出游戏", _confirm_exit)
 
 	runtime = Runtime.ensure(self)
-	DisplayPrefs.apply_cap(DisplayPrefs.read())
+	Engine.max_fps = 30
 	_fps_caption = _label("",14,MUTED)
 	_fps_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fps_caption.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
@@ -140,6 +140,7 @@ func _open_settings() -> void:
 	settings_panel.show_categories()
 
 func _open_main() -> void:
+	Engine.max_fps = 30
 	if is_instance_valid(map_setup):
 		map_setup.hide()
 	settings_panel.show_categories()

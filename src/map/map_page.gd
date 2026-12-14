@@ -26,7 +26,6 @@ var top: MarginContainer
 var diagnostics: Label
 var progress: ProgressBar
 var progress_caption: Label
-var quality_select: OptionButton
 var dialog: Control
 var _hud_age := 0.0
 var _blocked_touches := {}
@@ -60,7 +59,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	theme = VisualTheme.shared()
 	mouse_filter = MOUSE_FILTER_IGNORE
-	quality_index = GameRuntime.settings.values.quality
+	quality_index = Quality.FIXED
 	display_prefs = DisplayPrefs.read()
 	_policy.poll_native()
 	_policy.update(display_prefs, -1.0)
@@ -158,13 +157,6 @@ func _make_hud() -> void:
 	show_info.text = "测试信息"
 	show_info.custom_minimum_size = Vector2(117, 44)
 	hud.add_child(show_info)
-	quality_select = OptionButton.new()
-	quality_select.custom_minimum_size = Vector2(112, 44)
-	for name_label in Quality.NAMES:
-		quality_select.add_item(name_label + "画质")
-	quality_select.select(quality_index)
-	quality_select.item_selected.connect(_select_quality)
-	hud.add_child(quality_select)
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", VisualTheme.box(Color("#211a14df"), VisualTheme.BORDER, 8, 1, 12))
 	panel.position = Vector2(15, 69)
@@ -248,19 +240,14 @@ func _button(parent: Control, label: String, action: Callable) -> Button:
 	parent.add_child(button)
 	return button
 
-func _select_quality(index: int, persist := true) -> void:
-	quality_index = index
-	quality_select.select(index)
+func _select_quality(_index: int, _persist := true) -> void:
+	quality_index = Quality.FIXED
 	var profile := Quality.get_profile(quality_index)
 	world_view.msaa_3d = profile.msaa
 	world_view.use_occlusion_culling = profile.occlusion
 	RenderingServer.directional_shadow_atlas_set_size(profile.atlas, true)
 	if stream.world != null:
-		stream.apply_quality(index)
-	if persist:
-		GameRuntime.settings.values.quality = index
-		if not GameRuntime.apply_settings():
-			dialog.show_message("画质已应用", "当前画质已调整，但无法保存设置。", "确定")
+		stream.apply_quality(quality_index)
 	_view_size()
 
 func _view_size() -> void:
@@ -291,7 +278,7 @@ func _return() -> void:
 		return
 	_returning = true
 	GameRuntime.log_event("INFO", "性能", _performance_summary())
-	RenderingServer.directional_shadow_atlas_set_size(4096, true)
+	RenderingServer.directional_shadow_atlas_set_size(2048, true)
 	GameRuntime.set_scene("主菜单")
 	returned.emit()
 	queue_free()
@@ -342,7 +329,7 @@ func _process(delta: float) -> void:
 			_status_age = 0.5
 			climate_label.text = stream.ecosystem.clock_text()+"\n"+stream.ecosystem.weather_text()+"\n%d FPS / %d" % [Engine.get_frames_per_second(),Engine.max_fps]
 		if _overlay_age <= 0.0:
-			_overlay_age = 1.0 / (24.0 if quality_index > 0 else 15.0)
+			_overlay_age = 1.0 / (20.0 if _policy.workload == 0 else 12.0)
 			var weather: int = stream.ecosystem.weather
 			_rain_alpha = move_toward(_rain_alpha, 1.0 if weather in [2, 5] else 0.0, 0.045)
 			_snow_alpha = move_toward(_snow_alpha, 1.0 if weather == 4 else 0.0, 0.035)
@@ -380,7 +367,7 @@ func _step_policy(delta: float, running: bool) -> void:
 	_policy_age -= delta
 	_perf_log_age -= delta
 	if _thermal_age <= 0.0:
-		_thermal_age = 10.0
+		_thermal_age = 4.0
 		var previous: int = _policy.thermal_status
 		_policy.poll_native()
 		if previous != _policy.thermal_status:
@@ -404,7 +391,7 @@ func _performance_summary() -> String:
 	var result := "实时 %d FPS · 上限 %d FPS · %s画质\n" % [Engine.get_frames_per_second(),Engine.max_fps,Quality.NAMES[quality_index]]
 	result += "窗口 %d×%d · 渲染 %d×%d · %s\n" % [pixels.x,pixels.y,world_view.size.x,world_view.size.y,DisplayPrefs.refresh_text()]
 	result += "阶段平均 FPS： "+frame_stats.line("阶段/",["加载","静止","移动","放大","缩小"])+"\n"
-	result += "画质平均 FPS： "+frame_stats.line("画质/",Quality.NAMES)+"\n"
+	result += "统一画质平均 FPS： "+frame_stats.caption("画质/统一")+"\n"
 	result += "季节平均 FPS： "+frame_stats.line("季节/",["春季","夏季","秋季","冬季"])+"\n"
 	result += "天气平均 FPS： "+frame_stats.line("天气/",["晴天","多云","下雨"])+"\n"
 	result += "                 "+frame_stats.line("天气/",["雾天","下雪","雷雨"])+"\n"

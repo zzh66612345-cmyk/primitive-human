@@ -26,7 +26,7 @@ func build(owner_menu: Control, game_runtime: Node) -> void:
 	category.add_theme_constant_override("separation", 9)
 	add_child(category)
 	menu._label_add(category, "设置", 31)
-	_button(category, "画质", _quality_page)
+	_button(category, "显示与性能", _quality_page)
 	_button(category, "音乐与音效", _audio_page)
 	_button(category, "在线更新", _update_page)
 	_button(category, "运行日志", _logs_page)
@@ -66,21 +66,9 @@ func _body(parent: Control, text: String) -> Label:
 	return label
 
 func _quality_page() -> void:
-	_page("画质")
-	var select := OptionButton.new()
-	select.custom_minimum_size.y = 44
-	for quality in Settings.QUALITY:
-		select.add_item(quality)
-	select.select(runtime.settings.values.quality)
-	detail.add_child(select)
-	_body(detail, "画质档位控制细节、植被、阴影、水面及抗锯齿；分辨率和帧率上限独立设置，地图数据保持一致。")
+	_page("显示与性能")
+	_body(detail, "当前版本使用统一画质；帧率上限和渲染分辨率仍可独立选择。")
 	var result := _body(detail, "")
-	select.item_selected.connect(func(index: int):
-		runtime.settings.values.quality = index
-		var saved: bool = runtime.apply_settings()
-		result.text = "已保存档位 %s" % Settings.QUALITY[index] if saved else "档位保存失败。"
-		runtime.log_event("INFO", "画质", "选择档位 " + Settings.QUALITY[index])
-	)
 	var prefs := DisplayPrefs.read()
 	_body(detail,"帧率上限（实际帧率取决于设备性能和系统刷新率）")
 	var caps := OptionButton.new()
@@ -99,7 +87,7 @@ func _quality_page() -> void:
 		prefs.fps = DisplayPrefs.FPS[index]
 		caps.select(index)
 		modes.select(index)
-		DisplayPrefs.apply_cap(prefs)
+		Engine.max_fps = 30
 		result.text = "帧率上限已保存" if DisplayPrefs.save(prefs)==OK else "帧率已应用，保存失败"
 	caps.item_selected.connect(apply_mode)
 	modes.item_selected.connect(apply_mode)

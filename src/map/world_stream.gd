@@ -99,8 +99,8 @@ func _work_permitted() -> bool:
 func set_workload(level: int) -> void:
 	if workload == level:
 		return
-	workload = level
-	apply_quality(quality_index)
+	# Thermal control changes simulation and effects only, not mesh/cache identity.
+	workload = clampi(level, 0, 3)
 
 func begin(seed_value: int, quality_value: int, settings: Resource = null) -> void:
 	if settings == null:
@@ -158,13 +158,13 @@ func _load_surface_maps() -> void:
 	GameRuntime.log_event("INFO","地图材质","已加载真实来源的地表色彩与法线贴图")
 
 func apply_quality(value: int) -> void:
-	quality_index = clampi(value, 0, 3)
+	quality_index = Quality.FIXED
 	_profile = Quality.get_profile(quality_index)
 	_water_material.set_shader_parameter("quality", _profile.water)
 	_terrain_material.set_shader_parameter("detail", _profile.water)
 	if _sun != null:
-		_sun.directional_shadow_max_distance = _profile.shadow * (1.0 - workload * 0.16)
-		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality_index >= 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		_sun.directional_shadow_max_distance = _profile.shadow
+		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		_sun.shadow_blur = [0.9, 1.3, 1.75, 2.2][quality_index]
 	if _environment != null:
 		_environment.ambient_light_energy = _profile.ambient
@@ -237,7 +237,7 @@ func _process(delta: float) -> void:
 		_apply_climate()
 	_visible_delay -= delta
 	if camera != null and _visible_delay <= 0.0:
-		_visible_delay = 0.12
+		_visible_delay = 0.16
 		var eye := camera.global_position
 		var direction := camera.global_basis.z
 		if not _last_eye.is_finite() or eye.distance_squared_to(_last_eye) > 64.0 or direction.dot(_last_aim) < 0.998:
@@ -326,8 +326,8 @@ func _add_environment() -> void:
 	_sun.light_color = Color("#fff0cd")
 	_sun.light_energy = 0.82
 	_sun.shadow_enabled = true
-	_sun.shadow_bias = 0.08
-	_sun.shadow_normal_bias = 0.85
+	_sun.shadow_bias = 0.16
+	_sun.shadow_normal_bias = 1.10
 	add_child(_sun)
 
 func _apply_climate() -> void:
@@ -428,7 +428,7 @@ func _choose_visibility() -> void:
 	var span: float = world.config.chunk_metres
 	var frustum := camera.get_frustum()
 	var altitude := camera.global_position.y - focus.y
-	var reach := 1.0 - 0.14 * workload
+	var reach := 1.0
 	for i in chunks.size():
 		var entry: Dictionary = chunks[i]
 		var center: Vector3 = entry.centre
@@ -495,11 +495,11 @@ func _update_flora() -> void:
 		_visibility_queue.pop_front()
 		_apply_flora(entry, mode, stored)
 	elif _flora_job == -1:
-		_flora_job = WorkerThreadPool.add_task(_prepare_flora.bind(key, entry.coordinate, _profile.flora * (1.0 - 0.10 * workload)))
+		_flora_job = WorkerThreadPool.add_task(_prepare_flora.bind(key, entry.coordinate, _profile.flora))
 		flora_build_count += 1
 
 func _flora_key(index: int, mode: int) -> Vector3i:
-	return Vector3i(index, mode, quality_index * 4 + workload)
+	return Vector3i(index, mode, Quality.FIXED)
 
 func _prepare_flora(key: Vector3i, coordinate: Vector2i, density: float) -> void:
 	var batches := Flora.prepare(world, coordinate, key.y, density)
