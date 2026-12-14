@@ -1,0 +1,133 @@
+name: V0.11 verified candidate automatic release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/release-requests/V0.11.json']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: primitive-human-android-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: V0.11
+      VERSION_CODE: '13'
+      RESOURCE_VERSION_CODE: '11'
+      RELEASE_TAG: V0.11
+      BASE_VERSION: V0.11
+      BASE_APK_RELEASE: V0.11
+      UPDATE_KIND: apk
+      TITLE: 原始人(V0.11)
+      APK_NAME: 原始人(V0.11).apk
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tested commit, candidate and art artifact provenance
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          request=.github/release-requests/V0.11.json
+          [[ "$(jq -er '.approval' "$request")" == release-v011 ]]
+          [[ "$(jq -er '.version' "$request")" == "$VERSION" ]]
+          tested=$(jq -er '.tested_commit | select(test("^[a-f0-9]{40}$"))' "$request")
+          git merge-base --is-ancestor "$tested" HEAD
+          git diff --quiet "$tested" HEAD -- project.godot export_presets.cfg updates src assets android_bridge tests
+          git diff --quiet "$tested" HEAD -- scripts ':(exclude)scripts/android/publish.sh' ':(exclude)scripts/art/restore_v011_release_assets.sh'
+          python3 scripts/update/release_guard.py "$VERSION" apk "$BASE_VERSION"
+          run=$(jq -er '.candidate_run | numbers' "$request")
+          gh run view "$run" --json conclusion,headBranch,headSha,workflowName |
+            jq -e --arg sha "$tested" '.conclusion=="success" and .headSha==$sha and .headBranch=="development-v011-release-prep" and .workflowName=="V0.11 reviewed Android candidate (no release)"'
+          art_run=$(jq -er '.art_run | numbers' "$request")
+          art_sha=$(jq -er '.art_commit' .github/candidates/V0.11.json)
+          gh run view "$art_run" --json conclusion,headBranch,headSha,workflowName |
+            jq -e --arg sha "$art_sha" '.conclusion=="success" and .headSha==$sha and .headBranch=="development-v011" and .workflowName=="V0.11 source art pipeline and valley sample (no release)"'
+          for kind in candidate art; do
+            id=$(jq -er " .${kind}_artifact | numbers" "$request")
+            hash=$(jq -er " .${kind}_sha256 | select(test(\"^[a-f0-9]{64}$\"))" "$request")
+            expected_run=$(jq -er " .${kind}_run | numbers" "$request")
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --arg sha "sha256:$hash" --argjson run "$expected_run" '.digest==$sha and .expired==false and .workflow_run.id==$run'
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/$kind.zip"
+            echo "$hash  $RUNNER_TEMP/$kind.zip" | sha256sum -c -
+          done
+          python3 scripts/art/freeze_validated_assets.py "$RUNNER_TEMP/art.zip" "$(jq -r .art_sha256 "$request")"
+          python3 scripts/art/verify_frozen_assets.py
+          python3 - <<'PY'
+          import hashlib, os, pathlib, zipfile
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          with zipfile.ZipFile(root/"candidate.zip") as z:
+              def one(name):
+                  matches=[n for n in z.namelist() if pathlib.PurePosixPath(n).name==name]
+                  assert len(matches)==1, name
+                  return z.read(matches[0])
+              apk=one("candidate.apk")
+              expected=one("apk-sha256.txt").decode().split()[0]
+              assert hashlib.sha256(apk).hexdigest()==expected
+              (root/"unsigned.apk").write_bytes(apk)
+          print("V011_EXACT_TESTED_APK",expected)
+          PY
+          printf 'SOURCE_COMMIT=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Verify no newer release and install signing tools
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == V0.10 || "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == V0.11 ]]
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;36.0.0"
+          printf '%s\n' "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          printf '%s\n' "JAVA_HOME=$JAVA_HOME" "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+      - name: Sign exact tested APK with existing release certificate
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash scripts/android/sign-apk.sh
+      - name: Verify previous APK signing certificate and unchanged payload
+        run: |
+          set -euo pipefail
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/V0.10" | jq -er '[.assets[] | select(.name=="V0.10.apk" or .label=="原始人(V0.10).apk" or .name=="原始人(V0.10).apk")] | if length==1 then .[0].id else error("previous APK missing") end')
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/previous.apk"
+          bash scripts/android/verify-apk.sh "$RUNNER_TEMP/previous.apk" V0.10 12
+          python3 - <<'PY'
+          import os, pathlib, zipfile, hashlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          def inventory(path):
+              with zipfile.ZipFile(path) as z:
+                  return {n:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist() if not n.startswith("META-INF/")}
+          assert inventory(root/"unsigned.apk")==inventory(root/"release"/os.environ["APK_NAME"]), "signing changed application payload"
+          print("V011_SIGNED_PAYLOAD_EQUALS_TESTED_CANDIDATE")
+          PY
+      - name: Stage verified APK and permanent reviewed resources
+        env:
+          DEFER_RELEASE_PUBLICATION: 'true'
+        run: |
+          set -euo pipefail
+          bash scripts/android/publish.sh
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -ser 'add | map(select(.tag_name=="V0.11")) | if length==1 then .[0].id else error("release missing") end')
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets" | jq -r '.[] | select(.name=="v011-reviewed-art.zip" and .state=="uploaded") | .id')
+          if [[ -z "$asset" ]]; then
+            asset=$(curl --fail-with-body --silent --show-error --max-time 300 --config <(printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN") --header 'Content-Type: application/zip' --data-binary "@$RUNNER_TEMP/art.zip" "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$id/assets?name=v011-reviewed-art.zip" | jq -er .id)
+          fi
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/remote-art.zip"
+          cmp "$RUNNER_TEMP/art.zip" "$RUNNER_TEMP/remote-art.zip"
+      - name: Sign update manifest and publish verified draft
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash scripts/update/distribute.sh
+      - name: Verify public release and permanent resource archive
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e '.tag_name=="V0.11" and .draft==false and ([.assets[].name] | index("update.json")!=null and index("v011-reviewed-art.zip")!=null)'
+          curl --fail --silent --show-error --location --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/V0.11/v011-reviewed-art.zip" -o "$RUNNER_TEMP/public-art.zip"
+          cmp "$RUNNER_TEMP/art.zip" "$RUNNER_TEMP/public-art.zip"
+          echo "V011_RELEASE_VERIFIED"

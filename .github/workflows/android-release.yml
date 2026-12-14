@@ -224,6 +224,10 @@ jobs:
       - name: 获取已锁定的地图材质
         run: python3 scripts/map/fetch_surface_maps.py
 
+      - name: Restore exact published V0.11 art baseline
+        if: env.BASE_VERSION == 'V0.11' && env.UPDATE_KIND == 'pck'
+        run: bash scripts/art/restore_v011_release_assets.sh
+
       - name: 编译并导出 APK
         if: env.UPDATE_KIND != 'pck'
         run: |

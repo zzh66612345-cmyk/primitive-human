@@ -73,6 +73,11 @@ download_apk() {
 download_apk
 uploaded_sha=$(sha256sum "$download" | cut -d' ' -f1)
 [[ "$uploaded_sha" == "${expected_sha:-$uploaded_sha}" ]]
+# V0.11 publishes the APK, resource archive and signed update feed atomically.
+if [[ "${DEFER_RELEASE_PUBLICATION:-false}" == true && "$draft" == true ]]; then
+  echo "Verified signed APK is staged in a draft release."
+  exit 0
+fi
 if [[ "$draft" == true ]]; then
   latest=true
   if [[ "$version" == V0.2.1-r2 ]]; then latest=false; fi

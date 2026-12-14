@@ -1,0 +1,11 @@
+{
+  "version": "V0.11",
+  "approval": "release-v011",
+  "tested_commit": "83f359646f32a2a00971ecbf5e523298b4396718",
+  "candidate_run": 49306588198,
+  "candidate_artifact": 16762896525,
+  "candidate_sha256": "036f1949a97fdb40b7ebe23ebd65f15a4430bfeddbccabd0dd594ba4aff4fa77",
+  "art_run": 49305147821,
+  "art_artifact": 16760701667,
+  "art_sha256": "e654445e3e357892f5b18c59550e072b5bfa6ca7e22142bfa1d9ccddb4e2df15"
+}
