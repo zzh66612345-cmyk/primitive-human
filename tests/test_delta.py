@@ -37,5 +37,28 @@ class DeltaTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 delta.make_delta(base,target,patch)
 
+    def test_incremental_index_reuses_previous_bytes_and_includes_reverted_resource(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            def bundle(filename, version, terrain, canopy, apk=False):
+                prefix = "assets/" if apk else ""
+                with zipfile.ZipFile(root / filename, "w") as archive:
+                    archive.writestr(prefix + "updates/content.json",
+                                     json.dumps({"version": version, "base": "V0.9", "format": 1}))
+                    archive.writestr(prefix + "src/map/terrain.gdc", terrain)
+                    archive.writestr(prefix + "assets/canopy.png", canopy)
+            bundle("base.apk", "V0.9", b"initial terrain", b"old canopy", apk=True)
+            bundle("first.zip", "V0.9.1", b"changed terrain", b"new canopy")
+            bundle("second.zip", "V0.9.2", b"initial terrain", b"new canopy")
+            delta.make_delta(root / "base.apk", root / "first.zip", root / "first-delta.zip", index=root / "index.json")
+            delta.make_delta(root / "base.apk", root / "second.zip", root / "second-delta.zip",
+                             previous=root / "index.json", incremental=root / "step.zip")
+            with zipfile.ZipFile(root / "second-delta.zip") as archive:
+                self.assertIn("assets/canopy.png", archive.namelist())
+                self.assertNotIn("src/map/terrain.gdc", archive.namelist())
+            with zipfile.ZipFile(root / "step.zip") as archive:
+                self.assertEqual(archive.read("src/map/terrain.gdc"), b"initial terrain")
+                self.assertNotIn("assets/canopy.png", archive.namelist())
+
 if __name__ == "__main__":
     unittest.main()
