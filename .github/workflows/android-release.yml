@@ -8,6 +8,7 @@ on:
       - main
     paths:
       - '.github/release-requests/V0.8.json'
+      - '.github/release-requests/V0.8.1.json'
   workflow_dispatch:
     inputs:
       version:
@@ -45,8 +46,8 @@ jobs:
             version="$INPUT_VERSION"
           elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
             # Explicit one-time release request, committed together with reviewed sources.
-            version=$(jq -er '.version | select(. == "V0.8")' .github/release-requests/V0.8.json)
-            [[ "$(jq -er '.approval' .github/release-requests/V0.8.json)" == "release-v08" ]]
+            version=$(jq -er '.version | select(. == "V0.8.1")' .github/release-requests/V0.8.1.json)
+            [[ "$(jq -er '.approval' .github/release-requests/V0.8.1.json)" == "release-v081" ]]
           else
             version="$GITHUB_REF_NAME"
           fi
@@ -100,7 +101,7 @@ jobs:
             git show-ref --verify --quiet "refs/tags/$base_apk"
             git merge-base --is-ancestor "refs/tags/$base_apk^{commit}" HEAD
             git diff --quiet "refs/tags/$base_apk^{commit}" HEAD -- . \
-              ':(exclude)src/ui/**' ':(exclude)src/map/**' ':(exclude)assets/**' ':(exclude)updates/content.json' \
+              ':(exclude)src/ui/**' ':(exclude)src/map/**' ':(exclude)assets/**' ':(exclude)updates/content.json' ':(exclude).github/release-requests/V0.8.1.json' \
               ':(exclude)docs/**' ':(exclude)README.md' ':(exclude)CHANGELOG.md' \
               ':(exclude).github/workflows/android-release.yml' ':(exclude).github/workflows/map-visual-preview.yml' ':(exclude)scripts/**' ':(exclude)tests/**' || {
               echo "基础版本的引擎、权限、原生桥接或启动组件已变化，请发布新的 APK。"
@@ -270,6 +271,21 @@ jobs:
           gh api -H 'Accept: application/octet-stream' "$api/releases/assets/$asset_id" > "$previous_apk"
           bash scripts/android/verify-apk.sh "$previous_apk" "$PREVIOUS_VERSION" "$PREVIOUS_VERSION_CODE"
 
+      - name: 提取基础APK签名校验指纹
+        if: env.UPDATE_KIND == 'pck'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d "$RUNNER_TEMP/cert.XXXXXX")
+          trap 'rm -rf -- "$work"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$work/release.p12"
+          keytool -exportcert -keystore "$work/release.p12" -storetype PKCS12 -alias "$ANDROID_KEY_ALIAS" -storepass:env ANDROID_KEYSTORE_PASSWORD > "$work/cert.der"
+          printf 'ANDROID_SIGNING_CERT_SHA256=%s\n' "$(sha256sum "$work/cert.der" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
       - name: 编译并导出差量资源包
         if: env.UPDATE_KIND == 'pck'
         env:
@@ -286,6 +302,13 @@ jobs:
           python3 scripts/update/delta.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/target.zip" "$RUNNER_TEMP/changed.zip"
           godot --headless --script scripts/update/pack_delta.gd -- "$RUNNER_TEMP/changed.zip" "$RUNNER_TEMP/resources.pck"
           ls -l "$RUNNER_TEMP/resources.pck"
+          # Use only actual published APK resources; inject an isolated test runner.
+          python3 scripts/update/apk_test_pack.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/base-test.zip" tests/v081_release_mount.gd
+          mkdir -p "$RUNNER_TEMP/v081-test-data"
+          cd "$RUNNER_TEMP"
+          XDG_DATA_HOME="$RUNNER_TEMP/v081-test-data" timeout 90 godot --headless --main-pack "$RUNNER_TEMP/base-test.zip" --script res://v081_release_mount.gd -- "$RUNNER_TEMP/resources.pck" 2>&1 | tee "$RUNNER_TEMP/v081-mount.log"
+          grep -F 'PASS V0.8.1 published APK patch mount and menu' "$RUNNER_TEMP/v081-mount.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/v081-mount.log"; then exit 1; fi
 
 
       - name: 在已发布的资源基线验证兼容包
