@@ -23,9 +23,10 @@ release_id=$(jq -er '.id | numbers' <<< "$released")
 draft=$(jq -r '.draft' <<< "$released")
 
 if [[ "$kind" != pck ]]; then
-  apk_url=$(jq -er --arg name "$APK_NAME" '
+  apk_asset=$(jq -er --arg name "$APK_NAME" '
     [.assets[] | select(.state == "uploaded" and (.name == $name or .label == $name))]
-    | if length == 1 then .[0].browser_download_url else error("找不到 APK") end' <<< "$released")
+    | if length == 1 then (.[0].name | @uri) else error("找不到 APK") end' <<< "$released")
+  apk_url="$base_url/$tag/$apk_asset"
   python3 scripts/update/manifest.py payload "$version" "$VERSION_CODE" apk "$BASE_VERSION" \
     "$apk_url" "$RUNNER_TEMP/downloaded.apk" "$work/apk.json"
 else
