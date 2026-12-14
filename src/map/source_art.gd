@@ -35,7 +35,10 @@ static func _append(node: Node,parent: Transform3D,target: ArrayMesh) -> void:
 	if node is Node3D:
 		transform=parent*node.transform
 	if node is MeshInstance3D and node.mesh!=null:
-		var source: Mesh=node.mesh
+		var source := node.mesh as ArrayMesh
+		if source==null:
+			push_error("Imported source must be an ArrayMesh")
+			return
 		for i in source.get_surface_count():
 			if source.surface_get_primitive_type(i)!=Mesh.PRIMITIVE_TRIANGLES:
 				continue

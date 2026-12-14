@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: v011-art-sample-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   art-sample:
     runs-on: ubuntu-24.04

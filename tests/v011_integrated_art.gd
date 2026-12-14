@@ -57,7 +57,7 @@ func _run()->void:
 		if counts.is_empty():
 			failures+=1
 			push_error("No imported map batches "+str(pose[1]))
-		var image:=page.world_view.get_texture().get_image()
+		var image: Image = page.world_view.get_texture().get_image()
 		if image==null or image.is_empty() or image.save_png(out.path_join("integrated-"+str(pose[1])+".png"))!=OK:
 			failures+=1
 		print("V011_INTEGRATED ",pose[1]," counts=",counts," draw_calls=",page.world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)," primitives=",page.world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME))

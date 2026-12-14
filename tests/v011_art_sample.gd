@@ -163,7 +163,7 @@ func _warm(seconds: float) -> void:
 	await RenderingServer.frame_post_draw
 
 func _snap(name_text: String) -> void:
-	var image:=page.world_view.get_texture().get_image()
+	var image: Image = page.world_view.get_texture().get_image()
 	if image==null or image.is_empty() or image.save_png(output.path_join(name_text+".png"))!=OK:
 		failures+=1
 		push_error("Cannot capture "+name_text)
