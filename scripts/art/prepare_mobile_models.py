@@ -49,6 +49,7 @@ for item in json.loads((root/"sources.json").read_text()):
             if o not in kept:
                 bpy.data.objects.remove(o, do_unlink=True)
         total = sum(count(o) for o in kept)
+        bpy.ops.object.select_all(action="DESELECT")
         # Share a strict runtime budget across component meshes; fail closed on excessive results.
         for o in kept:
             bpy.context.view_layer.objects.active = o

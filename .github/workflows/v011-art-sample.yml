@@ -1,0 +1,60 @@
+name: V0.11 source art pipeline and valley sample (no release)
+on:
+  push:
+    branches: [development-v011]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  art-sample:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install Blender and Godot
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y blender python3-pil xvfb xauth libgl1-mesa-dri
+          blender --version
+          export XDG_DATA_HOME="$RUNNER_TEMP/godot-data" XDG_CONFIG_HOME="$RUNNER_TEMP/godot-config"
+          bash scripts/android/install-godot.sh
+          printf '%s\n' "XDG_DATA_HOME=$XDG_DATA_HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" >> "$GITHUB_ENV"
+      - name: Fetch verified Poly Haven source assets
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/v011-evidence"
+          python3 scripts/art/fetch_reference_models.py "$RUNNER_TEMP/v011-sources" | tee "$RUNNER_TEMP/v011-evidence/download.log"
+          cp "$RUNNER_TEMP/v011-sources/sources.json" "$RUNNER_TEMP/v011-evidence/"
+      - name: Prepare mobile model candidates in Blender
+        run: |
+          set -euo pipefail
+          blender -b --python-exit-code 1 --python scripts/art/prepare_mobile_models.py -- "$RUNNER_TEMP/v011-sources" assets/art/v011/candidates 2>&1 | tee "$RUNNER_TEMP/v011-evidence/blender.log"
+          cp assets/art/v011/candidates/model-report.json "$RUNNER_TEMP/v011-evidence/"
+          for kind in pine broadleaf rock; do for lod in 0 1 2; do test -s "assets/art/v011/candidates/${kind}_lod${lod}.glb"; done; done
+          python3 scripts/art/make_ground_variation.py assets/art/v011/candidates/ground_variation.png
+          python3 scripts/map/fetch_surface_maps.py
+          godot --headless --editor --import 2>&1 | tee "$RUNNER_TEMP/v011-evidence/import.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error' "$RUNNER_TEMP/v011-evidence/import.log"; then exit 1; fi
+      - name: Render same-view ground diagnostics and actual art sample
+        run: |
+          set -euo pipefail
+          export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          export PRIMITIVE_MAP_CAPTURE="$RUNNER_TEMP/v011-evidence/visual"
+          mkdir -p "$PRIMITIVE_MAP_CAPTURE"
+          timeout 240 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v011_art_sample.gd 2>&1 | tee "$RUNNER_TEMP/v011-evidence/render.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Program linking failed|Parse Error' "$RUNNER_TEMP/v011-evidence/render.log"; then exit 1; fi
+          for capture in 01-v010-baseline 02-isotropic-ground 03-isotropic-no-shadow 04-original-no-shadow 05-original-no-shadow-no-texture 06-art-sample-overview 07-art-sample-close 08-art-sample-middle-lod; do test -s "$PRIMITIVE_MAP_CAPTURE/$capture.png"; done
+          grep -F 'V011_SAMPLE_RESULT failures=0' "$RUNNER_TEMP/v011-evidence/render.log"
+      - name: Save real art evidence and processed candidates
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v011-art-sample
+          path: |
+            ${{ runner.temp }}/v011-evidence
+            assets/art/v011/candidates/*.glb
+            assets/art/v011/candidates/ground_variation.png
+          if-no-files-found: warn
