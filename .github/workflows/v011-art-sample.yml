@@ -1,7 +1,7 @@
 name: V0.11 source art pipeline and valley sample (no release)
 on:
   push:
-    branches: [development-v011]
+    branches: [development-v011, development-v011-refinement]
   workflow_dispatch:
 permissions:
   contents: read

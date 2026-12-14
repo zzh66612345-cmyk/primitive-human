@@ -9,6 +9,7 @@ static func load_library() -> Dictionary:
 	var library := {}
 	for kind in SPECIES:
 		var modes: Array[ArrayMesh] = []
+		var shared_materials: Dictionary = {}
 		for mode in 3:
 			var lod := 2-mode
 			var path := ROOT+"%s_lod%d.glb" % [SPECIES[kind],lod]
@@ -19,7 +20,7 @@ static func load_library() -> Dictionary:
 				return {}
 			var node := scene.instantiate()
 			var mesh := ArrayMesh.new()
-			_append(node,Transform3D.IDENTITY,mesh)
+			_append(node,Transform3D.IDENTITY,mesh,shared_materials)
 			node.free()
 			var triangles := mesh.get_faces().size()/3
 			if mesh.get_surface_count()==0 or triangles<12 or triangles>float(BUDGETS[kind][lod])*1.15 or mesh.get_aabb().size.y<0.1:
@@ -30,7 +31,7 @@ static func load_library() -> Dictionary:
 		library[kind]=modes
 	return library
 
-static func _append(node: Node,parent: Transform3D,target: ArrayMesh) -> void:
+static func _append(node: Node,parent: Transform3D,target: ArrayMesh,shared_materials: Dictionary) -> void:
 	var transform := parent
 	if node is Node3D:
 		transform=parent*node.transform
@@ -47,15 +48,21 @@ static func _append(node: Node,parent: Transform3D,target: ArrayMesh) -> void:
 			st.append_from(source,i,transform)
 			var original:=node.get_active_material(i) as StandardMaterial3D
 			if original!=null:
-				var material:=original.duplicate() as StandardMaterial3D
-				material.vertex_color_use_as_albedo=false
-				# Cutout leaves avoid blended transparency overdraw and sort instability.
-				if material.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED:
-					material.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-					material.alpha_scissor_threshold=0.45
+				var key: String = original.resource_name
+				var material: StandardMaterial3D
+				if not key.is_empty() and shared_materials.has(key):
+					material=shared_materials[key]
+				else:
+					material=original.duplicate() as StandardMaterial3D
+					material.vertex_color_use_as_albedo=false
+					if material.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED:
+						material.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+						material.alpha_scissor_threshold=0.45
+					if not key.is_empty():
+						shared_materials[key]=material
 				st.set_material(material)
 			else:
 				st.set_material(node.get_active_material(i))
 			st.commit(target)
 	for child in node.get_children():
-		_append(child,transform,target)
+		_append(child,transform,target,shared_materials)

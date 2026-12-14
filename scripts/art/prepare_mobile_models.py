@@ -68,26 +68,58 @@ for item in json.loads((root/"sources.json").read_text()):
         if len(kept)>1:
             bpy.ops.object.join()
         obj=bpy.context.view_layer.objects.active
-        kept=[obj]
         total=count(obj)
-        def decimate(target):
-            n=count(obj)
+        # Anchor all LODs to the original source bounds, not their pruned leaf tips.
+        points=[obj.matrix_world @ Vector(c) for c in obj.bound_box]
+        lo=Vector(tuple(min(v[k] for v in points) for k in range(3)))
+        hi=Vector(tuple(max(v[k] for v in points) for k in range(3)))
+        # Do not let millions of leaf triangles consume the trunk's entire budget.
+        if kind != "rock" and len(obj.data.materials)>1:
+            bpy.ops.object.mode_set(mode="EDIT")
+            bpy.ops.mesh.select_all(action="SELECT")
+            bpy.ops.mesh.separate(type="MATERIAL")
+            bpy.ops.object.mode_set(mode="OBJECT")
+            kept=[o for o in bpy.context.scene.objects if o.type=="MESH" and count(o)>0]
+        else:
+            kept=[obj]
+        def material_name(part):
+            counts={}
+            for poly in part.data.polygons:
+                counts[poly.material_index]=counts.get(poly.material_index,0)+len(poly.vertices)-2
+            slot=max(counts,key=counts.get)
+            return part.data.materials[slot].name if slot<len(part.data.materials) and part.data.materials[slot] else part.name
+        parts=[]
+        for part in kept:
+            name=material_name(part)
+            lower=name.lower()
+            role="leaf" if any(k in lower for k in ("leav","leaf","twig","needle","foliage")) else ("trunk" if any(k in lower for k in ("trunk","bark")) else "branch")
+            parts.append((part,name,role,count(part)))
+        weights={"leaf":0.65,"trunk":0.20,"branch":0.15} if kind=="broadleaf" else {"leaf":0.68,"trunk":0.24,"branch":0.08}
+        groups={r:[x for x in parts if x[2]==r] for r in weights}
+        active_weight=sum(weights[r] for r in groups if groups[r])
+        quotas={}
+        remaining=budget
+        for i,(part,name,role,n) in enumerate(parts):
+            group_total=sum(x[3] for x in groups[role])
+            quota=remaining if i==len(parts)-1 else min(remaining,max(4,int(budget*weights[role]/active_weight*n/group_total)))
+            quotas[part.name]=quota
+            remaining-=quota
+        def decimate(part,target):
+            bpy.ops.object.select_all(action="DESELECT")
+            part.select_set(True)
+            bpy.context.view_layer.objects.active=part
+            n=count(part)
             if n>target:
-                mod=obj.modifiers.new("Mobile triangle budget","DECIMATE")
+                mod=part.modifiers.new("Mobile triangle budget","DECIMATE")
                 mod.ratio=min(1.0,target/n)
-                bpy.context.view_layer.objects.active=obj
                 bpy.ops.object.modifier_apply(modifier=mod.name)
-            return count(obj)
-        first=decimate(budget)
-        if first>budget*1.08:
-            # Collapse cannot eliminate disconnected leaf islands. Keep the structural
-            # components and a deterministic, distributed subset of small islands.
+            return count(part)
+        def prune_islands(part,target):
             bm=bmesh.new()
-            bm.from_mesh(obj.data)
+            bm.from_mesh(part.data)
             bm.verts.ensure_lookup_table()
             unseen=set(bm.verts)
             islands=[]
-            # Stable seed order: BMesh vertex indices, not address-dependent set order.
             for seed in bm.verts:
                 if seed not in unseen:
                     continue
@@ -106,11 +138,9 @@ for item in json.loads((root/"sources.json").read_text()):
                             stack.append(other)
                 tris=sum(max(0,len(face.verts)-2) for face in faces)
                 islands.append((tris,component))
-            # Preserve largest connected structure (typically trunk/branches); then
-            # use stable random selection to avoid pruning an entire side of the crown.
             islands.sort(key=lambda item:-item[0])
-            structural=[item for item in islands if item[0]>=max(24,budget//12)]
-            small=[item for item in islands if item[0]<max(24,budget//12)]
+            structural=[item for item in islands if item[0]>=max(24,target//12)]
+            small=[item for item in islands if item[0]<max(24,target//12)]
             if not structural and small:
                 structural=[small.pop(0)]
             used=sum(item[0] for item in structural)
@@ -118,25 +148,33 @@ for item in json.loads((root/"sources.json").read_text()):
             rng.shuffle(small)
             drop=[]
             for tris,verts in small:
-                if used+tris<=budget:
+                if used+tris<=target:
                     used+=tris
                 else:
                     drop.extend(verts)
             if drop:
                 bmesh.ops.delete(bm,geom=drop,context="VERTS")
-            bm.to_mesh(obj.data)
+            bm.to_mesh(part.data)
             bm.free()
-            obj.data.update()
-            after_prune=count(obj)
-            final_decimated=decimate(budget)
-            print("ART_ISLAND_REDUCTION",kind,index,"first",first,"islands",len(islands),
-                  "after_prune",after_prune,"final",final_decimated,flush=True)
-        final=count(obj)
+            part.data.update()
+        breakdown=[]
+        for part,name,role,n in parts:
+            target=quotas[part.name]
+            first=decimate(part,target)
+            if first>target*1.08:
+                prune_islands(part,target)
+                decimate(part,target)
+            final_part=count(part)
+            if final_part<1:
+                raise RuntimeError("Empty material section "+name)
+            # Near/middle trunks must retain actual geometry, not a single triangle.
+            if kind!="rock" and role=="trunk" and final_part<min(n,max(12,int(target*0.40))):
+                raise RuntimeError(f"Trunk geometry collapsed: {name} {final_part}/{target}")
+            breakdown.append({"material":name,"role":role,"source":n,"budget":target,"triangles":final_part})
+            print("ART_MATERIAL_BUDGET",kind,index,name,final_part,target,flush=True)
+        final=sum(count(part) for part in kept)
         if final<12 or final>budget*1.15:
             raise RuntimeError(f"{kind} LOD{index}: {final} triangles vs {budget}")
-        points = [o.matrix_world @ Vector(c) for o in kept for c in o.bound_box]
-        lo = Vector(tuple(min(v[k] for v in points) for k in range(3)))
-        hi = Vector(tuple(max(v[k] for v in points) for k in range(3)))
         if hi.z-lo.z < 0.01:
             raise RuntimeError("Degenerate model")
         scale = heights[kind]/(hi.z-lo.z)
@@ -151,7 +189,7 @@ for item in json.loads((root/"sources.json").read_text()):
                                   export_animations=False,export_cameras=False,export_lights=False,
                                   export_draco_mesh_compression_enable=False)
         report.append({"kind":kind,"lod":index,"source_lod":chosen,"source_triangles":total,
-                       "triangles":final,"budget":budget,"file":path.name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest()})
+                       "triangles":final,"budget":budget,"material_breakdown":breakdown,"file":path.name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest()})
         print("ART_MODEL",kind,index,final,path,flush=True)
 (out/"model-report.json").write_text(json.dumps(report,indent=2)+"\n")
 (out/"sources.json").write_bytes((root/"sources.json").read_bytes())
