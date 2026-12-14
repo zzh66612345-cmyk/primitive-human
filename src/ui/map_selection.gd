@@ -33,7 +33,7 @@ func _ready() -> void:
 	maps_scroll.size_flags_horizontal = SIZE_EXPAND_FILL
 	body.add_child(maps_scroll)
 	var grid := GridContainer.new()
-	grid.columns = 3
+	grid.columns = 1
 	grid.size_flags_horizontal = SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 9)
 	grid.add_theme_constant_override("v_separation", 9)
@@ -43,7 +43,7 @@ func _ready() -> void:
 		var card := Button.new()
 		card.toggle_mode = true
 		card.button_group = group
-		card.custom_minimum_size = Vector2(111, 135)
+		card.custom_minimum_size = Vector2(310, 270)
 		card.size_flags_horizontal = SIZE_EXPAND_FILL
 		card.add_theme_stylebox_override("pressed", Visual.box(Visual.BUTTON_PRESSED, Visual.GOLD, 8, 2))
 		card.tooltip_text = item.name
@@ -63,7 +63,7 @@ func _ready() -> void:
 		if ResourceLoader.exists(path):
 			picture.texture = load(path)
 		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		picture.size_flags_vertical = SIZE_EXPAND_FILL
 		picture.mouse_filter = MOUSE_FILTER_IGNORE
 		content.add_child(picture)

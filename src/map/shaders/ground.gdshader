@@ -23,19 +23,20 @@ void vertex() {
 void fragment() {
 	vec2 p = land_position.xz;
 	vec2 patch = texture(variation_map, p / 390.0).rg;
-	float slope = 1.0 - clamp(land_normal.y, 0.0, 1.0);
+	vec3 smooth_normal = normalize(land_normal);
+	float slope = 1.0 - clamp(smooth_normal.y, 0.0, 1.0);
 	float distance_m = length(VERTEX);
 	float ground_fade = 1.0 - smoothstep(85.0, 310.0, distance_m);
 	float stone = max(smoothstep(0.12, 0.36, slope), smoothstep(135.0, 250.0, land_position.y) * 0.74);
 	float bank = 1.0 - smoothstep(0.0, 24.0, UV.x + 5.0 * (patch.r - 0.5));
 	float green = smoothstep(0.22, 0.73, UV.y * 0.68 + patch.g * 0.42) * (1.0 - bank);
-	vec3 turf = mix(vec3(0.20, 0.23, 0.115), vec3(0.31, 0.36, 0.19), patch.r);
+	vec3 turf = mix(vec3(0.21, 0.26, 0.13), vec3(0.35, 0.40, 0.22), patch.r);
 	vec3 earth = mix(vec3(0.27, 0.215, 0.147), vec3(0.42, 0.35, 0.23), bank);
 	vec3 mineral = mix(vec3(0.32, 0.32, 0.29), vec3(0.44, 0.43, 0.37), patch.g);
 	if (use_surface_maps && distance_m < 310.0) {
-		float bias = 0.75 + (1.0 - detail) * 0.6;
+		float bias = 0.95;
 		vec2 slope_uv = mix(p, vec2(p.x + p.y * 0.4, land_position.y * 1.45 + p.y * 0.23), stone);
-		turf = mix(turf, texture(grass_albedo, p / 5.8, bias).rgb * 0.75, ground_fade * 0.55);
+		turf = mix(turf, texture(grass_albedo, p / 7.8, bias).rgb * 0.83, ground_fade * 0.46);
 		earth = mix(earth, texture(soil_albedo, p / 7.1, bias).rgb * mix(0.63, 0.85, bank), ground_fade * 0.57);
 		mineral = mix(mineral, texture(rock_albedo, slope_uv / 8.2, bias).rgb * 0.83, ground_fade * 0.63);
 		if (detail > 0.64 && distance_m < 115.0) {

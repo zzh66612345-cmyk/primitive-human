@@ -38,9 +38,9 @@ static func forest_lod(kind: String, mode: int) -> ArrayMesh:
 	var tones: Array = PALETTES[kind]
 	surface.set_uv(Vector2(-1.0, -1.0))
 	var trunk := [Vector3.ZERO, Vector3(0.18, height * 0.35, -0.17), Vector3(-0.07, height * 0.68, 0.09), Vector3(0.14, height, 0.08)]
-	_wood(surface, trunk, [0.39 * scale_f, 0.23 * scale_f, 0.11 * scale_f, 0.016 * scale_f], 5 if mode == 2 else 3)
-	var levels := [3, 5, 7][mode] as int
-	var limbs := [2, 3, 5][mode] as int
+	_wood(surface, trunk, [0.39 * scale_f, 0.23 * scale_f, 0.11 * scale_f, 0.016 * scale_f], 7 if mode == 2 else 4)
+	var levels := [3, 5, 6][mode] as int
+	var limbs := [2, 3, 4][mode] as int
 	var sprays: Array[Array] = []
 	for layer in levels:
 		var t := float(layer) / (levels - 1)
@@ -56,9 +56,15 @@ static func forest_lod(kind: String, mode: int) -> ArrayMesh:
 					[0.095 * scale_f, 0.053 * scale_f, 0.011 * scale_f], 3)
 			var tint: Color = tones[1].lerp(tones[0], 0.46 + 0.45 * t)
 			var across := Vector3(-outward.z, 0.0, outward.x)
-			sprays.append([root.lerp(tip, 0.64), outward * extent * 1.15, (Vector3.UP + across * 1.4).normalized() * extent * 1.5, tint])
-			if mode == 2:
-				sprays.append([tip - outward * extent * 0.18, across * extent * 0.8, (Vector3.UP + outward).normalized() * extent, tint.lightened(0.07)])
+			var clusters := 3 if mode == 2 else (2 if mode == 1 else 1)
+			for k in clusters:
+				var ratio := lerpf(0.52,0.95,float(k)/maxf(1.0,clusters-1.0))
+				var tilt := rng.randf_range(-0.9,0.9)
+				var axis := (outward + across * tilt).normalized()
+				var vertical := (Vector3.UP * rng.randf_range(0.45,0.95) + across * rng.randf_range(-0.7,0.7)).normalized()
+				var centre := root.lerp(tip,ratio)+across*extent*rng.randf_range(-0.16,0.16)
+				var size_f := 0.58 if mode == 2 else (0.82 if mode == 1 else 1.1)
+				sprays.append([centre,axis*extent*size_f,vertical*extent*size_f*(0.82 if pine else 1.18),tint.lightened(rng.randf_range(0.0,0.09))])
 	for spray in sprays:
 		_card(surface, spray[0], spray[1], spray[2], spray[3])
 	return surface.commit()

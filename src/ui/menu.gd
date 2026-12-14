@@ -63,7 +63,7 @@ func _ready() -> void:
 	main_panel.add_theme_constant_override("separation", 12)
 	margins.add_child(main_panel)
 	continue_button = _button(main_panel, "继续游戏", _continue_game)
-	continue_button.disabled = not FileAccess.file_exists("user://savegame.json") and Catalog.resume_id().is_empty()
+	continue_button.disabled = not FileAccess.file_exists("user://savegame.json") and Catalog.resume_id().is_empty() and not Catalog.has_retired_session()
 	var new_game := _button(main_panel, "新的游戏", _open_map_setup)
 	new_game.add_theme_color_override("font_color", GOLD)
 	_button(main_panel, "设置", _open_settings)
@@ -146,7 +146,7 @@ func _open_main() -> void:
 	settings_panel.show_categories()
 	settings_panel.hide()
 	main_panel.show()
-	continue_button.disabled = not FileAccess.file_exists("user://savegame.json") and Catalog.resume_id().is_empty()
+	continue_button.disabled = not FileAccess.file_exists("user://savegame.json") and Catalog.resume_id().is_empty() and not Catalog.has_retired_session()
 	runtime.set_scene("主菜单")
 
 func _label_add(parent: Control, text: String, size: int) -> Label:
@@ -178,6 +178,8 @@ func _continue_game() -> void:
 	var id := Catalog.resume_id()
 	if not id.is_empty():
 		_create_map(id)
+	elif Catalog.has_retired_session():
+		_show_notice("继续游戏", "原地图暂未开放，存档已保留。请选择河谷平原开始新游戏。")
 	elif FileAccess.file_exists("user://savegame.json"):
 		_show_notice("继续游戏", "已检测到旧版存档。游戏内容将在后续版本开放。")
 
