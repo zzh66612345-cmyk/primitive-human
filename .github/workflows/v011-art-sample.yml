@@ -19,8 +19,12 @@ jobs:
       - name: Install Blender and Godot
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y blender python3-pil python3-numpy xvfb xauth libgl1-mesa-dri
+          # Only Ubuntu packages are required. Do not query unrelated third-party
+          # repositories on the hosted runner or weaken signature verification.
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y blender python3-pil python3-numpy xvfb xauth libgl1-mesa-dri
           blender --version
           blender -b --python-exit-code 1 --python-expr "import numpy; print('BLENDER_NUMPY', numpy.__version__)"
           /usr/bin/python3 -c "from PIL import Image; print('PIL OK')"
