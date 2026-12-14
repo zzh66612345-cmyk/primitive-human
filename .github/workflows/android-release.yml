@@ -42,28 +42,33 @@ jobs:
           else
             version="$GITHUB_REF_NAME"
           fi
+          release_tag="$version"
           kind=apk
           base_version="$version"
-          if [[ "$version" =~ ^(V[0-9]+\.[0-9]+)\.[1-9][0-9]{0,3}$ ]]; then
+          if [[ "$release_tag" == V0.2.1-r2 ]]; then
+            version=V0.2.1
+            base_version=V0.2
+          fi
+          if [[ "$release_tag" =~ ^(V[0-9]+\.[0-9]+)\.[1-9][0-9]{0,3}$ ]]; then
             kind=pck
             base_version="${BASH_REMATCH[1]}"
           fi
-          if [[ "$version" == V0.2.1 ]]; then
+          if [[ "$release_tag" == V0.2.1 ]]; then
             kind=hybrid
           fi
           resource_code=$(bash scripts/android/version.sh "$base_version" pck)
           base_apk="$base_version"
           if [[ "$kind" == pck && "$base_version" == V0.2 ]]; then
-            base_apk=V0.2.1
+            base_apk=V0.2.1-r2
           fi
           version_code="$resource_code"
           if [[ "$kind" != pck ]]; then
-            version_code=$(bash scripts/android/version.sh "$version")
+            version_code=$(bash scripts/android/version.sh "$release_tag")
           fi
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
           source_commit=$(git rev-parse HEAD)
-          if git show-ref --verify --quiet "refs/tags/$version"; then
-            source_commit=$(git rev-parse "refs/tags/$version^{commit}")
+          if git show-ref --verify --quiet "refs/tags/$release_tag"; then
+            source_commit=$(git rev-parse "refs/tags/$release_tag^{commit}")
             git merge-base --is-ancestor "$source_commit" HEAD
             diff_args=()
             if [[ "$kind" == hybrid ]]; then
@@ -94,12 +99,13 @@ jobs:
           fi
           releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name')
           previous_version=""
+          previous_tag=""
           previous_code=0
           while IFS= read -r released; do
-            if [[ "$released" == "$version" ]]; then
+            if [[ "$released" == "$release_tag" ]]; then
               continue
             fi
-            if [[ "$released" =~ ^V[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] && [[ "$(printf '%s\n' "$released" "$version" | sort -V | tail -1)" != "$version" ]]; then
+            if [[ "$released" =~ ^V[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] && [[ "$(printf '%s\n' "$released" "$release_tag" | sort -V | tail -1)" != "$release_tag" ]]; then
               echo "已有更高的发布版本 $released。"
               exit 1
             fi
@@ -111,7 +117,8 @@ jobs:
               exit 1
             fi
             if (( old_code > previous_code )); then
-              previous_version="$released"
+              previous_tag="$released"
+              previous_version="${released%-r2}"
               previous_code="$old_code"
             fi
           done <<< "$releases"
@@ -122,10 +129,12 @@ jobs:
             echo "RESOURCE_VERSION_CODE=$resource_code"
             echo "SOURCE_COMMIT=$source_commit"
             echo "VERSION=$version"
+            echo "RELEASE_TAG=$release_tag"
             echo "VERSION_CODE=$version_code"
             echo "TITLE=原始人($version)"
             echo "APK_NAME=原始人($version).apk"
             echo "PREVIOUS_VERSION=$previous_version"
+            echo "PREVIOUS_TAG=$previous_tag"
             echo "PREVIOUS_VERSION_CODE=$previous_code"
           } >> "$GITHUB_ENV"
 
@@ -181,6 +190,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/settings-smoke"
           XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 45 godot --headless --script res://tests/settings_smoke.gd
           XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 30 godot --headless --script res://tests/settings_smoke.gd -- reload
+          XDG_DATA_HOME="$RUNNER_TEMP/settings-smoke" timeout 30 godot --headless --fixed-fps 60 --script res://tests/theme_smoke.gd
           jq -cn --arg version "$VERSION" --arg base "$BASE_VERSION" \
             '{version:$version,base:$base,format:1}' > updates/content.json
           godot --headless --export-release Android "$RUNNER_TEMP/unsigned.apk"
@@ -203,7 +213,7 @@ jobs:
           set -euo pipefail
           name="原始人($PREVIOUS_VERSION).apk"
           api="repos/$GITHUB_REPOSITORY"
-          asset_id=$(gh api "$api/releases/tags/$PREVIOUS_VERSION" |
+          asset_id=$(gh api "$api/releases/tags/$PREVIOUS_TAG" |
             jq -er --arg name "$name" '
               [.assets[] | select(.state == "uploaded" and (.name == $name or .label == $name))]
               | if length == 1 then .[0].id else error("找不到唯一的上一版本 APK") end')
@@ -221,13 +231,17 @@ jobs:
           godot --headless --export-pack "Resource Update" "$RUNNER_TEMP/resources.zip"
           godot --headless --script scripts/update/pack.gd -- "$RUNNER_TEMP/resources.zip" "$RUNNER_TEMP/resources.pck"
 
-      - name: 在 V0.2 资源基线验证兼容包
-        if: env.UPDATE_KIND == 'hybrid'
+      - name: 在已发布的资源基线验证兼容包
+        if: env.UPDATE_KIND == 'hybrid' || env.BASE_VERSION == 'V0.2' && env.UPDATE_KIND == 'pck'
         run: |
           set -euo pipefail
           baseline="$RUNNER_TEMP/legacy-v02"
           mkdir -p "$baseline"
-          git archive refs/tags/V0.2 | tar -xf - -C "$baseline"
+          baseline_tag=V0.2
+          if [[ "$UPDATE_KIND" == pck ]]; then
+            baseline_tag=V0.2.1
+          fi
+          git archive "refs/tags/$baseline_tag" | tar -xf - -C "$baseline"
           cp tests/legacy_pck_smoke.gd "$baseline/"
           cd "$baseline"
           godot --headless --editor --import
@@ -246,9 +260,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if ! git show-ref --verify --quiet "refs/tags/$VERSION"; then
+          if ! git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
             gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-              -f "ref=refs/tags/$VERSION" -f "sha=$SOURCE_COMMIT" >/dev/null
+              -f "ref=refs/tags/$RELEASE_TAG" -f "sha=$SOURCE_COMMIT" >/dev/null
           fi
 
       - name: 签名并发布公开更新文件

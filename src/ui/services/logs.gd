@@ -40,7 +40,7 @@ func set_context(scene: String, verbose: bool) -> void:
 	_debug = verbose
 	_lock.unlock()
 
-func record(level: String, module: String, message: String, frames: Array = []) -> void:
+func record(level: String, module: String, message: String, frames: Array = [], occurred_at := -1.0) -> void:
 	var source := ""
 	var stack: Array[String] = []
 	for frame in frames.slice(0, 8):
@@ -48,7 +48,7 @@ func record(level: String, module: String, message: String, frames: Array = []) 
 		if source.is_empty():
 			source = location
 		stack.append("%s @ %s" % [frame.get("function", ""), location])
-	_store(level, module, message, source, stack)
+	_store(level, module, message, source, stack, occurred_at)
 
 func _log_error(function: String, file: String, line: int, code: String, rationale: String,
 		_editor_notify: bool, error_type: int, script_backtraces: Array[ScriptBacktrace]) -> void:
@@ -67,14 +67,14 @@ func _log_message(_message: String, _error: bool) -> void:
 	# Arbitrary stdout can contain user data. Modules send diagnostic events explicitly.
 	pass
 
-func _store(level: String, module: String, message: String, source: String, stack: Array[String]) -> void:
+func _store(level: String, module: String, message: String, source: String, stack: Array[String], occurred_at := -1.0) -> void:
 	if level not in LEVELS:
 		return
 	_lock.lock()
 	if level == "DEBUG" and not _debug:
 		_lock.unlock()
 		return
-	var ticks := Time.get_unix_time_from_system()
+	var ticks := occurred_at if occurred_at >= 0.0 else Time.get_unix_time_from_system()
 	var stamp := Time.get_datetime_string_from_unix_time(int(ticks), true) + ".%03dZ" % int(fmod(ticks, 1.0) * 1000.0)
 	var safe_message := _redact(message)
 	var entry := {

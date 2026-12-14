@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -16,7 +17,10 @@ def canonical(data):
 
 def notes_for(version):
     changelog = Path("CHANGELOG.md").read_text()
-    match = re.search(rf"(?m)^## {re.escape(version)}(?:\s+·[^\n]+)?\n", changelog)
+    heading = version
+    if os.environ.get("RELEASE_TAG") == "V0.2.1-r2":
+        heading += " 修订版"
+    match = re.search(rf"(?m)^## {re.escape(heading)}(?:[ \t]+·[^\n]+)?\n", changelog)
     if match:
         return changelog[match.end():].split("\n## ", 1)[0].strip()[:4_000]
     return f"原始人 {version} 资源更新。"

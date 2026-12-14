@@ -3,17 +3,20 @@ extends Node
 # Godot's request follows redirects internally. Resolve them here to keep every hop on HTTPS.
 var active: HTTPRequest
 var cancelled := false
+var timeout_seconds := 30.0
 
 func request_https(url: String, limit: int, headers := PackedStringArray()) -> Dictionary:
 	cancelled = false
 	var target := url
 	for hop in 6:
-		if not target.begins_with("https://") or cancelled:
-			return {}
+		if cancelled:
+			return _failure("cancelled")
+		if not target.begins_with("https://"):
+			return _failure("redirect")
 		var request := HTTPRequest.new()
 		request.use_threads = true
 		request.accept_gzip = false
-		request.timeout = 30.0
+		request.timeout = timeout_seconds
 		request.max_redirects = 0
 		request.body_size_limit = limit
 		add_child(request)
@@ -22,20 +25,38 @@ func request_https(url: String, limit: int, headers := PackedStringArray()) -> D
 		if started != OK:
 			request.queue_free()
 			active = null
-			return {}
+			return _failure("connect")
 		var response: Array = await request.request_completed
 		active = null
 		request.queue_free()
 		if cancelled:
-			return {}
+			return _failure("cancelled")
 		var code: int = response[1]
 		if code in [301, 302, 303, 307, 308]:
 			target = header_value(response[2], "location")
 			continue
 		if response[0] != HTTPRequest.RESULT_SUCCESS:
-			return {}
-		return {"code": code, "headers": response[2], "body": response[3]}
-	return {}
+			return _failure(_reason(response[0]), code)
+		return {"code": code, "headers": response[2], "body": response[3], "error": ""}
+	return _failure("redirect")
+
+func _failure(reason: String, code := 0) -> Dictionary:
+	return {"code": code, "error": reason, "headers": PackedStringArray(), "body": PackedByteArray()}
+
+func _reason(result: int) -> String:
+	match result:
+		HTTPRequest.RESULT_TIMEOUT:
+			return "timeout"
+		HTTPRequest.RESULT_CANT_CONNECT, HTTPRequest.RESULT_CANT_RESOLVE:
+			return "offline"
+		HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR:
+			return "tls"
+		HTTPRequest.RESULT_CONNECTION_ERROR, HTTPRequest.RESULT_CHUNKED_BODY_SIZE_MISMATCH, HTTPRequest.RESULT_NO_RESPONSE:
+			return "interrupted"
+		HTTPRequest.RESULT_BODY_SIZE_LIMIT_EXCEEDED:
+			return "size"
+		_:
+			return "transport"
 
 func stop() -> void:
 	cancelled = true

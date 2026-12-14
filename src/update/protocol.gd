@@ -35,30 +35,36 @@ static func newer(first: String, second: String) -> bool:
 	return false
 
 static func decode(body: String, public_pem: String) -> Array[Dictionary]:
+	var result := inspect(body, public_pem)
+	var entries: Array[Dictionary] = []
+	entries.assign(result.get("entries", []))
+	return entries
+
+static func inspect(body: String, public_pem: String) -> Dictionary:
 	var envelope: Variant = _parse(body)
 	if not envelope is Dictionary or not envelope.get("payload") is String or not envelope.get("signature") is String:
-		return []
+		return {"error": "format"}
 	var payload := Marshalls.base64_to_raw(envelope.payload)
 	var signature := Marshalls.base64_to_raw(envelope.signature)
 	var key := CryptoKey.new()
 	if key.load_from_string(public_pem, true) != OK:
-		return []
+		return {"error": "public_key"}
 	var context := HashingContext.new()
 	context.start(HashingContext.HASH_SHA256)
 	context.update(payload)
 	if not Crypto.new().verify(HashingContext.HASH_SHA256, context.finish(), signature, key):
-		return []
+		return {"error": "signature"}
 	var data: Variant = _parse(payload.get_string_from_utf8())
 	if not data is Dictionary or data.get("format") != FORMAT or not data.get("updates") is Array:
-		return []
+		return {"error": "format"}
 	var entries: Array[Dictionary] = []
 	for item: Variant in data.updates:
 		if not item is Dictionary or not valid_entry(item):
-			return []
+			return {"error": "format"}
 		item.size = int(item.size)
 		item.version_code = int(item.version_code)
 		entries.append(item)
-	return entries
+	return {"entries": entries, "error": ""}
 
 static func valid_entry(item: Dictionary) -> bool:
 	for field in ["kind", "version", "base", "minimum", "url", "sha256", "notes", "package"]:
@@ -77,8 +83,8 @@ static func valid_entry(item: Dictionary) -> bool:
 	if RegEx.create_from_string("^[a-f0-9]{64}$").search(item.sha256) == null:
 		return false
 	if item.kind == "apk":
-		var bootstrap: bool = item.version == "V0.2.1" and item.version_code == 3
-		var full: bool = parts[2] == 0 and item.version_code == base_code + int(base_code >= 3)
+		var bootstrap: bool = item.version == "V0.2.1" and int(item.version_code) in [3, 4]
+		var full: bool = parts[2] == 0 and item.version_code == base_code + 2 * int(base_code >= 3)
 		return (bootstrap or full) and item.base == "" and not newer(item.minimum, item.version)
 	if item.kind == "pck":
 		var expected_base := "V%d.%d" % [parts[0], parts[1]]

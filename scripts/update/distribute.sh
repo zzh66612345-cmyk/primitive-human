@@ -4,6 +4,7 @@ repo=${GITHUB_REPOSITORY:?}
 api="repos/$repo"
 kind=${UPDATE_KIND:?}
 version=${VERSION:?}
+tag=${RELEASE_TAG:-$version}
 base_url="https://github.com/$repo/releases/download"
 gh api "$api" --jq 'select(.private == false) | .full_name' | grep -Fqx "$repo"
 
@@ -12,10 +13,10 @@ work=$(mktemp -d "${RUNNER_TEMP:?}/update-channel.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cert_key=updates/public-key.pem
 released=$(gh api --paginate "$api/releases?per_page=100" |
-  jq -sc --arg version "$version" 'add | map(select(.tag_name == $version)) | first // empty')
+  jq -sc --arg version "$tag" 'add | map(select(.tag_name == $version)) | first // empty')
 if [[ -z "$released" ]]; then
   [[ "$kind" == pck ]]
-  released=$(gh api --method POST "$api/releases" -f "tag_name=$version" -f "target_commitish=$SOURCE_COMMIT" \
+  released=$(gh api --method POST "$api/releases" -f "tag_name=$tag" -f "target_commitish=$SOURCE_COMMIT" \
     -f "name=$TITLE" -F draft=true -F generate_release_notes=true)
 fi
 release_id=$(jq -er '.id | numbers' <<< "$released")
@@ -28,11 +29,14 @@ if [[ "$kind" != pck ]]; then
   python3 scripts/update/manifest.py payload "$version" "$VERSION_CODE" apk "$BASE_VERSION" \
     "$apk_url" "$RUNNER_TEMP/downloaded.apk" "$work/apk.json"
 else
+  base_feed="$BASE_APK_RELEASE"
+  # Keep the main V0.2.x feed readable by the original V0.2.1 updater.
+  if [[ "$base_feed" == V0.2.1-r2 ]]; then base_feed=V0.2.1; fi
   curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 60 \
-    "$base_url/$BASE_APK_RELEASE/update.json" -o "$work/base.json"
+    "$base_url/$base_feed/update.json" -o "$work/base.json"
   python3 scripts/update/manifest.py unwrap "$work/base.json" "$work/base-payload.json" "$work/base.sig"
   openssl dgst -sha256 -verify "$cert_key" -signature "$work/base.sig" "$work/base-payload.json"
-  jq -ce --arg version "$BASE_APK_RELEASE" '
+  jq -ce --arg version "$base_feed" '
     {format:1,updates:[.updates[] | select(.kind == "apk" and .version == $version)]}
     | select(.updates | length == 1)' "$work/base-payload.json" > "$work/apk.json"
 fi
@@ -41,7 +45,7 @@ names=()
 if [[ "$kind" != apk ]]; then
   cp "$RUNNER_TEMP/resources.pck" "$work/resources.pck"
   python3 scripts/update/manifest.py payload "$version" "$RESOURCE_VERSION_CODE" pck "$BASE_VERSION" \
-    "$base_url/$version/resources.pck" "$work/resources.pck" "$work/pck.json"
+    "$base_url/$tag/resources.pck" "$work/resources.pck" "$work/pck.json"
   jq -cs '{format:1,updates:(.[0].updates+.[1].updates)}' "$work/pck.json" "$work/apk.json" > "$work/payload.json"
   names+=(resources.pck)
 else
@@ -84,11 +88,13 @@ public_download() {
     --proto '=https' --proto-redir '=https' --max-time 120 "$@"
 }
 for name in "${names[@]}"; do
-  public_download "$base_url/$version/$name" -o "$work/public-$name"
+  public_download "$base_url/$tag/$name" -o "$work/public-$name"
   cmp "$work/$name" "$work/public-$name"
 done
-public_download "https://github.com/$repo/releases/latest/download/update.json" -o "$work/latest.json"
-cmp "$work/update.json" "$work/latest.json"
+if [[ "$tag" != V0.2.1-r2 ]]; then
+  public_download "https://github.com/$repo/releases/latest/download/update.json" -o "$work/latest.json"
+  cmp "$work/update.json" "$work/latest.json"
+fi
 download_url=$(jq -r '.updates[0].url' "$work/payload.json")
 partial_status=$(public_download --range 0-31 -o "$work/partial" -w '%{http_code}' "$download_url")
 [[ "$partial_status" == 206 && "$(wc -c < "$work/partial")" == 32 ]]

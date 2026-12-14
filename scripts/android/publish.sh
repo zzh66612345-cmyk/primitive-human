@@ -3,7 +3,7 @@ set -euo pipefail
 
 repo=${GITHUB_REPOSITORY:?}
 # The ref is validated by the release job before calling this script.
-version=${VERSION:?}
+version=${RELEASE_TAG:-${VERSION:?}}
 commit=${SOURCE_COMMIT:?}
 ref_endpoint="repos/$repo/git/ref/tags/$version"
 if ! target=$(gh api "$ref_endpoint" --jq .object); then
@@ -74,7 +74,9 @@ download_apk
 uploaded_sha=$(sha256sum "$download" | cut -d' ' -f1)
 [[ "$uploaded_sha" == "${expected_sha:-$uploaded_sha}" ]]
 if [[ "$draft" == true ]]; then
-  gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=false --jq .html_url
+  latest=true
+  if [[ "$version" == V0.2.1-r2 ]]; then latest=false; fi
+  gh api --method PATCH "repos/$repo/releases/$release_id" -F draft=false -f "make_latest=$latest" --jq .html_url
 fi
 
 release_url=$(gh api "repos/$repo/releases/tags/$version" --jq 'select(.draft | not) | .html_url')

@@ -7,7 +7,6 @@ var menu: Control
 var runtime: Node
 var category: VBoxContainer
 var detail: VBoxContainer
-var clear_prompt: ConfirmationDialog
 var log_run: OptionButton
 var log_level: OptionButton
 var log_module: OptionButton
@@ -31,14 +30,6 @@ func build(owner_menu: Control, game_runtime: Node) -> void:
 	_button(category, "在线更新", _update_page)
 	_button(category, "运行日志", _logs_page)
 	_button(category, "返回主界面", menu._open_main)
-	clear_prompt = ConfirmationDialog.new()
-	clear_prompt.theme = menu.theme
-	clear_prompt.title = "清理日志"
-	clear_prompt.dialog_text = "确定清理本次、上次运行日志及导出的副本？"
-	clear_prompt.ok_button_text = "确认清理"
-	clear_prompt.cancel_button_text = "保留日志"
-	clear_prompt.confirmed.connect(_clear_logs)
-	add_child(clear_prompt)
 
 func show_categories() -> void:
 	if is_instance_valid(_scroll):
@@ -187,7 +178,7 @@ func _logs_page() -> void:
 	_button(log_actions, "导出 TXT", _export_logs)
 	var actions := HBoxContainer.new()
 	detail.add_child(actions)
-	_button(actions, "清理日志", func(): clear_prompt.popup_centered(Vector2i(390, 165)))
+	_button(actions, "清理日志", _confirm_clear)
 	var verbose := CheckButton.new()
 	verbose.text = "详细调试"
 	verbose.button_pressed = runtime.settings.values.debug_logs
@@ -228,6 +219,10 @@ func _refresh_logs(reload_modules := false) -> void:
 			matches.append(formatted)
 	log_text.text = "\n\n".join(matches)
 	log_text.placeholder_text = "没有符合条件的日志。"
+
+func _confirm_clear() -> void:
+	menu.modal.show_message("清理日志", "确定清理本次、上次运行日志及导出的副本？",
+		"确认清理", _clear_logs, "保留日志")
 
 func _clear_logs() -> void:
 	var ok: bool = runtime.logs.clear()

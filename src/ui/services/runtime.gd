@@ -1,5 +1,6 @@
 extends Node
 
+const VisualTheme := preload("res://src/ui/theme.gd")
 const Settings := preload("res://src/ui/services/settings.gd")
 const Audio := preload("res://src/ui/services/audio.gd")
 const Logs := preload("res://src/ui/services/logs.gd")
@@ -22,6 +23,7 @@ static func ensure(host: Node) -> Node:
 	return runtime
 
 func _ready() -> void:
+	get_tree().root.theme = VisualTheme.shared()
 	settings.reload()
 	_save_timer = Timer.new()
 	_save_timer.one_shot = true
@@ -34,9 +36,14 @@ func _ready() -> void:
 	var version := str(ProjectSettings.get_setting("application/config/version"))
 	if updater != null:
 		version = updater.current_version
-		updater.changed.connect(_update_event.bind(updater))
 	logs.start(version, settings.values.debug_logs)
 	OS.add_logger(logs)
+	if updater != null and updater.has_signal("diagnostic"):
+		for event in updater.take_diagnostics():
+			_update_diagnostic(event)
+		updater.diagnostic.connect(_update_diagnostic)
+	elif updater != null:
+		updater.changed.connect(_update_event.bind(updater))
 	log_event("INFO", "启动", "运行服务已启动")
 
 func _exit_tree() -> void:
@@ -78,3 +85,6 @@ func _update_event(updater: Node) -> void:
 	_last_update = updater.message
 	var warning: bool = ["无法", "不兼容", "签名无效", "失败", "中断"].any(func(word): return _last_update.contains(word))
 	log_event("WARN" if warning else "INFO", "在线更新", _last_update)
+
+func _update_diagnostic(event: Dictionary) -> void:
+	logs.record(event.level, "在线更新", event.message, event.frames, event.time)

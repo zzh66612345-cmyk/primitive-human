@@ -14,15 +14,15 @@ func _ready() -> void:
 		return
 	var scene := load("res://src/ui/menu.tscn") as PackedScene
 	if scene == null:
-		_show_recovery()
 		Updates.reject_trial()
+		_show_recovery()
 		return
 	var menu := scene.instantiate()
 	get_tree().root.add_child(menu)
 	if menu.get("boot_ready") != true:
 		menu.queue_free()
-		_show_recovery()
 		Updates.reject_trial()
+		_show_recovery()
 		return
 	hide()
 	await get_tree().create_timer(1.5).timeout
@@ -31,16 +31,7 @@ func _ready() -> void:
 
 func _show_recovery() -> void:
 	modulate.a = 1.0
-	$Center/Title.text = "原始人"
-	var retry := Button.new()
-	retry.text = "重启以恢复更新"
-	retry.add_theme_font_override("font", preload("res://assets/fonts/PrimitiveHumanUI.otf"))
-	retry.custom_minimum_size = Vector2(240, 50)
-	add_child(retry)
-	retry.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	retry.position.y -= 75
-	retry.pressed.connect(Updates.restart)
-
-func _input(event: InputEvent) -> void:
-	if Updates.reboot_required and event.is_action_pressed("ui_cancel"):
-		get_tree().quit()
+	var recovery := preload("res://src/ui/modal.gd").new()
+	add_child(recovery)
+	recovery.show_message("恢复更新", "新资源无法启动。重新打开游戏后将使用上一可运行版本。",
+		"立即重启", Updates.restart, "退出并手动重启", func(): get_tree().quit())

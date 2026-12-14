@@ -1,9 +1,11 @@
 extends Control
 
-const GOLD := Color("#e9ce9d")
-const WARM_WHITE := Color("#f4e8cf")
-const MUTED := Color("#d2c3aa")
-const PANEL := Color("#1c1913ef")
+const VisualTheme := preload("res://src/ui/theme.gd")
+const Modal := preload("res://src/ui/modal.gd")
+const GOLD := VisualTheme.GOLD
+const WARM_WHITE := VisualTheme.CREAM
+const MUTED := VisualTheme.MUTED
+const PANEL := VisualTheme.DARK
 
 var boot_ready := false
 var main_panel: VBoxContainer
@@ -19,10 +21,11 @@ var progress_bar: ProgressBar
 var check_button: Button
 var download_button: Button
 var cancel_button: Button
-var exit_dialog: ConfirmationDialog
-var notice: AcceptDialog
+var modal: Control
+var _interactive_download := false
 
 func _ready() -> void:
+	theme = VisualTheme.shared()
 	_build_background()
 	var frame := HBoxContainer.new()
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -38,7 +41,7 @@ func _ready() -> void:
 
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size.x = 412
-	panel.add_theme_stylebox_override("panel", _box(PANEL, Color("#514536"), 0, 1))
+	panel.add_theme_stylebox_override("panel", VisualTheme.box(PANEL, Color("#514536"), 0, 1))
 	frame.add_child(panel)
 	var margins := MarginContainer.new()
 	for side in ["left", "right"]:
@@ -56,7 +59,7 @@ func _ready() -> void:
 	var new_game := _button(main_panel, "新的游戏", func(): _show_notice("新的游戏", "新的游戏入口已预留。"))
 	new_game.add_theme_color_override("font_color", GOLD)
 	_button(main_panel, "设置", _open_settings)
-	_button(main_panel, "退出游戏", func(): exit_dialog.popup_centered(Vector2i(370, 155)))
+	_button(main_panel, "退出游戏", _confirm_exit)
 
 	runtime = Runtime.ensure(self)
 	settings_panel = SettingsView.new()
@@ -66,18 +69,8 @@ func _ready() -> void:
 	runtime.set_scene("主菜单")
 	runtime.log_event("INFO", "主菜单", "主界面就绪")
 
-	exit_dialog = ConfirmationDialog.new()
-	exit_dialog.theme = theme
-	exit_dialog.title = "退出游戏"
-	exit_dialog.dialog_text = "确定退出《原始人》？"
-	exit_dialog.ok_button_text = "退出游戏"
-	exit_dialog.cancel_button_text = "继续停留"
-	exit_dialog.confirmed.connect(func(): get_tree().quit())
-	add_child(exit_dialog)
-	notice = AcceptDialog.new()
-	notice.theme = theme
-	notice.ok_button_text = "确定"
-	add_child(notice)
+	modal = Modal.new()
+	add_child(modal)
 	Updates.changed.connect(_refresh_update)
 	boot_ready = true
 
@@ -101,25 +94,11 @@ func _build_background() -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(shade)
 
-func _box(fill: Color, border: Color, radius: int, width: int) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = fill
-	box.border_color = border
-	box.set_border_width_all(width)
-	box.set_corner_radius_all(radius)
-	return box
-
 func _button(parent: Control, caption: String, action: Callable) -> Button:
 	var button := Button.new()
 	button.text = caption
 	button.custom_minimum_size.y = 46
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.add_theme_color_override("font_color", WARM_WHITE)
-	button.add_theme_color_override("font_disabled_color", Color("#968d7d"))
-	button.add_theme_stylebox_override("normal", _box(Color("#362d21"), Color("#695638"), 7, 1))
-	button.add_theme_stylebox_override("hover", _box(Color("#55412a"), GOLD, 7, 1))
-	button.add_theme_stylebox_override("pressed", _box(Color("#665132"), GOLD, 7, 2))
-	button.add_theme_stylebox_override("disabled", _box(Color("#27241e"), Color("#444039"), 7, 1))
 	button.pressed.connect(action)
 	parent.add_child(button)
 	return button
@@ -150,7 +129,7 @@ func _label_add(parent: Control, text: String, size: int) -> Label:
 func build_update_page(detail: Control) -> void:
 	version_label = _label_add(detail, "", 18)
 	latest_label = _label_add(detail, "", 18)
-	check_button = _button(detail, "检查更新", func(): Updates.check())
+	check_button = _button(detail, "检查更新", _check_updates)
 	details_label = RichTextLabel.new()
 	details_label.custom_minimum_size.y = 92
 	details_label.add_theme_color_override("default_color", MUTED)
@@ -172,19 +151,53 @@ func _continue_game() -> void:
 		_show_notice("继续游戏", "已检测到存档。游戏内容将在后续版本开放。")
 
 func _show_notice(title: String, message: String) -> void:
-	notice.title = title
-	notice.dialog_text = message
-	notice.popup_centered(Vector2i(370, 150))
+	modal.show_message(title, message, "确定")
+
+func _confirm_exit() -> void:
+	modal.show_message("退出游戏", "确定退出《原始人》？", "退出游戏",
+		func(): get_tree().quit(), "继续停留")
+
+func _check_updates() -> void:
+	await Updates.check()
+	var issue: Variant = Updates.get("last_issue")
+	if (issue is String and not issue.is_empty()) or Updates.message.begins_with("暂时无法"):
+		_show_notice("更新检查", Updates.message)
 
 func _update_action() -> void:
 	if Updates.phase == Updates.Phase.RESTART:
 		Updates.restart()
 	elif Updates.phase == Updates.Phase.INSTALL:
 		Updates.install_apk()
-	else:
+		_show_notice("安卓安装", Updates.message)
+	elif Updates.phase == Updates.Phase.IDLE and not Updates.offer.is_empty():
+		_interactive_download = true
+		modal.show_progress("下载 " + Updates.offer.version, "正在准备下载…", Updates.cancel_download)
 		Updates.download_update()
 
+func _refresh_update_modal() -> void:
+	if not _interactive_download:
+		if is_instance_valid(modal) and modal.visible and Updates.phase == Updates.Phase.RESTART and modal.heading.text == "资源更新已下载":
+			modal.body.text = Updates.message
+		return
+	if Updates.phase == Updates.Phase.DOWNLOADING:
+		modal.set_progress(Updates.percent, "%.1f%%\n%s" % [Updates.percent, Updates.message])
+		return
+	_interactive_download = false
+	match Updates.phase:
+		Updates.Phase.RESTART:
+			modal.show_message("资源更新已下载", Updates.message, "立即重启", Updates.restart,
+				"退出并手动重启", func(): get_tree().quit())
+		Updates.Phase.INSTALL:
+			modal.show_message("APK 下载完成", Updates.message, "打开系统安装",
+				func():
+					Updates.install_apk()
+					_show_notice("安卓安装", Updates.message),
+				"返回")
+		Updates.Phase.IDLE:
+			_show_notice("下载状态", Updates.message)
+
 func _refresh_update() -> void:
+	_refresh_update_modal()
 	if not is_instance_valid(version_label) or not version_label.is_inside_tree():
 		return
 	version_label.text = "当前版本  %s" % Updates.current_version

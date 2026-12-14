@@ -43,3 +43,9 @@ keytool -genkeypair -keystore primitive-human-release.p12 -storetype PKCS12 \
 - 清单载荷以 RSA-SHA256 签名，涵盖文件 URL、SHA-256、大小、兼容版本及版本号。证书公钥在应用内，私钥仅从签名 Secrets 读取。工作流在发布后匿名回下载文件并比对，验证 Range 返回 206。
 
 本地构建安卓安装组件需要 Android SDK Platform 36 和 JDK 21。Godot 导出未签名文件后运行 `scripts/android/add-installer.sh`，然后签名和校验。
+
+## V0.2.1 主题与更新修订版
+
+已发布的 V0.2.1 及其 APK 保留原样。修订版的发行标签为 `V0.2.1-r2`，标题与 APK 显示版本仍为 `原始人(V0.2.1)`，安卓内部版本号为 4。此后的完整 V0.3 APK 使用 5。它们的包名与签名证书相同。
+
+从修订版开始体验更完整的更新日志和异常说明。修订 APK 的公开清单位于其发行标签。V0.2.2 作为资源更新由公开 latest 清单提供，并保留原 V0.2.1 的兼容 APK 条目。已装修订版和原 V0.2.1 的客户端都能识别 V0.2.2 资源。原 V0.2 的历史地址返回 404，需要先覆盖安装 V0.2.1 APK；后续无需为了资源版本加装 APK。
