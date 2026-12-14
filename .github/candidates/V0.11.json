@@ -1,0 +1,7 @@
+{
+  "version": "V0.11",
+  "art_run": 49305147821,
+  "art_commit": "36f706021389121a5ac31e23953131b0c47abb85",
+  "archive_sha256": "e654445e3e357892f5b18c59550e072b5bfa6ca7e22142bfa1d9ccddb4e2df15",
+  "scope": "first-stage art overhaul; unsigned candidate only"
+}

@@ -63,6 +63,11 @@ func _run()->void:
 		var image: Image = page.world_view.get_texture().get_image()
 		if image==null or image.is_empty() or image.save_png(out.path_join("integrated-"+str(pose[1])+".png"))!=OK:
 			failures+=1
+		var calls: int=page.world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
+		var primitives: int=page.world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)
+		if pose[1]=="far" and (calls>400 or primitives>650000):
+			failures+=1
+			push_error("Far-view geometry/draw call regression")
 		print("V011_INTEGRATED ",pose[1]," counts=",counts," draw_calls=",page.world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)," primitives=",page.world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME))
 	for kind in ["pine","oak","rock"]:
 		var found:=false

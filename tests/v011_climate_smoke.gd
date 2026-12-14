@@ -37,7 +37,7 @@ func _run()->void:
 						by_name[mat.resource_name]=mat
 				else:
 					woody.append(mat)
-			_check(per_lod==3,kind+" three source-derived crown views per LOD")
+			_check(per_lod==1,kind+" three source-derived crown views packed into one surface per LOD")
 		crowns[kind]=by_name.values()
 	var wood_before: Array[Color]=[]
 	for mat in woody:

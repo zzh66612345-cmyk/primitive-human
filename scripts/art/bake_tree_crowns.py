@@ -141,8 +141,14 @@ def render_views(kind,source):
         bpy.ops.render.render(write_still=True)
         if not path.is_file() or path.stat().st_size<2048:raise RuntimeError("Missing foliage render "+name)
         img=bpy.data.images.load(str(path),check_existing=False)
-        alpha=img.pixels[3::4]
-        coverage=sum(a>.35 for a in alpha)/len(alpha)
+        # Blender's bpy_prop_array does not implement stepped slicing.
+        # Transfer the complete RGBA buffer to NumPy in one operation.
+        import numpy as np
+        pixels=np.empty(len(img.pixels),dtype=np.float32)
+        img.pixels.foreach_get(pixels)
+        if len(pixels)!=img.size[0]*img.size[1]*4:
+            raise RuntimeError("Expected RGBA crown bake "+name)
+        coverage=float(np.count_nonzero(pixels[3::4]>.35)/(len(pixels)//4))
         bpy.data.images.remove(img)
         if not .015<coverage<.93:raise RuntimeError(f"Foliage coverage {kind} {i} {coverage}")
         result.append({"file":name,"center":list(center),"right":list(right),"up":list(up),"span":span,"coverage":coverage})
