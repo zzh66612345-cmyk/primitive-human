@@ -1,0 +1,79 @@
+name: V0.10 unified valley candidate (no release)
+
+on:
+  push:
+    branches: [development-v010]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Android and Godot
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          export XDG_DATA_HOME="$RUNNER_TEMP/godot-data" XDG_CONFIG_HOME="$RUNNER_TEMP/godot-config"
+          bash scripts/android/install-godot.sh
+          mkdir -p "$XDG_CONFIG_HOME/godot"
+          cat > "$XDG_CONFIG_HOME/godot/editor_settings-4.7.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          SETTINGS
+          printf '%s\n' "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          printf 'JAVA_HOME=%s\nXDG_DATA_HOME=%s\nXDG_CONFIG_HOME=%s\nANDROID_BUILD_TOOLS=%s\n' \
+            "$JAVA_HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+      - name: Run headless regression and signed delta tests
+        run: |
+          set -euo pipefail
+          python3 scripts/map/fetch_surface_maps.py
+          godot --headless --editor --import
+          mkdir -p "$RUNNER_TEMP/v09"
+          for test in settings_smoke performance_smoke map_smoke v09_catalog_smoke; do
+            mkdir -p "$RUNNER_TEMP/test-$test"
+            XDG_DATA_HOME="$RUNNER_TEMP/test-$test" timeout 150 godot --headless --script "res://tests/$test.gd" 2>&1 | tee "$RUNNER_TEMP/v09/$test.log"
+            if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/v09/$test.log"; then exit 1; fi
+          done
+          python3 tests/test_delta.py
+      - name: Render valley and diagnose ground stripes
+        run: |
+          set -euo pipefail
+          export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          export PRIMITIVE_MAP_CAPTURE="$RUNNER_TEMP/v09/visual"
+          mkdir -p "$PRIMITIVE_MAP_CAPTURE"
+          timeout 240 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v09_catalog_render.gd 2>&1 | tee "$RUNNER_TEMP/v09/render.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Program linking failed' "$RUNNER_TEMP/v09/render.log"; then exit 1; fi
+          for image in 00-map-selection valley near-default near-no-shadow near-no-shadow-no-texture weather-2 weather-3 weather-4 weather-5; do test -s "$PRIMITIVE_MAP_CAPTURE/$image.png"; done
+      - name: Export actual Android candidate
+        run: |
+          set -euo pipefail
+          sed -i 's/^package\/signed=.*/package\/signed=false/' export_presets.cfg
+          godot --headless --export-release Android "$RUNNER_TEMP/candidate.apk"
+          bash scripts/android/add-installer.sh "$RUNNER_TEMP/candidate.apk"
+          "$ANDROID_BUILD_TOOLS/aapt" dump badging "$RUNNER_TEMP/candidate.apk" > "$RUNNER_TEMP/v09/android-badging.txt"
+          grep -F "package: name='com.zzh66612345.primitivehuman' versionCode='12' versionName='V0.10'" "$RUNNER_TEMP/v09/android-badging.txt"
+          unzip -Z1 "$RUNNER_TEMP/candidate.apk" > "$RUNNER_TEMP/v09/android-entries.txt"
+          grep -F 'assets/terrain/v09/previews/valley.png.import' "$RUNNER_TEMP/v09/android-entries.txt"
+          grep -E 'grass_color.*\.etc2\.ctex$' "$RUNNER_TEMP/v09/android-entries.txt"
+      - name: Save actual validation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: v010-validation
+          path: ${{ runner.temp }}/v09
+          if-no-files-found: warn

@@ -47,7 +47,19 @@ func _run() -> void:
 		page.controller.set_pose(Vector2(reach.x - 80.0, z), 900.0 if i == 3 else 640.0, -0.38, deg_to_rad(57.0))
 		await _warm()
 		_snapshot(item.id)
-		if i == 2:
+		page.controller.set_pose(Vector2(reach.x - 80.0,z),60.0,-0.38,deg_to_rad(57.0))
+		await _warm()
+		_snapshot("near-default")
+		page.stream._sun.shadow_enabled = false
+		await _warm()
+		_snapshot("near-no-shadow")
+		page.stream._terrain_material.set_shader_parameter("use_surface_maps",false)
+		await _warm()
+		_snapshot("near-no-shadow-no-texture")
+		page.stream._sun.shadow_enabled = true
+		page.stream._terrain_material.set_shader_parameter("use_surface_maps",true)
+		page.controller.set_pose(Vector2(reach.x - 80.0,z),640.0,-0.38,deg_to_rad(57.0))
+		if i == 0:
 			for condition in [2,3,4,5]:
 				page.stream.ecosystem.speed = 0.0
 				page.stream.ecosystem.weather = condition

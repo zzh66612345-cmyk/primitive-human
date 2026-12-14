@@ -19,11 +19,15 @@ func _run() -> void:
 	store.store_string('{"seed":712450,"world":{"inventory":[3,4]}}')
 	store.close()
 	var legacy := FileAccess.get_file_as_bytes("user://savegame.json")
+	var session := FileAccess.open(Catalog.SESSION,FileAccess.WRITE)
+	session.store_string('{"format":1,"map":"north"}')
+	session.close()
+	check(Catalog.has_retired_session() and Catalog.resume_id().is_empty(),"retired map is not playable")
 	var menu: Control = load("res://src/ui/menu.tscn").instantiate()
 	root.add_child(menu)
 	await process_frame
 	menu.main_panel.get_child(1).pressed.emit()
-	check(menu.map_setup.visible and menu.map_setup.cards.size() == 6, "map selector contains six clickable cards")
+	check(menu.map_setup.visible and menu.map_setup.cards.size() == 1, "map selector contains one valley card")
 	var shapes := {}
 	for i in Catalog.MAPS.size():
 		var item: Dictionary = Catalog.MAPS[i]
@@ -61,13 +65,18 @@ func _run() -> void:
 			check(eco.season == 3 and eco.temperature < 0, "northern profile retains a longer winter")
 			eco.next_season()
 			check(eco.season == 0, "northern year transitions to spring")
+		var cache_key: Vector3i = page.stream._flora_key(0,2)
+		page.stream.set_workload(3)
+		check(page.stream._flora_key(0,2)==cache_key,"thermal state does not invalidate vegetation cache")
+		page.stream.set_workload(0)
 		page._set_suspended(true)
 		check(page.stream.suspended and page.world_view.render_target_update_mode == SubViewport.UPDATE_DISABLED, "background suspends rendering and streaming")
 		page._set_suspended(false)
 		check(not page.stream.suspended and page.world_view.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "foreground restores rendering")
 		page._return()
 		await process_frame
-	check(Catalog.resume_id() == "north", "continue remembers the last actual map")
+	check(Catalog.resume_id() == "valley", "continue remembers the last actual map")
+	check(FileAccess.file_exists(Catalog.SESSION+".retired-north.bak"),"retired map session backed up")
 	check(FileAccess.get_file_as_bytes("user://savegame.json") == legacy, "legacy saved data byte-for-byte preserved")
 	var policy := Policy.new()
 	var prefs := {"fps":120, "scale":0, "mode":3, "dynamic":false}
@@ -80,7 +89,7 @@ func _run() -> void:
 	policy.update(prefs, 20.0)
 	check(policy.scale_index == 1, "opt-in enables resolution adjustment")
 	policy.thermal_status = 0
-	for i in 12:
+	for i in 28:
 		policy.update(prefs, 120.0)
 	check(policy.workload == 0 and policy.cap == 120 and policy.scale_index == 0, "hysteresis restores 120 cap and native resolution")
 	var cache := Cache.new()

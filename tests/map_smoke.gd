@@ -125,8 +125,8 @@ func _run() -> void:
 	for tier in 4:
 		page._select_quality(tier, false)
 		await process_frame
-		expect(page.stream.quality_index == tier and page.world_view.size.x >= 2 and world.heights == heights and world.populations == population,
-			"quality %d updates viewport and preserves world data" % tier)
+		expect(page.stream.quality_index == 1 and page.world_view.size.x >= 2 and world.heights == heights and world.populations == population,
+			"legacy quality request %d preserves unified renderer and world data" % tier)
 	var controls: RefCounted = page.controller
 	controls.set_pose(Vector2(0, 0), 470, 0, deg_to_rad(60.0))
 	var before: Vector2 = controls.desired_centre

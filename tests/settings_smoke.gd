@@ -18,7 +18,7 @@ func _run() -> void:
 		return
 	var args := OS.get_cmdline_user_args()
 	if "reload" in args:
-		_check(runtime.settings.values.quality == 3 and runtime.settings.values.music_volume == 32, "settings restored in new process")
+		_check(runtime.settings.values.music_volume == 32, "settings restored in new process")
 		_check(runtime.settings.values.sfx_volume == 0 and not runtime.settings.values.debug_logs, "sound and diagnostics settings persisted")
 		_check(AudioServer.is_bus_mute(AudioServer.get_bus_index("SFX")), "saved muted SFX applied on boot")
 		_check(not runtime.logs.entries(true).is_empty(), "previous run rotated and readable")
@@ -35,13 +35,13 @@ func _run() -> void:
 	for child in view.category.get_children():
 		if child is Button:
 			actual.append(child.text)
-	_check(actual == ["画质", "音乐与音效", "在线更新", "运行日志", "返回主界面"], "ordered settings categories")
+	_check(actual == ["显示与性能", "音乐与音效", "在线更新", "运行日志", "返回主界面"], "ordered settings categories")
 	view._quality_page()
-	var quality: OptionButton = view.detail.get_child(1)
-	_check(quality.item_count == 4, "four quality profiles")
-	quality.select(3)
-	quality.item_selected.emit(3)
-	_check(runtime.settings.values.quality == 3, "quality setting saved without renderer changes")
+	var cap_found := false
+	for child in view.detail.get_children():
+		if child is OptionButton and child.item_count == 4 and child.get_item_text(3) == "120 FPS":
+			cap_found = true
+	_check(cap_found and Engine.max_fps == 30, "display controls retained and menu capped at 30 FPS")
 	view._audio_page()
 	var music: HSlider = view.detail.get_child(2)
 	var sfx: HSlider = view.detail.get_child(4)
