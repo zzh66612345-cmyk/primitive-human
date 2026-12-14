@@ -76,10 +76,18 @@ jobs:
           if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error' "$RUNNER_TEMP/v011-android-evidence/import.log"; then exit 1; fi
           for test in v011_climate_smoke settings_smoke performance_smoke map_smoke v09_catalog_smoke; do
             mkdir -p "$RUNNER_TEMP/test-$test"
-            XDG_DATA_HOME="$RUNNER_TEMP/test-$test" PRIMITIVE_ART_CANDIDATE=1 timeout 150 godot --headless --script "res://tests/$test.gd" 2>&1 | tee "$RUNNER_TEMP/v011-android-evidence/$test.log"
+            XDG_DATA_HOME="$RUNNER_TEMP/test-$test" timeout 150 godot --headless --script "res://tests/$test.gd" 2>&1 | tee "$RUNNER_TEMP/v011-android-evidence/$test.log"
             if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/v011-android-evidence/$test.log"; then exit 1; fi
           done
           grep -F 'V011_CLIMATE_RESULT failures=0' "$RUNNER_TEMP/v011-android-evidence/v011_climate_smoke.log"
+      - name: Verify signed incremental updates and rollback
+        run: |
+          set -euo pipefail
+          python3 tests/test_delta.py
+          timeout 90 bash tests/v011_patch_chain.sh 2>&1 | tee "$RUNNER_TEMP/v011-android-evidence/patch-chain.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/v011-android-evidence/patch-chain.log"; then exit 1; fi
+          grep -F 'PASS signed incremental layer reuses old bytes and mounts in order' "$RUNNER_TEMP/v011-android-evidence/patch-chain.log"
+          grep -F 'PASS corrupt incremental layer rolls back to last verified version' "$RUNNER_TEMP/v011-android-evidence/patch-chain.log"
       - name: Render integrated candidate
         run: |
           set -euo pipefail

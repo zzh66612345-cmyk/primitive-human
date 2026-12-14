@@ -20,6 +20,7 @@ const PINE_SPRAY := preload("res://assets/terrain/v09/pine_spray.png")
 const SKY_SHADER := preload("res://src/map/shaders/sky.gdshader")
 const Flora := preload("res://src/map/flora_instances.gd")
 const SourceArt := preload("res://src/map/source_art.gd")
+const SOURCE_ART_DEFAULT := true
 const StreamCache := preload("res://src/map/stream_cache.gd")
 const TYPES := Flora.TYPES
 const UPLOAD_BUDGET_USEC := 1600
@@ -134,8 +135,8 @@ func begin(seed_value: int, quality_value: int, settings: Resource = null) -> vo
 			var middle := Nature.prototype(type, false)
 			_prop_models[type] = [middle, middle, Nature.prototype(type, true)]
 			_flora_materials[type] = _prop_material.duplicate()
-	# Explicit development opt-in: baseline sample and existing release stay unchanged.
-	if OS.get_environment("PRIMITIVE_ART_CANDIDATE")=="1":
+	# Reviewed Android candidate uses professional assets by default.
+	if SOURCE_ART_DEFAULT or OS.get_environment("PRIMITIVE_ART_CANDIDATE")=="1":
 		source_art=SourceArt.load_library()
 		if source_art.is_empty():
 			generation_failed.emit("专业模型候选资源不完整")
