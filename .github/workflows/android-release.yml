@@ -56,6 +56,8 @@ jobs:
           if [[ "$release_tag" == V0.2.1 ]]; then
             kind=hybrid
           fi
+          # The committed version must match the requested release. Never relabel old code.
+          python3 scripts/update/release_guard.py "$version" "$kind" "$base_version"
           resource_code=$(bash scripts/android/version.sh "$base_version" pck)
           base_apk="$base_version"
           if [[ "$kind" == pck && "$base_version" == V0.2 ]]; then
