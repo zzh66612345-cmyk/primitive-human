@@ -22,6 +22,8 @@ var _viewport_height := 540.0
 var _mouse_button := 0
 var _log_timer := 0.0
 var _input_dirty := false
+var _pose_applied := false
+var ground_elevation := 0.0
 
 func _init(model: RefCounted, view: Camera3D) -> void:
 	world = model
@@ -39,12 +41,18 @@ func set_pose(target: Vector2, zoom: float, bearing: float, angle: float) -> voi
 
 func update(delta: float, viewport_height: float) -> void:
 	_viewport_height = maxf(200.0, viewport_height)
+	_log_timer -= delta
+	if _pose_applied and centre.distance_squared_to(desired_centre) <= 0.0004 \
+			and absf(distance - desired_distance) <= 0.025 \
+			and absf(angle_difference(yaw, desired_yaw)) <= 0.0002 and absf(pitch - desired_pitch) <= 0.0002:
+		return
 	var ease := 1.0 - exp(-delta * 9.3)
 	centre = centre.lerp(desired_centre, ease)
 	distance = lerpf(distance, desired_distance, ease)
 	yaw = lerp_angle(yaw, desired_yaw, ease)
 	pitch = lerpf(pitch, desired_pitch, ease)
-	var base_height: float = world.height_at(centre.x, centre.y)
+	ground_elevation = world.height_at(centre.x, centre.y)
+	var base_height := ground_elevation
 	var water: Dictionary = world.water_info(centre.x, centre.y)
 	if water.wet:
 		base_height = maxf(base_height, water.level)
@@ -63,7 +71,7 @@ func update(delta: float, viewport_height: float) -> void:
 		elevation = maxf(elevation, focus.y + (obstacle - focus.y) / t)
 	camera.position = Vector3(coord.x, elevation, coord.y)
 	camera.look_at(focus, Vector3.UP)
-	_log_timer -= delta
+	_pose_applied = true
 	if _input_dirty and _log_timer < 0.0:
 		_input_dirty = false
 		_log_timer = 2.4

@@ -88,17 +88,27 @@ static func valid_entry(item: Dictionary) -> bool:
 		return (bootstrap or full) and item.base == "" and not newer(item.minimum, item.version)
 	if item.kind == "pck":
 		var expected_base := "V%d.%d" % [parts[0], parts[1]]
+		var previous: Variant = item.get("from", "")
+		if not previous is String:
+			return false
+		if not previous.is_empty():
+			if version_parts(previous).is_empty() or base_version(previous) != expected_base or previous == expected_base or not newer(item.version, previous):
+				return false
 		return parts[2] > 0 and item.version_code == base_code and item.base == expected_base and item.minimum == expected_base
 	return false
 
-static func select(entries: Array[Dictionary], base: String, current: String) -> Dictionary:
+static func select(entries: Array[Dictionary], base: String, current: String, incremental := false) -> Dictionary:
 	var selected: Dictionary = {}
 	for item in entries:
 		if not newer(item.version, current) or newer(item.minimum, base):
 			continue
-		if item.kind == "pck" and item.base != base:
-			continue
-		if selected.is_empty() or newer(item.version, selected.version) or (item.version == selected.version and item.kind == "pck"):
+		if item.kind == "pck":
+			var from: String = item.get("from", "")
+			if item.base != base or (not from.is_empty() and (not incremental or from != current)):
+				continue
+		var cheaper: bool = not selected.is_empty() and item.version == selected.version and item.kind == "pck" \
+			and (selected.kind != "pck" or item.size < selected.size)
+		if selected.is_empty() or newer(item.version, selected.version) or cheaper:
 			selected = item
 	return selected
 

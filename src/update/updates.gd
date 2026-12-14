@@ -9,6 +9,7 @@ const Transport := preload("res://src/update/transport.gd")
 const AndroidInstall := preload("res://src/update/android_install.gd")
 const DIR := "user://updates"
 const STATE := DIR + "/state.json"
+const MAX_PATCH_LAYERS := 5
 const CHUNK := 2 * 1024 * 1024
 
 var current_version := ""
@@ -89,7 +90,9 @@ func check() -> void:
 	for item in entries:
 		if latest_version.is_empty() or Protocol.newer(item.version, latest_version):
 			latest_version = item.version
-	offer = Protocol.select(entries, _base, current_version)
+	var good: Dictionary = _state.get("good", {}) if _state.get("good") is Dictionary else {}
+	var depth := _patch_depth(good)
+	offer = Protocol.select(entries, _base, current_version, good.get("version") == current_version and depth in range(1, MAX_PATCH_LAYERS))
 	_manifest = body
 	_trace("INFO", "清单验签通过", "最新版本 %s" % latest_version)
 	if offer.is_empty() and Protocol.newer(latest_version, current_version):
@@ -225,7 +228,16 @@ func _download_complete(dest: String) -> void:
 				install_apk()
 		return
 	var next_state := _state.duplicate(true)
-	next_state.pending = {"version": offer.version, "manifest": _manifest}
+	var record := {"version":offer.version, "manifest":_manifest, "sha256":offer.sha256}
+	var predecessor: String = offer.get("from", "")
+	if not predecessor.is_empty():
+		var good: Dictionary = next_state.get("good", {})
+		var depth := _patch_depth(good)
+		if good.get("version") != predecessor or depth < 1 or depth >= MAX_PATCH_LAYERS:
+			_download_error("增量包依赖的资源版本已变化，请重新检查更新。")
+			return
+		record.parent = good
+	next_state.pending = record
 	if not _save(next_state):
 		_download_error("无法保存更新状态，已保留当前版本。")
 		return
@@ -316,27 +328,65 @@ func _restore() -> void:
 		if Protocol.newer(old, _installed_version):
 			message = "上次资源包无法加载，已恢复安装版本。"
 
-func _mount(record: Dictionary) -> bool:
-	var desired: String = str(record.get("version", ""))
-	var entries := Protocol.decode(str(record.get("manifest", "")), _public_key)
-	for entry in entries:
-		if entry.kind != "pck" or entry.base != _base or entry.version != desired or not Protocol.newer(entry.version, _installed_version):
-			continue
-		var file := _path(entry)
-		if _file_size(file) != entry.size or Protocol.hash_file(file) != entry.sha256:
+func _patch_depth(record: Dictionary) -> int:
+	var item := record
+	var count := 0
+	while not item.is_empty() and count <= MAX_PATCH_LAYERS:
+		count += 1
+		if not item.has("parent"):
+			return count
+		if not item.parent is Dictionary:
+			return 0
+		item = item.parent
+	return 0
+
+func _verified_chain(record: Dictionary) -> Array[Dictionary]:
+	var layers: Array[Dictionary] = []
+	if _patch_depth(record) not in range(1, MAX_PATCH_LAYERS + 1):
+		return layers
+	var current := record
+	while not current.is_empty():
+		var desired := str(current.get("version", ""))
+		var digest := str(current.get("sha256", ""))
+		var parent: Dictionary = current.get("parent", {})
+		var predecessor := str(parent.get("version", ""))
+		var entries := Protocol.decode(str(current.get("manifest", "")), _public_key)
+		var selected: Dictionary = {}
+		for entry in entries:
+			if entry.kind == "pck" and entry.base == _base and entry.version == desired \
+					and Protocol.newer(entry.version, _installed_version) and entry.get("from", "") == predecessor \
+					and (digest.is_empty() or digest == entry.sha256):
+				selected = entry
+				break
+		if selected.is_empty():
+			return []
+		var file := _path(selected)
+		if _file_size(file) != selected.size or Protocol.hash_file(file) != selected.sha256:
 			_trace("ERROR", "启动时重新校验失败", "资源文件缺失或校验值不匹配")
+			return []
+		layers.push_front(selected)
+		current = parent
+	return layers
+
+func _mount(record: Dictionary) -> bool:
+	var layers := _verified_chain(record)
+	if layers.is_empty():
+		return false
+	var loaded := false
+	for entry in layers:
+		if not ProjectSettings.load_resource_pack(ProjectSettings.globalize_path(_path(entry)), true):
+			_trace("ERROR", "应用资源失败", "Godot 无法挂载 %s" % entry.version)
+			if loaded:
+				reject_trial()
 			return false
-		if not ProjectSettings.load_resource_pack(ProjectSettings.globalize_path(file), true):
-			_trace("ERROR", "应用资源失败", "Godot 无法挂载 %s" % desired)
-			return false
+		loaded = true
 		var content := Protocol.read_json("res://updates/content.json")
 		if content.get("base") != _base or content.get("version") != entry.version or content.get("format") != Protocol.FORMAT:
 			reject_trial()
 			return false
-		current_version = entry.version
-		_trace("INFO", "加载资源成功", "资源版本 %s" % current_version)
-		return true
-	return false
+	current_version = layers[-1].version
+	_trace("INFO", "加载资源成功", "资源版本 %s，校验并挂载 %d 个差量层" % [current_version, layers.size()])
+	return true
 
 func _save(state: Dictionary) -> bool:
 	var path := STATE + ".tmp"

@@ -11,6 +11,13 @@ extends Resource
 @export var forest_density := 310
 @export var ground_cover_density := 238
 
+@export var profile_id := ""
+@export var has_tributary := false
+@export var canopy_bias := 0.0
+@export var pine_fraction := 0.37
+@export var temperature_offset := 0
+@export var winter_days := 30
+
 const GENERATOR_VERSION := 1
 
 func valid() -> bool:

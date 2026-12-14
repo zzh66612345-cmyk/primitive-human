@@ -88,11 +88,21 @@ func _quality_page() -> void:
 		caps.add_item("%d FPS" % fps)
 	caps.select(DisplayPrefs.FPS.find(prefs.fps))
 	detail.add_child(caps)
-	caps.item_selected.connect(func(index: int):
+	_body(detail, "运行模式")
+	var modes := OptionButton.new()
+	for name in DisplayPrefs.MODES:
+		modes.add_item(name)
+	modes.select(prefs.mode)
+	detail.add_child(modes)
+	var apply_mode := func(index: int):
+		prefs.mode = index
 		prefs.fps = DisplayPrefs.FPS[index]
+		caps.select(index)
+		modes.select(index)
 		DisplayPrefs.apply_cap(prefs)
 		result.text = "帧率上限已保存" if DisplayPrefs.save(prefs)==OK else "帧率已应用，保存失败"
-	)
+	caps.item_selected.connect(apply_mode)
+	modes.item_selected.connect(apply_mode)
 	_body(detail,"地图渲染分辨率（默认原生像素）")
 	var resolution := OptionButton.new()
 	for caption in DisplayPrefs.SCALE_NAMES:
@@ -110,7 +120,15 @@ func _quality_page() -> void:
 		result.text = "分辨率已保存" if DisplayPrefs.save(prefs)==OK else "分辨率保存失败"
 		show_resolution.call()
 	)
-	_body(detail,"原生分辨率使用系统当前提供的窗口像素。如果手机系统降低了屏幕分辨率，请在系统设置提高。120 FPS是上限，不保证实际达到。")
+	var dynamic := CheckButton.new()
+	dynamic.text = "自动调节渲染分辨率"
+	dynamic.button_pressed = prefs.dynamic
+	detail.add_child(dynamic)
+	dynamic.toggled.connect(func(enabled: bool):
+		prefs.dynamic = enabled
+		result.text = "动态分辨率设置已保存" if DisplayPrefs.save(prefs) == OK else "设置保存失败。"
+	)
+	_body(detail, "开启后允许在所选分辨率与 50% 之间自动调节。高温时游戏会限制帧率及渲染负载。")
 	_button(detail, "返回设置", show_categories)
 
 func _audio_page() -> void:

@@ -46,7 +46,7 @@ def digest(z, info):
     with z.open(info) as f:
         return hashlib.file_digest(f, "sha256").digest()
 
-def make_delta(base, target, output):
+def make_delta(base, target, output, index=None, previous=None, incremental=None):
     with zipfile.ZipFile(base) as a, zipfile.ZipFile(target) as b:
         old, new = files(a, True), files(b, False)
         metadata_old = json.loads(a.read(old["updates/content.json"]))
@@ -58,7 +58,8 @@ def make_delta(base, target, output):
         deleted = sorted(p for p in old.keys() - new.keys() if p.startswith(("src/", "assets/")))
         if deleted:
             raise ValueError("Deletion requires a new APK: "+", ".join(deleted[:20]))
-        changed = sorted(p for p in new if p not in old or digest(a, old[p]) != digest(b, new[p]))
+        inventory = {path: digest(b, item).hex() for path, item in sorted(new.items())}
+        changed = sorted(p for p in new if p not in old or digest(a, old[p]).hex() != inventory[p])
         if "updates/content.json" not in changed or len(changed) < 2:
             raise ValueError("No actual resource changes")
         if not any(p.startswith(("src/", "assets/", ".godot/imported/", ".godot/exported/")) for p in changed if p != "updates/content.json"):
@@ -66,6 +67,23 @@ def make_delta(base, target, output):
         with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as patch:
             for p in changed:
                 patch.writestr(p, b.read(new[p]))
+        if index:
+            record = {"base": metadata_old["base"], "version": metadata_new["version"], "files": inventory}
+            pathlib.Path(index).write_text(json.dumps(record, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        if (previous is None) != (incremental is None):
+            raise ValueError("Incremental archive and previous inventory must be supplied together")
+        if previous:
+            prior = json.loads(pathlib.Path(previous).read_bytes())
+            if prior.get("base") != metadata_old["base"] or not isinstance(prior.get("files"), dict):
+                raise ValueError("Previous inventory base not compatible")
+            omitted = set(prior["files"]) - set(new)
+            # Avoid leaving a removed game path live in an older layer.
+            if not any(path.startswith(("src/", "assets/")) for path in omitted):
+                # Also handle a path that reverted to its APK-base bytes.
+                only_new = [path for path in inventory if prior["files"].get(path) != inventory[path]]
+                with zipfile.ZipFile(incremental, "w", compression=zipfile.ZIP_DEFLATED) as patch:
+                    for path in only_new:
+                        patch.writestr(path, b.read(new[path]))
         stats = {"base": metadata_old["base"], "target": metadata_new["version"], "changed": changed,
                  "unchanged_files": len(new)-len(changed), "patch_zip_bytes": pathlib.Path(output).stat().st_size}
         print(json.dumps(stats, ensure_ascii=False, indent=2))
@@ -75,5 +93,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for name in ("base", "target", "output"):
         parser.add_argument(name)
+    for option in ("index", "previous", "incremental"):
+        parser.add_argument("--" + option)
     args = parser.parse_args()
-    make_delta(args.base, args.target, args.output)
+    make_delta(args.base, args.target, args.output, args.index, args.previous, args.incremental)

@@ -1,51 +1,33 @@
 shader_type spatial;
-render_mode diffuse_burley, specular_schlick_ggx, cull_disabled;
+render_mode diffuse_lambert, specular_schlick_ggx;
 
 varying vec3 water_position;
+uniform sampler2D flow_map : filter_linear_mipmap, repeat_enable;
 uniform float quality : hint_range(0.0, 1.0) = 0.55;
 uniform float storm : hint_range(0.0, 1.0) = 0.0;
-uniform vec4 reflection_tint : source_color = vec4(0.52,0.68,0.77,1.0);
+uniform vec4 reflection_tint : source_color = vec4(0.49, 0.63, 0.70, 1.0);
 
-float hash2(vec2 p) {
-	p = fract(p * vec2(0.1031, 0.11369));
-	p += dot(p, p.yx + 19.19);
-	return fract((p.x + p.y) * p.x);
-}
-float noise2(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x),
-		mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0)), f.x), f.y);
-}
 void vertex() {
-	water_position = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
+	water_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 void fragment() {
 	vec2 p = water_position.xz;
 	float depth = COLOR.r * 12.0;
-	float deep = smoothstep(0.3,6.5,depth);
-	float lake = COLOR.g;
-	float t = TIME * mix(0.72,0.26,lake);
-	// Aperiodic advection and distance filtering replace the crossed sine grid.
-	vec2 flow = vec2(0.19,-0.62)*t;
-	vec2 warp = vec2(noise2(p*0.025),noise2(p*0.025+vec2(14.7,8.1)))*5.8;
-	vec2 u = p*0.18+warp+flow;
-	vec2 v = mat2(vec2(0.62,0.78),vec2(-0.78,0.62))*p*0.43 + warp*0.7-flow*0.54;
-	float n1 = noise2(u);
-	float n2 = noise2(v);
-	float near_water = 1.0-smoothstep(32.0,190.0,length(VERTEX));
-	float ripple = (n1-0.5)*0.42+(n2-0.5)*0.22*near_water;
-	float wave = (noise2(u+vec2(3.9,7.2))-0.5)*0.42+(noise2(v+vec2(4.8,1.4))-0.5)*0.22*near_water;
-	float force = mix(0.035,0.12,quality)*(1.0+storm*0.55);
-	vec3 n = normalize(vec3(ripple*force,1.0,wave*force));
-	NORMAL = normalize((VIEW_MATRIX*vec4(n,0.0)).xyz);
-	float fresnel = pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),4.0);
-	vec3 shallow = mix(vec3(0.43,0.42,0.25),vec3(0.27,0.46,0.35),smoothstep(0.0,1.1,depth));
-	vec3 water = mix(shallow,vec3(0.055,0.18,0.17),deep);
-	float foam = (1.0-smoothstep(0.08,0.43,depth)) * smoothstep(0.65,0.91,noise2(p * 0.75 + vec2(t*0.1)));
-	water = mix(water,vec3(0.68,0.70,0.59),foam*0.32);
-	ALBEDO = mix(water + ripple*0.012,reflection_tint.rgb,fresnel*0.64+0.025);
-	ROUGHNESS = mix(0.32,0.14,quality) + storm*0.19;
-	SPECULAR = 0.36 + quality*0.12;
+	float near_water = 1.0 - smoothstep(45.0, 220.0, length(VERTEX));
+	float t = TIME * mix(0.039, 0.014, COLOR.g);
+	vec2 wave = texture(flow_map, p * 0.024 - vec2(0.13, 1.0) * t, 0.6).rg - vec2(0.5);
+	if (quality > 0.39 && near_water > 0.0) {
+		vec2 rotation = vec2(0.62 * p.x + 0.78 * p.y, -0.78 * p.x + 0.62 * p.y);
+		wave += (texture(flow_map, rotation * 0.051 + vec2(t * 0.21, t * 0.46), 0.85).rg - vec2(0.5)) * (0.36 + storm * 0.31) * near_water;
+	}
+	vec3 local_normal = normalize(vec3(wave.x * quality * 0.38, 1.0, wave.y * quality * 0.38));
+	NORMAL = normalize((VIEW_MATRIX * vec4(local_normal, 0.0)).xyz);
+	float fresnel = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	fresnel *= fresnel;
+	fresnel *= fresnel;
+	vec3 shore = mix(vec3(0.37,0.32,0.20), vec3(0.21,0.36,0.29), smoothstep(0.0,1.2,depth));
+	vec3 water = mix(shore, vec3(0.046,0.13,0.118), smoothstep(0.42,6.4,depth));
+	ALBEDO = mix(water, reflection_tint.rgb * 0.74, fresnel * 0.58 + 0.03);
+	ROUGHNESS = mix(0.41,0.29,quality) + storm * 0.17;
+	SPECULAR = 0.32 + quality * 0.12;
 }

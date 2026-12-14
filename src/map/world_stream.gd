@@ -12,8 +12,16 @@ const Quality := preload("res://src/map/quality.gd")
 const Ecosystem := preload("res://src/map/ecosystem.gd")
 const GROUND_SHADER := preload("res://src/map/shaders/ground.gdshader")
 const WATER_SHADER := preload("res://src/map/shaders/water.gdshader")
+const FOLIAGE_SHADER := preload("res://src/map/shaders/foliage.gdshader")
+const MACRO := preload("res://assets/terrain/v09/ground_variation.png")
+const FLOW := preload("res://assets/terrain/v09/water_flow.png")
+const OAK_SPRAY := preload("res://assets/terrain/v09/oak_spray.png")
+const PINE_SPRAY := preload("res://assets/terrain/v09/pine_spray.png")
 const SKY_SHADER := preload("res://src/map/shaders/sky.gdshader")
-const TYPES := ["oak", "pine", "shrub", "grass", "herb", "reed", "rock"]
+const Flora := preload("res://src/map/flora_instances.gd")
+const StreamCache := preload("res://src/map/stream_cache.gd")
+const TYPES := Flora.TYPES
+const UPLOAD_BUDGET_USEC := 1600
 
 var world: RefCounted
 var chunks: Array[Dictionary] = []
@@ -46,6 +54,53 @@ var ecosystem: Node3D
 var _flora_materials := {}
 var _sky_material: ShaderMaterial
 var surface_maps_ready := false
+var terrain_cache := StreamCache.new()
+var flora_cache := StreamCache.new()
+var lod_build_count := 0
+var flora_build_count := 0
+var workload := 0
+var suspended := false
+var _terrain_updates: Array[int] = []
+var _last_eye := Vector3.INF
+var _last_aim := Vector3.ZERO
+var _flora_job := -1
+var _flora_lock := Mutex.new()
+var _flora_result := {}
+var _wake_worker := Semaphore.new()
+var _water_arrays: Array = []
+var _climate_values: Dictionary = {}
+var _climate_tween: Tween
+
+func set_suspended(value: bool) -> void:
+	_lock.lock()
+	suspended = value
+	_lock.unlock()
+	if value:
+		if _climate_tween != null and _climate_tween.is_running():
+			_climate_tween.pause()
+	else:
+		_wake_worker.post()
+		if _climate_tween != null and _climate_tween.is_valid():
+			_climate_tween.play()
+
+func _work_permitted() -> bool:
+	while true:
+		_lock.lock()
+		var running := not suspended
+		var cancelled := _stop
+		_lock.unlock()
+		if cancelled:
+			return false
+		if running:
+			return true
+		_wake_worker.wait()
+	return false
+
+func set_workload(level: int) -> void:
+	if workload == level:
+		return
+	workload = level
+	apply_quality(quality_index)
 
 func begin(seed_value: int, quality_value: int, settings: Resource = null) -> void:
 	if settings == null:
@@ -57,14 +112,24 @@ func begin(seed_value: int, quality_value: int, settings: Resource = null) -> vo
 	world = Data.new(settings, seed_value)
 	_terrain_material.shader = GROUND_SHADER
 	_terrain_material.set_shader_parameter("map_half", world.half)
+	_terrain_material.set_shader_parameter("variation_map", MACRO)
 	_load_surface_maps()
 	_water_material.shader = WATER_SHADER
+	_water_material.set_shader_parameter("flow_map", FLOW)
 	_prop_material.vertex_color_use_as_albedo = true
 	_prop_material.roughness = 0.92
 	_prop_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	for type in TYPES:
-		_prop_models[type] = [Nature.prototype(type, false), Nature.prototype(type, true)]
-		_flora_materials[type] = _prop_material.duplicate()
+		if type in ["oak","pine","shrub"]:
+			_prop_models[type] = [Nature.forest_lod(type, 0), Nature.forest_lod(type, 1), Nature.forest_lod(type, 2)]
+			var leaves := ShaderMaterial.new()
+			leaves.shader = FOLIAGE_SHADER
+			leaves.set_shader_parameter("silhouette", PINE_SPRAY if type == "pine" else OAK_SPRAY)
+			_flora_materials[type] = leaves
+		else:
+			var middle := Nature.prototype(type, false)
+			_prop_models[type] = [middle, middle, Nature.prototype(type, true)]
+			_flora_materials[type] = _prop_material.duplicate()
 	_add_environment()
 	apply_quality(quality_value)
 	GameRuntime.log_event("INFO", "地图生成", "开始生成 2×2 公里地形，生成器版本 %d" % Config.GENERATOR_VERSION)
@@ -98,7 +163,7 @@ func apply_quality(value: int) -> void:
 	_water_material.set_shader_parameter("quality", _profile.water)
 	_terrain_material.set_shader_parameter("detail", _profile.water)
 	if _sun != null:
-		_sun.directional_shadow_max_distance = _profile.shadow
+		_sun.directional_shadow_max_distance = _profile.shadow * (1.0 - workload * 0.16)
 		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality_index >= 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		_sun.shadow_blur = [0.9, 1.3, 1.75, 2.2][quality_index]
 	if _environment != null:
@@ -107,30 +172,32 @@ func apply_quality(value: int) -> void:
 	if ecosystem != null:
 		_apply_climate()
 	for chunk in chunks:
-		chunk.detail_wanted = -1
 		chunk.flora_refresh = true
+	_last_eye = Vector3.INF
 	_visible_delay = 0.0
-	GameRuntime.log_event("INFO", "地图画质", "已应用%s档，缩放 %d%%，地形与生态种子保持一致" % [
-		Quality.NAMES[quality_index], int(_profile.scale * 100)])
+	GameRuntime.log_event("INFO", "地图画质", "已应用%s档，运行负载级别 %d" % [Quality.NAMES[quality_index], workload])
 
 func _prepare() -> void:
-	world.generate(_set_background_progress)
+	if not world.generate(_set_background_progress, _work_permitted):
+		return
 	var dimension: int = world.side
 	for z in dimension:
 		for x in dimension:
-			_lock.lock()
-			var stopping := _stop
-			_lock.unlock()
-			if stopping:
+			if not _work_permitted():
 				return
 			var coord := Vector2i(x, z)
-			var data := Ground.build(world, coord, 50)
+			var natural_step: int = Ground.effective_step(world, coord, 50)
+			var data := Ground.build(world, coord, natural_step)
 			_lock.lock()
-			_worker_chunks.append({"coord": coord, "arrays": data})
+			_worker_chunks.append({"coord":coord, "arrays":data, "step":natural_step})
 			_lock.unlock()
 	var apron := Ground.backdrop(world)
+	if not _work_permitted():
+		return
+	var water := Ground.water_arrays(world)
 	_lock.lock()
 	_outer_arrays = apron
+	_water_arrays = water
 	_worker_done = true
 	_lock.unlock()
 
@@ -140,10 +207,15 @@ func _set_background_progress(value: float) -> void:
 	_lock.unlock()
 
 func _process(delta: float) -> void:
+	if suspended:
+		return
+	var deadline := Time.get_ticks_usec() + UPLOAD_BUDGET_USEC
 	if not built:
 		if world == null:
 			return
 		for i in 2:
+			if i > 0 and Time.get_ticks_usec() >= deadline:
+				break
 			_lock.lock()
 			var entry: Dictionary = _worker_chunks.pop_front() if not _worker_chunks.is_empty() else {}
 			_lock.unlock()
@@ -161,14 +233,20 @@ func _process(delta: float) -> void:
 			_thread.wait_to_finish()
 			_finish_world()
 		return
-	if ecosystem != null and ecosystem.advance(delta, focus, quality_index):
+	if ecosystem != null and ecosystem.advance(delta, focus, quality_index, workload):
 		_apply_climate()
-	_receive_mesh()
 	_visible_delay -= delta
 	if camera != null and _visible_delay <= 0.0:
-		_visible_delay = 0.24
-		_choose_visibility()
-	_populate_one()
+		_visible_delay = 0.12
+		var eye := camera.global_position
+		var direction := camera.global_basis.z
+		if not _last_eye.is_finite() or eye.distance_squared_to(_last_eye) > 64.0 or direction.dot(_last_aim) < 0.998:
+			_last_eye = eye
+			_last_aim = direction
+			_choose_visibility()
+	_receive_mesh()
+	if Time.get_ticks_usec() < deadline:
+		_update_flora()
 	_dispatch_lod()
 
 func _make_mesh(arrays: Array) -> ArrayMesh:
@@ -188,9 +266,11 @@ func _create_chunk(entry: Dictionary) -> void:
 	group.add_child(ground)
 	var batch := Node3D.new()
 	group.add_child(batch)
-	chunks.append({"coordinate": coordinate, "group": group, "ground": ground, "coarse": ground.mesh,
-		"flora": batch, "detail": 50, "detail_wanted": 50, "flora_mode": -1, "flora_wanted": -1,
-		"flora_refresh": false, "range": 0.0})
+	var middle: Vector2 = origin + Vector2.ONE * world.config.chunk_metres * 0.5
+	chunks.append({"coordinate":coordinate, "group":group, "ground":ground, "coarse":ground.mesh,
+		"coarse_step":entry.step, "centre":Vector3(middle.x, world.height_at(middle.x, middle.y), middle.y),
+		"flora":batch, "detail":entry.step, "detail_wanted":entry.step, "flora_mode":-1, "flora_wanted":-1,
+		"flora_refresh":false, "range":0.0})
 
 func _finish_world() -> void:
 	var scenery := MeshInstance3D.new()
@@ -200,7 +280,8 @@ func _finish_world() -> void:
 	add_child(scenery)
 	_outer_arrays.clear()
 	var water := MeshInstance3D.new()
-	water.mesh = Ground.water(world)
+	water.mesh = _make_mesh(_water_arrays)
+	_water_arrays.clear()
 	water.material_override = _water_material
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
@@ -227,7 +308,7 @@ func _add_environment() -> void:
 	_sky_material = ShaderMaterial.new()
 	_sky_material.shader = SKY_SHADER
 	var sky := Sky.new()
-	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
 	sky.sky_material = _sky_material
 	_environment.sky = sky
 	_environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -254,28 +335,63 @@ func _apply_climate() -> void:
 		return
 	var season: int = ecosystem.season
 	var weather: int = ecosystem.weather
-	var tint: Color = [Color("#e5efcd"),Color("#f3f5d9"),Color("#dfbb83"),Color("#c0c4b8")][season]
-	_terrain_material.set_shader_parameter("season_tint",tint)
-	_terrain_material.set_shader_parameter("snow",0.88 if season==3 else 0.0)
-	_terrain_material.set_shader_parameter("wetness",0.84 if weather in [2,5] else 0.15 if weather==3 else 0.0)
-	_water_material.set_shader_parameter("storm",0.85 if weather==5 else 0.48 if weather==2 else 0.0)
-	_water_material.set_shader_parameter("reflection_tint",Color("#879cae") if weather in [1,2,3,4,5] else Color("#8bb5cd"))
+	var next := {
+		"tint": [Color("#e7eed2"), Color("#f1f2de"), Color("#bc985f"), Color("#b0b4a5")][season],
+		"leaf_loss": [0.30, 0.0, 0.42, 0.94][season],
+		"snow": maxf(0.72 if season == 3 else 0.0, 0.52 if weather == 4 else 0.0),
+		"wet": [0.0, 0.04, 0.82, 0.17, 0.14, 0.94][weather],
+		"storm": [0.0, 0.11, 0.58, 0.05, 0.12, 0.92][weather],
+		"water": Color("#80a4b8") if weather <= 1 else Color("#687d88"),
+		"sun": [0.87, 0.97, 0.78, 0.66][season] * [1.0, 0.78, 0.56, 0.61, 0.64, 0.40][weather],
+		"solar_color": Color("#e8f0fa") if season == 3 else Color("#fff0d5"),
+		"ambient": _profile.ambient * (0.70 if weather == 5 else 0.88),
+		"fog": _profile.fog * [0.28, 0.42, 0.60, 2.65, 0.65, 0.75][weather],
+		"fog_color": Color("#a7b9c4") if season == 3 else Color("#809591"),
+		"zenith": [Color("#3974a9"), Color("#597790"), Color("#526778"), Color("#708690"), Color("#637788"), Color("#354456")][weather],
+		"horizon": Color("#a2bbcb") if weather <= 1 else Color("#87969e"),
+		"cloud": [0.29, 0.66, 0.85, 0.74, 0.78, 0.94][weather],
+		"cloud_dark": [0.03, 0.20, 0.52, 0.31, 0.25, 0.79][weather],
+	}
+	if _climate_tween != null and _climate_tween.is_valid():
+		_climate_tween.kill()
+	if _climate_values.is_empty():
+		_blend_climate(1.0, next, next)
+		return
+	_climate_tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_climate_tween.tween_method(_blend_climate.bind(_climate_values.duplicate(), next), 0.0, 1.0, 5.0)
+
+func _blend_climate(weight: float, old: Dictionary, next: Dictionary) -> void:
+	for key in next:
+		_climate_values[key] = lerp(old[key], next[key], weight)
+	var c := _climate_values
+	_terrain_material.set_shader_parameter("season_tint", c.tint)
+	_terrain_material.set_shader_parameter("snow", c.snow)
+	_terrain_material.set_shader_parameter("wetness", c.wet)
+	_water_material.set_shader_parameter("storm", c.storm)
+	_water_material.set_shader_parameter("reflection_tint", c.water)
 	for type in _flora_materials:
-		var mat: StandardMaterial3D = _flora_materials[type]
-		mat.albedo_color = Color.WHITE if type in ["rock","pine"] else tint
-	var sun_factor: float = [1.0,0.76,0.52,0.66,0.66,0.40][weather]
-	_sun.light_energy = [0.90,1.00,0.83,0.72][season] * sun_factor
-	_sun.light_color = Color("#e9efff") if season==3 else Color("#fff2d8")
-	_environment.ambient_light_energy = _profile.ambient * (0.78 if weather==5 else 0.85)
-	# No global haze in clear or overcast conditions. Fog weather retains reduced fog.
-	_environment.fog_enabled = weather in [2,3,4,5]
-	_environment.fog_density = _profile.fog * [0.0,0.0,0.42,1.85,0.48,0.70][weather]
+		var mat: Material = _flora_materials[type]
+		var tint: Color = c.tint if type != "pine" else Color.WHITE.lerp(c.tint, 0.25)
+		if mat is ShaderMaterial:
+			mat.set_shader_parameter("season_tint", tint)
+			mat.set_shader_parameter("leaf_loss", c.leaf_loss * (0.11 if type == "pine" else 1.0))
+		elif type != "rock":
+			mat.albedo_color = tint
+	_sun.light_energy = c.sun
+	_sun.light_color = c.solar_color
+	_environment.ambient_light_energy = c.ambient
+	_environment.fog_enabled = true
+	_environment.fog_density = c.fog
 	_environment.fog_sky_affect = 0.0
-	_environment.fog_light_color = Color("#b0c0ce") if season==3 else Color("#a6b5b4")
-	_sky_material.set_shader_parameter("zenith",Color("#3d78b1") if weather==0 else Color("#637e96") if weather!=5 else Color("#3d4b60"))
-	_sky_material.set_shader_parameter("horizon",Color("#bacfdb") if weather==0 else Color("#acb9c1"))
-	_sky_material.set_shader_parameter("cloud_cover",[0.26,0.67,0.86,0.72,0.80,0.95][weather])
-	_sky_material.set_shader_parameter("cloud_dark",[0.02,0.21,0.53,0.32,0.25,0.82][weather])
+	_environment.fog_light_color = c.fog_color
+	_sky_material.set_shader_parameter("zenith", c.zenith)
+	_sky_material.set_shader_parameter("horizon", c.horizon)
+	_sky_material.set_shader_parameter("cloud_cover", c.cloud)
+	_sky_material.set_shader_parameter("cloud_dark", c.cloud_dark)
+
+func lightning(intensity: float) -> void:
+	if not _climate_values.is_empty():
+		_sun.light_energy = _climate_values.sun + 0.42 * intensity
 
 func advance_season_for_test() -> void:
 	ecosystem.next_season()
@@ -308,127 +424,139 @@ func _add_occluder() -> void:
 
 func _choose_visibility() -> void:
 	_visibility_queue.clear()
+	_terrain_updates.clear()
 	var span: float = world.config.chunk_metres
-	var frm := camera.get_frustum()
+	var frustum := camera.get_frustum()
 	var altitude := camera.global_position.y - focus.y
+	var reach := 1.0 - 0.14 * workload
 	for i in chunks.size():
 		var entry: Dictionary = chunks[i]
-		var origin: Vector2 = world.chunk_origin(entry.coordinate) + Vector2.ONE * span * 0.5
-		var center := Vector3(origin.x, world.height_at(origin.x, origin.y), origin.y)
+		var center: Vector3 = entry.centre
 		var distance := Vector2(center.x - focus.x, center.z - focus.z).length()
+		var eye_distance := camera.global_position.distance_to(center)
 		var visible := true
-		for plane in frm:
+		for plane in frustum:
 			if plane.distance_to(center) > span * 0.93 + 60.0:
 				visible = false
 				break
 		entry.range = distance
-		var new_step := 50
-		if visible and distance < _profile.detail * 1.65 and altitude < 1050.0:
-			new_step = 25
-		if visible and distance < _profile.detail and altitude < 600.0:
-			new_step = 10
-		if visible and distance < _profile.detail * 0.58 and altitude < 380.0:
-			new_step = _profile.near
-		entry.detail_wanted = new_step
-		if new_step == 50 and entry.detail != 50:
-			entry.ground.mesh = entry.coarse
-			entry.detail = 50
-		var eye_distance := camera.global_position.distance_to(center)
-		var vegetation := -1
-		if visible and eye_distance < _profile.trees + span * 0.6:
-			vegetation = 1 if eye_distance < _profile.grass + span * 0.60 else 0
-		entry.flora_wanted = vegetation
-		if entry.flora_mode != vegetation or entry.flora_refresh:
+		var step: int = entry.coarse_step
+		var detail: float = _profile.detail * reach
+		if visible and distance < detail * 1.45 + (35.0 if entry.detail_wanted <= 25 else 0.0) and altitude < 1000.0:
+			step = mini(step, 25)
+		if visible and distance < detail * 0.88 + (24.0 if entry.detail_wanted <= 10 else 0.0) and altitude < 550.0:
+			step = mini(step, 10)
+		if visible and distance < detail * 0.48 + (14.0 if entry.detail_wanted == 5 else 0.0) and altitude < 305.0:
+			step = mini(step, _profile.near)
+		entry.detail_wanted = step
+		if entry.detail != step:
+			_terrain_updates.append(i)
+		var mode := -1
+		if visible and eye_distance < _profile.trees * reach + span * 0.45 + (52.0 if entry.flora_wanted >= 0 else 0.0):
+			mode = 0
+			if eye_distance < minf(_profile.trees * 0.44, 690.0) * reach + (42.0 if entry.flora_wanted >= 1 else 0.0):
+				mode = 1
+			if eye_distance < (_profile.grass + span * 0.30) * reach + (30.0 if entry.flora_wanted == 2 else 0.0):
+				mode = 2
+		entry.flora_wanted = mode
+		if entry.flora_mode != mode or entry.flora_refresh:
 			_visibility_queue.append(i)
 	_visibility_queue.sort_custom(func(a: int, b: int): return chunks[a].range < chunks[b].range)
+	_terrain_updates.sort_custom(func(a: int, b: int): return chunks[a].range < chunks[b].range)
 
-func _populate_one() -> void:
+func _update_flora() -> void:
+	if _flora_job != -1 and WorkerThreadPool.is_task_completed(_flora_job):
+		WorkerThreadPool.wait_for_task_completion(_flora_job)
+		_flora_job = -1
+		_flora_lock.lock()
+		var result := _flora_result
+		_flora_result = {}
+		_flora_lock.unlock()
+		flora_cache.put(result.key, result.batches, result.bytes)
+		var chunk: Dictionary = chunks[result.key.x]
+		if result.key == _flora_key(result.key.x, chunk.flora_wanted):
+			_apply_flora(chunk, result.key.y, result.batches)
+			return
 	if _visibility_queue.is_empty():
 		return
-	var entry: Dictionary = chunks[_visibility_queue.pop_front()]
+	var index: int = _visibility_queue.front()
+	var entry: Dictionary = chunks[index]
 	var mode: int = entry.flora_wanted
-	if entry.flora_mode == mode and not entry.flora_refresh:
+	if mode == entry.flora_mode and not entry.flora_refresh:
+		_visibility_queue.pop_front()
 		return
+	if mode < 0:
+		_visibility_queue.pop_front()
+		_apply_flora(entry, mode, {})
+		return
+	var key := _flora_key(index, mode)
+	var stored: Variant = flora_cache.get_value(key)
+	if stored != null:
+		_visibility_queue.pop_front()
+		_apply_flora(entry, mode, stored)
+	elif _flora_job == -1:
+		_flora_job = WorkerThreadPool.add_task(_prepare_flora.bind(key, entry.coordinate, _profile.flora * (1.0 - 0.10 * workload)))
+		flora_build_count += 1
+
+func _flora_key(index: int, mode: int) -> Vector3i:
+	return Vector3i(index, mode, quality_index * 4 + workload)
+
+func _prepare_flora(key: Vector3i, coordinate: Vector2i, density: float) -> void:
+	var batches := Flora.prepare(world, coordinate, key.y, density)
+	var bytes := 0
+	for data: PackedFloat32Array in batches.values():
+		bytes += data.size() * 4
+	_flora_lock.lock()
+	_flora_result = {"key":key, "batches":batches, "bytes":bytes}
+	_flora_lock.unlock()
+
+func _apply_flora(entry: Dictionary, mode: int, instances: Dictionary) -> void:
 	entry.flora_refresh = false
 	entry.flora_mode = mode
 	for child in entry.flora.get_children():
 		entry.flora.remove_child(child)
 		child.queue_free()
-	if mode < 0:
-		return
-	var objects: Dictionary = world.natural_objects(entry.coordinate)
-	var origin: Vector2 = world.chunk_origin(entry.coordinate)
-	for type in TYPES:
-		if mode == 0 and type in ["grass", "herb", "reed"]:
-			continue
-		var locations: Array = objects[type]
-		var count := ceili(locations.size() * float(_profile.flora))
-		if count == 0:
-			continue
-		var look: Array = objects[type + "_look"]
-		# Dense nearby ground-cover rendering only; world resource records remain unchanged.
-		if mode == 1 and type == "grass":
-			var extra_locations: Array = []
-			var extra_looks: Array = []
-			var rng := RandomNumberGenerator.new()
-			rng.seed = int(world.map_seed) ^ (entry.coordinate.x*83492791) ^ (entry.coordinate.y*19349663) ^ 7291
-			var copies: int = [1,2,4,6][quality_index]
-			for i in count:
-				var source: Vector4 = locations[i]
-				extra_locations.append(source)
-				extra_looks.append(look[i])
-				for k in copies:
-					var angle := rng.randf_range(0,TAU)
-					var radius := sqrt(rng.randf())*4.5
-					var x := source.x+cos(angle)*radius
-					var z := source.z+sin(angle)*radius
-					if x < origin.x+0.2 or z < origin.y+0.2 or x >= origin.x+world.config.chunk_metres-0.2 or z >= origin.y+world.config.chunk_metres-0.2:
-						continue
-					if world.water_info(x,z).wet or world.normal_at(x,z).y < 0.82:
-						continue
-					extra_locations.append(Vector4(x,world.height_at(x,z)-0.05,z,source.w*rng.randf_range(0.64,1.16)))
-					extra_looks.append(Vector2(rng.randf_range(0,TAU),rng.randf_range(0.82,1.08)))
-			locations = extra_locations
-			look = extra_looks
-			count = locations.size()
+	for type in instances:
+		var buffer: PackedFloat32Array = instances[type]
 		var bundle := MultiMesh.new()
 		bundle.transform_format = MultiMesh.TRANSFORM_3D
 		bundle.use_colors = true
 		bundle.mesh = _prop_models[type][mode]
-		bundle.instance_count = count
-		for i in count:
-			var item: Vector4 = locations[i]
-			var appearance: Vector2 = look[i]
-			var basis := Basis(Vector3.UP, appearance.x).scaled(Vector3.ONE * item.w)
-			bundle.set_instance_transform(i, Transform3D(basis, Vector3(item.x - origin.x, item.y, item.z - origin.y)))
-			bundle.set_instance_color(i, Color(appearance.y, appearance.y, appearance.y))
+		bundle.instance_count = buffer.size() / 16
+		bundle.buffer = buffer
 		var batch := MultiMeshInstance3D.new()
 		batch.multimesh = bundle
 		batch.material_override = _flora_materials[type]
-		if mode == 0 or type in ["grass", "herb", "reed", "shrub"] or quality_index == 0 and type == "rock":
+		if mode != 2 or type in Flora.GROUND or type == "shrub" or quality_index == 0:
 			batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		batch.visibility_range_end = _profile.grass + world.config.chunk_metres if type in ["grass", "herb", "reed"] else _profile.trees + world.config.chunk_metres
 		entry.flora.add_child(batch)
 
 func _dispatch_lod() -> void:
 	if _lod_jobs.size() >= 2:
 		return
-	var best := -1
-	var distance := INF
-	for i in chunks.size():
-		var chunk: Dictionary = chunks[i]
-		if chunk.detail_wanted < 50 and chunk.detail != chunk.detail_wanted and not _lod_jobs.has(i) and chunk.range < distance:
-			best = i
-			distance = chunk.range
-	if best != -1:
-		var step: int = chunks[best].detail_wanted
-		var coordinate: Vector2i = chunks[best].coordinate
-		_lod_jobs[best] = WorkerThreadPool.add_task(_generate_lod.bind(best, coordinate, step))
+	while not _terrain_updates.is_empty():
+		var index: int = _terrain_updates.pop_front()
+		var entry: Dictionary = chunks[index]
+		var step: int = entry.detail_wanted
+		if step == entry.detail or _lod_jobs.has(index):
+			continue
+		if step == entry.coarse_step:
+			entry.ground.mesh = entry.coarse
+			entry.detail = step
+			return
+		var mesh: Variant = terrain_cache.get_value(Vector3i(index, step, 0))
+		if mesh != null:
+			entry.ground.mesh = mesh
+			entry.detail = step
+			return
+		_lod_jobs[index] = WorkerThreadPool.add_task(_generate_lod.bind(index, entry.coordinate, step))
+		lod_build_count += 1
+		return
 
 func _generate_lod(index: int, coordinate: Vector2i, step: int) -> void:
 	var data := Ground.build(world, coordinate, step)
 	_lod_lock.lock()
-	_lod_results[index] = {"step": step, "arrays": data}
+	_lod_results[index] = {"step":step, "arrays":data}
 	_lod_lock.unlock()
 
 func _receive_mesh() -> void:
@@ -442,15 +570,21 @@ func _receive_mesh() -> void:
 		var result: Dictionary = _lod_results[index]
 		_lod_results.erase(index)
 		_lod_lock.unlock()
+		var arrays: Array = result.arrays
+		var mesh := _make_mesh(arrays)
+		var bytes: int = arrays[Mesh.ARRAY_VERTEX].size() * 48 + arrays[Mesh.ARRAY_INDEX].size() * 4
+		terrain_cache.put(Vector3i(index, result.step, 0), mesh, bytes)
 		if chunks[index].detail_wanted == result.step:
-			chunks[index].ground.mesh = _make_mesh(result.arrays)
+			chunks[index].ground.mesh = mesh
 			chunks[index].detail = result.step
+		elif chunks[index].detail != chunks[index].detail_wanted:
+			_terrain_updates.push_front(index)
 		return
 
 func visible_chunk_count() -> int:
 	var result := 0
 	for chunk in chunks:
-		if chunk.flora_mode >= 0 or chunk.detail < 50:
+		if chunk.flora_mode >= 0 or chunk.detail < chunk.coarse_step:
 			result += 1
 	return result
 
@@ -458,7 +592,10 @@ func _exit_tree() -> void:
 	_lock.lock()
 	_stop = true
 	_lock.unlock()
+	_wake_worker.post()
 	if _thread.is_started():
 		_thread.wait_to_finish()
 	for job in _lod_jobs.values():
 		WorkerThreadPool.wait_for_task_completion(job)
+	if _flora_job != -1:
+		WorkerThreadPool.wait_for_task_completion(_flora_job)

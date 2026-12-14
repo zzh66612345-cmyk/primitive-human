@@ -46,7 +46,25 @@ if [[ "$kind" != apk ]]; then
   cp "$RUNNER_TEMP/resources.pck" "$work/resources.pck"
   python3 scripts/update/manifest.py payload "$version" "$RESOURCE_VERSION_CODE" pck "$BASE_VERSION" \
     "$base_url/$tag/resources.pck" "$work/resources.pck" "$work/pck.json"
-  jq -cs '{format:1,updates:(.[0].updates+.[1].updates)}' "$work/pck.json" "$work/apk.json" > "$work/payload.json"
+  if [[ -s "$RUNNER_TEMP/resource-index.json" ]]; then
+    cp "$RUNNER_TEMP/resource-index.json" "$work/resource-index.json"
+    inventory_hash=$(sha256sum "$work/resource-index.json" | cut -d' ' -f1)
+    jq -c --arg sha "$inventory_hash" '.updates[0].index_sha256 = $sha' "$work/pck.json" > "$work/pck-index.json"
+    mv "$work/pck-index.json" "$work/pck.json"
+    names+=(resource-index.json)
+  fi
+  entries=("$work/pck.json" "$work/apk.json")
+  if [[ -s "$RUNNER_TEMP/incremental.pck" && -s "$RUNNER_TEMP/incremental-from.txt" ]]; then
+    from=$(cat "$RUNNER_TEMP/incremental-from.txt")
+    patch="resources-from-$from.pck"
+    cp "$RUNNER_TEMP/incremental.pck" "$work/$patch"
+    python3 scripts/update/manifest.py payload "$version" "$RESOURCE_VERSION_CODE" pck "$BASE_VERSION" \
+      "$base_url/$tag/$patch" "$work/$patch" "$work/step.json"
+    jq -c --arg from "$from" '.updates[0].from = $from' "$work/step.json" > "$work/step-from.json"
+    entries+=("$work/step-from.json")
+    names+=("$patch")
+  fi
+  jq -cs '{format:1,updates:map(.updates)|add}' "${entries[@]}" > "$work/payload.json"
   names+=(resources.pck)
 else
   cp "$work/apk.json" "$work/payload.json"

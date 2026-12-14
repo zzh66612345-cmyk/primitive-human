@@ -2,15 +2,19 @@ extends Control
 
 signal returned
 
+const Catalog := preload("res://src/map/map_catalog.gd")
 const Stream := preload("res://src/map/world_stream.gd")
 const CameraInput := preload("res://src/map/strategy_camera.gd")
 const Quality := preload("res://src/map/quality.gd")
 const DisplayPrefs := preload("res://src/ui/display_settings.gd")
+const Policy := preload("res://src/map/performance_policy.gd")
 const FrameStats := preload("res://src/map/frame_stats.gd")
 const VisualTheme := preload("res://src/ui/theme.gd")
 const Modal := preload("res://src/ui/modal.gd")
 
 var seed_value := 0
+var map_id := ""
+var map_settings: Resource
 var quality_index := 1
 var world_view: SubViewport
 var stream: Node3D
@@ -41,6 +45,16 @@ var frame_stats := FrameStats.new()
 var _performance_details := false
 var _status_age := 0.0
 var _overlay_age := 0.0
+var _suspended := false
+var _precip_visible := false
+var _rain_alpha := 0.0
+var _snow_alpha := 0.0
+var _lightning := 0.0
+var _particles := PackedVector3Array()
+var _policy := Policy.new()
+var _policy_age := 0.0
+var _thermal_age := 0.0
+var _perf_log_age := 0.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -48,9 +62,15 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	quality_index = GameRuntime.settings.values.quality
 	display_prefs = DisplayPrefs.read()
-	DisplayPrefs.apply_cap(display_prefs)
+	_policy.poll_native()
+	_policy.update(display_prefs, -1.0)
+	_policy.apply_cap()
 	GameRuntime.set_scene("3D 自然地图")
 	_make_view()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 45673
+	for i in 112:
+		_particles.append(Vector3(rng.randf(), rng.randf(), rng.randf_range(0.50, 1.35)))
 	_make_hud()
 	_make_loading()
 	stream.generation_progress.connect(_progress)
@@ -60,7 +80,7 @@ func _ready() -> void:
 	get_window().size_changed.connect(_view_size)
 	_select_quality(quality_index, false)
 	_view_size()
-	stream.begin.call_deferred(seed_value, quality_index)
+	stream.begin.call_deferred(seed_value, quality_index, map_settings)
 
 func _make_view() -> void:
 	world_view = SubViewport.new()
@@ -84,6 +104,7 @@ func _make_view() -> void:
 	species_marker.draw.connect(_draw_species)
 	add_child(species_marker)
 	stream = Stream.new()
+	stream.workload = _policy.workload
 	world_view.add_child(stream)
 	camera = Camera3D.new()
 	camera.current = true
@@ -244,7 +265,7 @@ func _select_quality(index: int, persist := true) -> void:
 
 func _view_size() -> void:
 	var pixels := DisplayPrefs.window_pixels(Vector2i(size))
-	var render_size := DisplayPrefs.render_pixels(pixels,int(display_prefs.get("scale",0)))
+	var render_size := DisplayPrefs.render_pixels(pixels, _policy.scale_index)
 	if world_view.size != render_size:
 		world_view.size = render_size
 
@@ -254,9 +275,11 @@ func _progress(fraction: float, message: String) -> void:
 
 func _world_ready(_elapsed: int) -> void:
 	controller = CameraInput.new(stream.world, camera)
-	world_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	world_view.render_target_update_mode = SubViewport.UPDATE_DISABLED if _suspended else SubViewport.UPDATE_ALWAYS
 	stream.camera = camera
 	load_screen.hide()
+	if not map_id.is_empty() and Catalog.remember(map_id) != OK:
+		GameRuntime.log_event("WARN", "存档", "无法保存继续游戏的地图标记")
 	GameRuntime.log_event("INFO", "地图摄像机", "战略摄像机与地图边界已启用")
 
 func _generation_error(reason: String) -> void:
@@ -273,19 +296,43 @@ func _return() -> void:
 	returned.emit()
 	queue_free()
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_RESUMED:
+		_set_suspended(what == NOTIFICATION_APPLICATION_PAUSED)
+
+func _set_suspended(value: bool) -> void:
+	_suspended = value
+	if not is_instance_valid(stream):
+		return
+	stream.set_suspended(value)
+	world_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if controller != null and not value else SubViewport.UPDATE_DISABLED
+	if controller != null:
+		controller.cancel_touch()
+	_blocked_touches.clear()
+	frame_stats.reset_clock()
+	if not value:
+		_thermal_age = 0.0
+
 func _process(delta: float) -> void:
+	if _suspended:
+		return
 	var keys: Array[String] = []
 	if controller == null:
 		keys.append("阶段/加载")
 		frame_stats.record(Time.get_ticks_usec(),keys)
+		_step_policy(delta, false)
 		return
 	var moving: bool = controller.centre.distance_squared_to(controller.desired_centre)>0.04 or absf(controller.distance-controller.desired_distance)>0.2 or absf(angle_difference(controller.yaw,controller.desired_yaw))>0.005 or absf(controller.pitch-controller.desired_pitch)>0.005
+	if absf(controller.distance - controller.desired_distance) > 0.35:
+		keys.append("阶段/放大" if controller.desired_distance < controller.distance else "阶段/缩小")
 	keys.append("阶段/移动" if moving else "阶段/静止")
+	keys.append("运行")
 	keys.append("画质/"+str(Quality.NAMES[quality_index]))
 	if stream.ecosystem != null:
 		keys.append("季节/"+str(stream.ecosystem.SEASONS[stream.ecosystem.season]))
 		keys.append("天气/"+str(stream.ecosystem.WEATHERS[stream.ecosystem.weather]))
 	frame_stats.record(Time.get_ticks_usec(),keys)
+	_step_policy(delta, true)
 	controller.update(delta,size.y)
 	if stream.ecosystem != null:
 		_status_age -= delta
@@ -295,10 +342,25 @@ func _process(delta: float) -> void:
 			_status_age = 0.5
 			climate_label.text = stream.ecosystem.clock_text()+"\n"+stream.ecosystem.weather_text()+"\n%d FPS / %d" % [Engine.get_frames_per_second(),Engine.max_fps]
 		if _overlay_age <= 0.0:
-			_overlay_age = 1.0/30.0
-			weather_overlay.queue_redraw()
-			species_marker.queue_redraw()
-	stream.focus = Vector3(controller.centre.x, stream.world.height_at(controller.centre.x, controller.centre.y), controller.centre.y)
+			_overlay_age = 1.0 / (24.0 if quality_index > 0 else 15.0)
+			var weather: int = stream.ecosystem.weather
+			_rain_alpha = move_toward(_rain_alpha, 1.0 if weather in [2, 5] else 0.0, 0.045)
+			_snow_alpha = move_toward(_snow_alpha, 1.0 if weather == 4 else 0.0, 0.035)
+			var strike := 0.0
+			if weather == 5:
+				var storm_clock := fposmod(_precip_time + posmod(seed_value, 100) * 0.08, 13.4)
+				strike = maxf(0.0, 1.0 - absf(storm_clock - 2.14) * 6.5)
+				strike = maxf(strike, 0.53 - absf(storm_clock - 2.73) * 4.0)
+			if strike > 0.0 or _lightning > 0.0:
+				stream.lightning(strike)
+			_lightning = strike
+			var precip := _rain_alpha > 0.0 or _snow_alpha > 0.0
+			if precip or _precip_visible:
+				weather_overlay.queue_redraw()
+			_precip_visible = precip
+			if _show_species:
+				species_marker.queue_redraw()
+	stream.focus = Vector3(controller.centre.x, controller.ground_elevation, controller.centre.y)
 	_hud_age -= delta
 	if diagnostics.is_visible_in_tree() and _hud_age <= 0.0:
 		_hud_age = 0.5
@@ -313,16 +375,46 @@ func _process(delta: float) -> void:
 			camera.position.y, seed_value, stream.world.config.GENERATOR_VERSION, stream.elapsed_ms / 1000.0,
 			stream.chunks.size(), stream.world.side * stream.world.side, stream.visible_chunk_count(), memory_text]
 
+func _step_policy(delta: float, running: bool) -> void:
+	_thermal_age -= delta
+	_policy_age -= delta
+	_perf_log_age -= delta
+	if _thermal_age <= 0.0:
+		_thermal_age = 10.0
+		var previous: int = _policy.thermal_status
+		_policy.poll_native()
+		if previous != _policy.thermal_status:
+			GameRuntime.log_event("INFO", "性能", "安卓系统热状态 " + _policy.thermal_text())
+	if _policy_age <= 0.0:
+		_policy_age = 4.0
+		if _policy.update(display_prefs, frame_stats.recent_mean() if running else -1.0):
+			_policy.apply_cap()
+			if stream.world != null:
+				stream.set_workload(_policy.workload)
+			else:
+				stream.workload = _policy.workload
+			_view_size()
+			GameRuntime.log_event("INFO", "性能", "系统热状态 %s，帧率上限 %d，地图 %s" % [_policy.thermal_text(), _policy.cap, str(world_view.size)])
+	if running and _perf_log_age <= 0.0:
+		_perf_log_age = 60.0
+		GameRuntime.log_event("INFO", "性能", _performance_summary())
+
 func _performance_summary() -> String:
 	var pixels := DisplayPrefs.window_pixels(Vector2i(size))
 	var result := "实时 %d FPS · 上限 %d FPS · %s画质\n" % [Engine.get_frames_per_second(),Engine.max_fps,Quality.NAMES[quality_index]]
 	result += "窗口 %d×%d · 渲染 %d×%d · %s\n" % [pixels.x,pixels.y,world_view.size.x,world_view.size.y,DisplayPrefs.refresh_text()]
-	result += "阶段平均 FPS： "+frame_stats.line("阶段/",["加载","静止","移动"])+"\n"
+	result += "阶段平均 FPS： "+frame_stats.line("阶段/",["加载","静止","移动","放大","缩小"])+"\n"
 	result += "画质平均 FPS： "+frame_stats.line("画质/",Quality.NAMES)+"\n"
 	result += "季节平均 FPS： "+frame_stats.line("季节/",["春季","夏季","秋季","冬季"])+"\n"
 	result += "天气平均 FPS： "+frame_stats.line("天气/",["晴天","多云","下雨"])+"\n"
 	result += "                 "+frame_stats.line("天气/",["雾天","下雪","雷雨"])+"\n"
-	result += "绘制调用 %d · 图元 %d" % [int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))]
+	result += frame_stats.window_text() + "\n"
+	var memory := String.humanize_size(_policy.memory_kib * 1024) if _policy.memory_kib > 0 else "不可用"
+	result += "热状态 %s · 应用 PSS %s · 地图加载 %.2f 秒\n" % [_policy.thermal_text(), memory, stream.elapsed_ms / 1000.0]
+	result += "地图绘制 %d · 图元 %d" % [
+		world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME),
+		world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)]
+	result += " · 区块缓存 %d 次命中" % [stream.terrain_cache.hits + stream.flora_cache.hits]
 	return result
 
 func _locate_species(index: int) -> void:
@@ -380,23 +472,27 @@ func _draw_species() -> void:
 func _draw_precipitation() -> void:
 	if stream == null or stream.ecosystem == null:
 		return
-	var weather: int = stream.ecosystem.weather
-	if weather not in [2,4,5]:
-		return
-	var snow := weather == 4
-	var count: int = [32,56,86,120][quality_index]
-	if weather==5:
-		count += 22
 	var area := weather_overlay.size
-	if area.x <= 0 or area.y <= 0:
+	if area.x <= 0.0 or area.y <= 0.0:
 		return
-	for i in count:
-		var x := fposmod(i * 137.51 + _precip_time * (18.0 if snow else -96.0), area.x)
-		var y := fposmod(i * 83.71 + _precip_time * (39.0 if snow else 480.0), area.y)
+	if _lightning > 0.0:
+		weather_overlay.draw_rect(Rect2(Vector2.ZERO, area), Color(0.78, 0.85, 1.0, _lightning * 0.18))
+	var snow := _snow_alpha > _rain_alpha
+	var alpha := maxf(_snow_alpha, _rain_alpha)
+	if alpha <= 0.0:
+		return
+	var count := int([24, 42, 65, 90][quality_index] / (1.0 + _policy.workload * 0.45))
+	if stream.ecosystem.weather == 5:
+		count += 16
+	for i in mini(count, _particles.size()):
+		var particle := _particles[i]
+		var x := fposmod(particle.x * area.x + _precip_time * (11.0 if snow else -61.0) * particle.z, area.x)
+		var y := fposmod(particle.y * area.y + _precip_time * (34.0 if snow else 475.0) * particle.z, area.y)
 		if snow:
-			weather_overlay.draw_circle(Vector2(x + sin(_precip_time+i)*8.0,y), 1.4 + fposmod(i,2.2), Color(0.91,0.95,1.0,0.72))
+			weather_overlay.draw_circle(Vector2(x + sin(_precip_time + i) * 9.0, y), particle.z * 2.2, Color(0.89, 0.94, 1.0, alpha * 0.60))
 		else:
-			weather_overlay.draw_line(Vector2(x,y), Vector2(x-5,y+19), Color(0.69,0.79,0.87,0.41),1.1,true)
+			weather_overlay.draw_line(Vector2(x, y), Vector2(x - 4.0 * particle.z, y + 15.0 * particle.z),
+				Color(0.69, 0.79, 0.87, 0.33 * alpha * particle.z), 1.0, true)
 
 func _input(event: InputEvent) -> void:
 	if controller == null:
@@ -412,7 +508,7 @@ func _input(event: InputEvent) -> void:
 		controller.mouse(event)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if controller == null or dialog.visible or not _blocked_touches.is_empty():
+	if _suspended or controller == null or dialog.visible or not _blocked_touches.is_empty():
 		return
 	var handled := false
 	if event is InputEventScreenTouch and event.pressed:

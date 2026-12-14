@@ -5,18 +5,20 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.size()!=1:
+	if args.size() != 1 and args.size() != 3:
 		quit(1)
 		return
+	var base := args[1] if args.size() == 3 else "V0.8"
+	var target := args[2] if args.size() == 3 else "V0.8.1"
 	var before: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://updates/content.json"))
-	if before.version!="V0.8" or not ProjectSettings.load_resource_pack(args[0],true):
+	if before.version != base or not ProjectSettings.load_resource_pack(args[0],true):
 		quit(2)
 		return
 	var after: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://updates/content.json"))
 	var prefs: Script = load("res://src/ui/display_settings.gd")
 	var stats: Script = load("res://src/map/frame_stats.gd")
 	var packed: PackedScene = load("res://src/ui/menu.tscn")
-	if after.version!="V0.8.1" or prefs==null or stats==null or packed==null:
+	if after.version != target or prefs==null or stats==null or packed==null:
 		quit(3)
 		return
 	var menu := packed.instantiate()
@@ -36,5 +38,5 @@ func _run() -> void:
 	if not caps_found or Engine.max_fps!=120:
 		quit(5)
 		return
-	print("PASS V0.8.1 published APK patch mount and menu")
+	print("PASS ", target, " published APK patch mount and menu")
 	quit()

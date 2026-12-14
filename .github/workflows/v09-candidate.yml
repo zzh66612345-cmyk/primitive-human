@@ -1,0 +1,63 @@
+name: V0.9 candidate validation
+
+on:
+  push:
+    branches: [development-v09]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Android and Godot
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdkmanager --install "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          export XDG_DATA_HOME="$RUNNER_TEMP/godot-data" XDG_CONFIG_HOME="$RUNNER_TEMP/godot-config"
+          bash scripts/android/install-godot.sh
+          mkdir -p "$XDG_CONFIG_HOME/godot"
+          cat > "$XDG_CONFIG_HOME/godot/editor_settings-4.7.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          SETTINGS
+          printf '%s\n' "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          printf 'JAVA_HOME=%s\nXDG_DATA_HOME=%s\nXDG_CONFIG_HOME=%s\nANDROID_BUILD_TOOLS=%s\n' \
+            "$JAVA_HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+      - name: Run headless regression and signed delta tests
+        run: |
+          set -euo pipefail
+          python3 scripts/map/fetch_surface_maps.py
+          godot --headless --editor --import
+          bash scripts/android/test-v09.sh "$RUNNER_TEMP/v09" headless
+      - name: Render six maps, weather and selection
+        run: xvfb-run -a -s "-screen 0 1280x720x24" bash scripts/android/test-v09.sh "$RUNNER_TEMP/v09" graphical
+      - name: Export actual Android candidate
+        run: |
+          set -euo pipefail
+          sed -i 's/^package\/signed=.*/package\/signed=false/' export_presets.cfg
+          godot --headless --export-release Android "$RUNNER_TEMP/candidate.apk"
+          bash scripts/android/add-installer.sh "$RUNNER_TEMP/candidate.apk"
+          "$ANDROID_BUILD_TOOLS/aapt" dump badging "$RUNNER_TEMP/candidate.apk" > "$RUNNER_TEMP/v09/android-badging.txt"
+          grep -F "package: name='com.zzh66612345.primitivehuman' versionCode='11' versionName='V0.9'" "$RUNNER_TEMP/v09/android-badging.txt"
+      - name: Save actual validation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: v09-validation
+          path: ${{ runner.temp }}/v09
+          if-no-files-found: warn

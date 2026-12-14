@@ -27,6 +27,8 @@ var weather := 0
 var temperature := 12
 var _weather_slot := -1
 var _render_age := 0.0
+var _distant_age := 0.0
+var _simulation_reach := 400.0
 var _focus := Vector3.ZERO
 var _quality := 1
 var _rng := RandomNumberGenerator.new()
@@ -72,6 +74,8 @@ func start(data: RefCounted) -> void:
 		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(batch)
 		batches[kind] = bundle
+	if world.config.profile_id == "north":
+		day = 94.0
 	_refresh_climate(true)
 	_render()
 	GameRuntime.log_event("INFO", "自然生态", "已生成12类物种，数量 %d；地形种子 %d" % [total_count(), world.map_seed])
@@ -151,7 +155,9 @@ func summary_text() -> String:
 	return "\n".join(lines)
 
 func clock_text() -> String:
-	return "第%d年 · %s 第%d天" % [floori(day / 120.0) + 1, SEASONS[season], posmod(floori(day), DAYS_PER_SEASON) + 1]
+	var year_days := _year_days()
+	var day_in_season := fposmod(day, year_days) - season * DAYS_PER_SEASON
+	return "第%d年 · %s 第%d天" % [floori(day / year_days) + 1, SEASONS[season], floori(day_in_season) + 1]
 
 func weather_text() -> String:
 	return "%s · %d°C" % [WEATHERS[weather], temperature]
@@ -174,27 +180,37 @@ func set_day(value: float) -> void:
 	_refresh_climate(true)
 	_render_age = 0.0
 
+func _year_days() -> float:
+	return 3.0 * DAYS_PER_SEASON + world.config.winter_days
+
 func next_season() -> void:
-	set_day((floori(day / DAYS_PER_SEASON) + 1) * DAYS_PER_SEASON)
+	var year_days := _year_days()
+	var first := floorf(day / year_days) * year_days
+	set_day(first + (year_days if season == 3 else (season + 1) * DAYS_PER_SEASON))
 
 func next_weather() -> void:
 	# Move to the next deterministic weather interval (test control).
 	set_day((floori(day * 4.0) + 1) / 4.0)
 
-func advance(delta: float, focus_position: Vector3, tier: int) -> bool:
+func advance(delta: float, focus_position: Vector3, tier: int, workload := 0) -> bool:
 	_focus = focus_position
 	_quality = tier
 	day += delta * speed / DAY_SECONDS
 	var changed := _refresh_climate()
 	_render_age += delta
-	if _render_age >= 0.16:
-		_move_animals(minf(_render_age, 0.5) * speed)
+	_distant_age += delta
+	_simulation_reach = 425.0 - workload * 52.0
+	if _render_age >= 0.20 + workload * 0.06:
+		_move_animals(minf(_render_age, 1.0) * speed, true)
 		_render_age = 0.0
 		_render()
+	if _distant_age >= 1.25 + workload * 0.4:
+		_move_animals(_distant_age * speed, false)
+		_distant_age = 0.0
 	return changed
 
 func _refresh_climate(force := false) -> bool:
-	var next := posmod(floori(day / DAYS_PER_SEASON), 4)
+	var next := mini(3, floori(fposmod(day, _year_days()) / DAYS_PER_SEASON))
 	var slot := floori(day * 4.0)
 	if not force and slot == _weather_slot and season == next:
 		return false
@@ -205,7 +221,7 @@ func _refresh_climate(force := false) -> bool:
 	r.seed = int(world.map_seed) ^ (slot * 19349663) ^ 82671
 	var choices: Array = [[0,0,1,1,2,2,3,5], [0,0,0,1,2,5,5], [0,1,1,2,2,3,5], [0,1,1,3,4,4,4]][season]
 	weather = int(choices[r.randi_range(0, choices.size() - 1)])
-	temperature = int([13, 25, 10, -4][season]) + r.randi_range(-3, 4)
+	temperature = int([13, 25, 10, -4][season]) + r.randi_range(-3, 4) + world.config.temperature_offset
 	if weather == 4:
 		temperature = mini(0, temperature)
 	if season_changed:
@@ -215,7 +231,7 @@ func _refresh_climate(force := false) -> bool:
 	GameRuntime.log_event("INFO", "季节天气", clock_text() + " · " + weather_text())
 	return true
 
-func _move_animals(dt: float) -> void:
+func _move_animals(dt: float, nearby: bool) -> void:
 	if dt <= 0.0:
 		return
 	var factor := 0.48 if season == 3 else 1.0
@@ -225,6 +241,9 @@ func _move_animals(dt: float) -> void:
 		var pace: float = {"cow":0.55,"sheep":0.65,"pig":0.75,"dog":1.15,"wolf":1.25,"rabbit":0.9,"fish":0.55}[kind]
 		for item in records[kind]:
 			var p: Vector3 = item.position
+			var close := Vector2(p.x - _focus.x, p.z - _focus.z).length_squared() <= _simulation_reach * _simulation_reach
+			if close != nearby:
+				continue
 			var heading: float = item.heading + sin(day * 7.0 + float(item.phase)) * 0.21 * dt
 			var step := Vector3(sin(heading), 0.0, cos(heading)) * minf(dt * pace * factor, 4.0)
 			var q := p + step

@@ -1,6 +1,6 @@
 extends SceneTree
 
-const Config := preload("res://src/map/map_config.gd")
+const Catalog := preload("res://src/map/map_catalog.gd")
 const World := preload("res://src/map/world_data.gd")
 const Ground := preload("res://src/map/terrain_mesh.gd")
 const Nature := preload("res://src/map/nature_meshes.gd")
@@ -25,9 +25,8 @@ func _run() -> void:
 	root.add_child(menu)
 	await process_frame
 	menu.main_panel.get_child(1).pressed.emit()
-	expect(menu.map_setup.visible and menu.seed_entry.text.is_valid_int(), "new game opens themed map creation")
-	menu.seed_entry.text = "128304"
-	menu._create_map()
+	expect(menu.map_setup.visible and menu.map_setup.cards.size() == 6, "new game opens six real map previews")
+	menu.map_setup.confirm_button.pressed.emit()
 	var page: Control
 	for child in root.get_children():
 		if child.get("seed_value") == 128304:
@@ -81,10 +80,10 @@ func _run() -> void:
 		eco.set_day(0.0)
 		eco.speed = 1.0
 	var population: Array = world.populations.duplicate(true)
-	var clone := World.new(Config.new(), 128304)
+	var clone := World.new(Catalog.settings("valley"), 128304)
 	clone.generate(func(_fraction: float): pass)
 	expect(world.heights == clone.heights and world.populations == clone.populations, "same seed and generator reproduce terrain and ecology")
-	var other := World.new(Config.new(), 128305)
+	var other := World.new(Catalog.settings("valley"), 128305)
 	other.generate(func(_fraction: float): pass)
 	expect(world.heights != other.heights, "different seeds generate different terrain")
 	var last := INF

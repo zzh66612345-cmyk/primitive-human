@@ -66,6 +66,17 @@ jobs:
             kind=hybrid
           fi
           python3 scripts/update/release_guard.py "$version" "$kind" "$base_version"
+          if [[ "$version" == V0.9 ]]; then
+            request=.github/release-requests/V0.9.json
+            [[ "$(jq -er '.version' "$request")" == "$version" ]]
+            [[ "$(jq -er '.approval' "$request")" == release-v09 ]]
+            tested=$(jq -er '.tested_commit | select(test("^[a-f0-9]{40}$"))' "$request")
+            preview=$(jq -er '.preview_run | numbers' "$request")
+            git merge-base --is-ancestor "$tested" HEAD
+            git diff --quiet "$tested" HEAD -- project.godot export_presets.cfg updates src assets android_bridge scripts tests .github/workflows
+            gh run view "$preview" -R "$GITHUB_REPOSITORY" --json conclusion,headBranch,headSha,workflowName |
+              jq -e --arg sha "$tested" '.conclusion=="success" and .headSha==$sha and .headBranch=="development-v09" and .workflowName=="V0.9 candidate validation"'
+          fi
           resource_code=$(bash scripts/android/version.sh "$base_version" pck)
           base_apk="$base_version"
           if [[ "$kind" == pck && "$base_version" == V0.2 ]]; then
@@ -220,6 +231,10 @@ jobs:
           godot --headless --export-release Android "$RUNNER_TEMP/unsigned.apk"
           bash scripts/android/add-installer.sh "$RUNNER_TEMP/unsigned.apk"
 
+      - name: V0.9 正式构建回归验收
+        if: env.VERSION == 'V0.9'
+        run: bash scripts/android/test-v09.sh "$RUNNER_TEMP/v09-release" headless
+
       - name: V0.8 地图图形渲染验收
         if: env.VERSION == 'V0.8'
         run: |
@@ -299,15 +314,26 @@ jobs:
           bash scripts/android/verify-apk.sh "$RUNNER_TEMP/base.apk" "$BASE_VERSION" "$(bash scripts/android/version.sh "$BASE_APK_RELEASE")"
           godot --headless --editor --import
           godot --headless --export-pack Android "$RUNNER_TEMP/target.zip"
-          python3 scripts/update/delta.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/target.zip" "$RUNNER_TEMP/changed.zip"
+          args=()
+          if [[ "$(printf '%s\n' V0.9 "$BASE_VERSION" | sort -V | head -1)" == V0.9 ]]; then
+            args+=(--index "$RUNNER_TEMP/resource-index.json")
+            bash scripts/update/prepare-incremental.sh
+            if [[ -s "$RUNNER_TEMP/incremental-from.txt" ]]; then
+              args+=(--previous "$RUNNER_TEMP/previous-resource-index.json" --incremental "$RUNNER_TEMP/incremental.zip")
+            fi
+          fi
+          python3 scripts/update/delta.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/target.zip" "$RUNNER_TEMP/changed.zip" "${args[@]}"
+          if [[ -s "$RUNNER_TEMP/incremental.zip" ]]; then
+            godot --headless --script scripts/update/pack_delta.gd -- "$RUNNER_TEMP/incremental.zip" "$RUNNER_TEMP/incremental.pck"
+          fi
           godot --headless --script scripts/update/pack_delta.gd -- "$RUNNER_TEMP/changed.zip" "$RUNNER_TEMP/resources.pck"
           ls -l "$RUNNER_TEMP/resources.pck"
           # Use only actual published APK resources; inject an isolated test runner.
           python3 scripts/update/apk_test_pack.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/base-test.zip" tests/v081_release_mount.gd
           mkdir -p "$RUNNER_TEMP/v081-test-data"
           cd "$RUNNER_TEMP"
-          XDG_DATA_HOME="$RUNNER_TEMP/v081-test-data" timeout 90 godot --headless --main-pack "$RUNNER_TEMP/base-test.zip" --script res://v081_release_mount.gd -- "$RUNNER_TEMP/resources.pck" 2>&1 | tee "$RUNNER_TEMP/v081-mount.log"
-          grep -F 'PASS V0.8.1 published APK patch mount and menu' "$RUNNER_TEMP/v081-mount.log"
+          XDG_DATA_HOME="$RUNNER_TEMP/v081-test-data" timeout 90 godot --headless --main-pack "$RUNNER_TEMP/base-test.zip" --script res://v081_release_mount.gd -- "$RUNNER_TEMP/resources.pck" "$BASE_VERSION" "$VERSION" 2>&1 | tee "$RUNNER_TEMP/v081-mount.log"
+          grep -F "PASS $VERSION published APK patch mount and menu" "$RUNNER_TEMP/v081-mount.log"
           if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/v081-mount.log"; then exit 1; fi
 
 

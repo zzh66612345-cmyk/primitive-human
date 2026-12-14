@@ -39,8 +39,10 @@ func _init(settings: Resource, seed_value: int) -> void:
 	_phase = float(posmod(seed_value, 983)) / 983.0 * TAU
 	_lake_z = half * (0.30 + sin(_phase) * 0.10)
 
-func generate(report: Callable) -> void:
+func generate(report: Callable, permitted := Callable()) -> bool:
 	for row in axis_samples:
+		if row % 12 == 0 and permitted.is_valid() and not permitted.call():
+			return false
 		var z: float = row * config.sample_metres - half
 		for column in axis_samples:
 			var x: float = column * config.sample_metres - half
@@ -49,9 +51,12 @@ func generate(report: Callable) -> void:
 			report.call(0.62 * (row + 1) / axis_samples)
 	_place_cave()
 	for z in side:
+		if permitted.is_valid() and not permitted.call():
+			return false
 		for x in side:
 			populations.append(_grow_chunk(Vector2i(x, z)))
 		report.call(0.62 + 0.38 * (z + 1) / side)
+	return true
 
 func chunk_origin(index: Vector2i) -> Vector2:
 	return Vector2(index) * config.chunk_metres - Vector2(half, half)
@@ -60,7 +65,11 @@ func river(z: float) -> Dictionary:
 	var bend := 104.0 * sin(z * 0.0044 + _phase) + 41.0 * sin(z * 0.011 - _phase * 0.47) + z * 0.11
 	var lake_z := (z - _lake_z) / float(config.lake_radius.y)
 	var bank := float(config.river_half_width) + 5.4 * sin(z * 0.018 + _phase) + 3.8 * cos(z * 0.031)
-	var lake: float = config.lake_radius.x * sqrt(maxf(0.0, 1.0 - lake_z * lake_z))
+	var profile_curve := 1.0
+	if not config.profile_id.is_empty():
+		profile_curve = 0.87 + 0.17 * sin(z * 0.009 + _phase) + 0.09 * cos(z * 0.017 - _phase)
+		bend += 25.0 * sin(z * 0.0021 + _phase * 2.0)
+	var lake: float = config.lake_radius.x * sqrt(maxf(0.0, 1.0 - lake_z * lake_z)) * profile_curve
 	var left := maxf(bank, lake * (0.91 + 0.11 * sin(z * 0.027)))
 	var right := maxf(bank, lake * (1.13 + 0.16 * cos(z * 0.021)))
 	# The lake reach is level. The two adjoining reaches descend monotonically.
@@ -68,17 +77,38 @@ func river(z: float) -> Dictionary:
 	var fall := maxf(0.0, d - config.lake_radius.y) - maxf(0.0, -d - config.lake_radius.y)
 	return {"x": bend, "left": left, "right": right, "level": 26.0 - fall * 0.020, "lake": lake}
 
+func tributary(z: float, primary: Dictionary = {}) -> Dictionary:
+	const MEET := -30.0
+	if not config.has_tributary or z > MEET:
+		return {}
+	if primary.is_empty():
+		primary = river(z)
+	var distance := MEET - z
+	var separation := 0.63 * distance + sin(distance * 0.010) * 32.0 * smoothstep(0.0, 115.0, distance)
+	var width := 13.5 + 3.2 * sin(z * 0.018 + _phase) + 2.2 * cos(z * 0.008)
+	width *= lerpf(0.62, 1.0, smoothstep(0.0, 180.0, separation))
+	return {"x":primary.x - separation, "left":width * 0.88, "right":width * 1.12, "level":primary.level, "lake":0.0}
+
+func shore_distance(x: float, reach: Dictionary) -> float:
+	return maxf(reach.x - reach.left - x, x - reach.x - reach.right)
+
 func bank_distance(x: float, z: float) -> float:
-	var stream := river(z)
-	return maxf(stream.x - stream.left - x, x - stream.x - stream.right)
+	var primary := river(z)
+	var distance := shore_distance(x, primary)
+	var tributary_reach := tributary(z, primary)
+	return minf(distance, shore_distance(x, tributary_reach)) if not tributary_reach.is_empty() else distance
 
 func water_info(x: float, z: float) -> Dictionary:
 	var stream := river(z)
-	var distance := maxf(stream.x - stream.left - x, x - stream.x - stream.right)
+	var distance := shore_distance(x, stream)
+	var branch := tributary(z, stream)
+	if not branch.is_empty() and shore_distance(x, branch) < distance:
+		distance = shore_distance(x, branch)
+		stream = branch
 	var ground := height_at(x, z)
 	var submerged: bool = distance <= 0.0 and ground < stream.level
-	return {"wet": submerged, "kind": ("湖泊" if stream.lake > 30.0 else "河流") if submerged else ("湿地" if distance < 22.0 else "陆地"),
-		"level": stream.level, "depth": maxf(0.0, stream.level - ground) if submerged else 0.0, "bank_distance": distance, "flow": Vector2(0.0, 1.0)}
+	return {"wet":submerged, "kind":("湖泊" if stream.lake > 30.0 else "河流") if submerged else ("湿地" if distance < 22.0 else "陆地"),
+		"level":stream.level, "depth":maxf(0.0, stream.level - ground) if submerged else 0.0, "bank_distance":distance, "flow":Vector2(0.0, 1.0)}
 
 func height_at(x: float, z: float) -> float:
 	var stride := float(config.sample_metres)
@@ -119,7 +149,10 @@ func ground_colour(x: float, z: float, h: float, normal_y: float) -> Color:
 
 func _shape(x: float, z: float) -> float:
 	var stream := river(z)
-	var outside := maxf(stream.x - stream.left - x, x - stream.x - stream.right)
+	var outside := shore_distance(x, stream)
+	var branch := tributary(z, stream)
+	if not branch.is_empty():
+		outside = minf(outside, shore_distance(x, branch))
 	var wave := _noise.get_noise_2d(x, z)
 	var fine := _fine.get_noise_2d(x, z)
 	var nx := x / half
@@ -127,6 +160,10 @@ func _shape(x: float, z: float) -> float:
 	var west := exp(-pow((nx + 0.66 + 0.10 * sin(nz * 5.3 + _phase)) / 0.37, 2.0)) * smoothstep(0.55, -1.03, nz)
 	var east := exp(-pow((nx - 0.76 + 0.08 * cos(nz * 6.5 - _phase)) / 0.28, 2.0))
 	var relief: float = config.mountain_height * (west * 1.04 + east * 0.77)
+	if config.profile_id == "canyon":
+		relief *= lerpf(1.32, 0.80, smoothstep(0.0, 0.9, absf(nz)))
+	elif config.profile_id == "north":
+		relief += config.mountain_height * 0.48 * exp(-pow((nz + 0.50 + 0.09 * sin(nx * 7.0)) / 0.27, 2.0))
 	var ridges := 1.0 - absf(_fine.get_noise_2d(x * 0.33 + 73.0, z * 0.33))
 	var high: float = stream.level + 12.0 + relief * (0.53 + 0.49 * ridges + 0.56 * wave) + config.hill_height * maxf(-0.15, wave) + fine * (4.0 + relief * 0.055)
 	if outside <= 0.0:
@@ -162,7 +199,7 @@ func _place_cave() -> void:
 
 func _tree_cover(x: float, z: float, humidity: float) -> float:
 	var grove := _fine.get_noise_2d(x * 0.41 + 113.0, z * 0.41 - 83.0)
-	return smoothstep(0.36, 0.71, humidity * 0.79 + 0.15 + grove * 0.58)
+	return smoothstep(0.36, 0.71, humidity * 0.79 + 0.15 + grove * 0.58 + config.canopy_bias)
 
 func _grow_chunk(index: Vector2i) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
@@ -190,7 +227,8 @@ func _grow_chunk(index: Vector2i) -> Dictionary:
 				species = "rock"
 				size = lerpf(0.25, 2.15, pow(scale_random, 2.2))
 			elif bank > 5.0 and normal.y > 0.73 and height < 224.0 and roll < _tree_cover(x, z, humidity) * 0.91:
-				species = "pine" if height > 91.0 or scale_random > 0.63 else "oak"
+				var pine_chance: float = config.pine_fraction
+				species = "pine" if height > 91.0 or scale_random > 1.0 - pine_chance else "oak"
 				size = lerpf(0.60, 1.56, scale_random)
 			elif bank > 2.0 and normal.y > 0.77 and roll > 0.80 and humidity > 0.43:
 				species = "shrub"

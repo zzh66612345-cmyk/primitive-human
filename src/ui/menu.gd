@@ -2,6 +2,8 @@ extends Control
 
 const VisualTheme := preload("res://src/ui/theme.gd")
 const Modal := preload("res://src/ui/modal.gd")
+const Catalog := preload("res://src/map/map_catalog.gd")
+const MapSelection := preload("res://src/ui/map_selection.gd")
 const MapPage := preload("res://src/map/map_page.gd")
 const GOLD := VisualTheme.GOLD
 const WARM_WHITE := VisualTheme.CREAM
@@ -27,8 +29,8 @@ var download_button: Button
 var cancel_button: Button
 var modal: Control
 var _interactive_download := false
-var map_setup: VBoxContainer
-var seed_entry: LineEdit
+var map_setup: Control
+var continue_button: Button
 
 func _ready() -> void:
 	theme = VisualTheme.shared()
@@ -60,8 +62,8 @@ func _ready() -> void:
 	main_panel.alignment = BoxContainer.ALIGNMENT_CENTER
 	main_panel.add_theme_constant_override("separation", 12)
 	margins.add_child(main_panel)
-	var continue_button := _button(main_panel, "继续游戏", _continue_game)
-	continue_button.disabled = not FileAccess.file_exists("user://savegame.json")
+	continue_button = _button(main_panel, "继续游戏", _continue_game)
+	continue_button.disabled = not FileAccess.file_exists("user://savegame.json") and Catalog.resume_id().is_empty()
 	var new_game := _button(main_panel, "新的游戏", _open_map_setup)
 	new_game.add_theme_color_override("font_color", GOLD)
 	_button(main_panel, "设置", _open_settings)
@@ -78,7 +80,7 @@ func _ready() -> void:
 	margins.add_child(settings_panel)
 	settings_panel.build(self, runtime)
 	settings_panel.hide()
-	_make_map_setup(margins)
+	_make_map_setup()
 	runtime.set_scene("主菜单")
 	runtime.log_event("INFO", "主菜单", "主界面就绪")
 
@@ -143,6 +145,7 @@ func _open_main() -> void:
 	settings_panel.show_categories()
 	settings_panel.hide()
 	main_panel.show()
+	continue_button.disabled = not FileAccess.file_exists("user://savegame.json") and Catalog.resume_id().is_empty()
 	runtime.set_scene("主菜单")
 
 func _label_add(parent: Control, text: String, size: int) -> Label:
@@ -171,8 +174,11 @@ func build_update_page(detail: Control) -> void:
 	_refresh_update()
 
 func _continue_game() -> void:
-	if FileAccess.file_exists("user://savegame.json"):
-		_show_notice("继续游戏", "已检测到存档。游戏内容将在后续版本开放。")
+	var id := Catalog.resume_id()
+	if not id.is_empty():
+		_create_map(id)
+	elif FileAccess.file_exists("user://savegame.json"):
+		_show_notice("继续游戏", "已检测到旧版存档。游戏内容将在后续版本开放。")
 
 func _show_notice(title: String, message: String) -> void:
 	modal.show_message(title, message, "确定")
@@ -249,38 +255,27 @@ func _cancel_or_quit() -> void:
 	else:
 		Updates.cancel_download()
 
-func _make_map_setup(parent: Control) -> void:
-	map_setup = VBoxContainer.new()
-	map_setup.alignment = BoxContainer.ALIGNMENT_CENTER
-	map_setup.add_theme_constant_override("separation", 11)
-	parent.add_child(map_setup)
-	_label_add(map_setup, "创建自然地图", 29)
-	_label_add(map_setup, "地图尺寸  2 × 2 公里", 18)
-	_label_add(map_setup, "地图随机种子", 16)
-	seed_entry = LineEdit.new()
-	seed_entry.placeholder_text = "输入整数种子"
-	seed_entry.max_length = 11
-	seed_entry.custom_minimum_size.y = 47
-	seed_entry.text = "128304"
-	map_setup.add_child(seed_entry)
-	_button(map_setup, "随机生成种子", func(): seed_entry.text = str(randi_range(-2000000000, 2000000000)))
-	_button(map_setup, "创建地图", _create_map)
-	_button(map_setup, "返回主菜单", _open_main)
+func _make_map_setup() -> void:
+	map_setup = MapSelection.new()
+	map_setup.confirmed.connect(_create_map)
+	map_setup.cancelled.connect(_open_main)
+	add_child(map_setup)
 	map_setup.hide()
 
 func _open_map_setup() -> void:
 	main_panel.hide()
 	settings_panel.hide()
 	map_setup.show()
-	GameRuntime.set_scene("创建自然地图")
+	GameRuntime.set_scene("选择地图")
 
-func _create_map() -> void:
-	var raw := seed_entry.text.strip_edges()
-	if not raw.is_valid_int() or int(raw) < -2147483648 or int(raw) > 2147483647:
-		_show_notice("无效种子", "请输入有效的 32 位整数种子，或选择随机生成种子。")
+func _create_map(id: String) -> void:
+	var item := Catalog.find(id)
+	if item.is_empty():
 		return
 	var page := MapPage.new()
-	page.seed_value = int(raw)
+	page.map_id = id
+	page.seed_value = item.seed
+	page.map_settings = Catalog.settings(id)
 	page.returned.connect(func():
 		show()
 		_open_main()

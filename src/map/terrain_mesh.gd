@@ -5,13 +5,7 @@ static func build(world: RefCounted, chunk: Vector2i, step: int) -> Array:
 	var span: int = world.config.chunk_metres
 	var detail: int = world.config.sample_metres
 	var origin: Vector2 = world.chunk_origin(chunk)
-	if step > 10:
-		# Sample across each reach so a distant LOD cannot bridge a narrow channel.
-		for z in range(0, span + 1, 25):
-			var reach: Dictionary = world.river(origin.y + z)
-			if reach.x + reach.right + 12.0 >= origin.x and reach.x - reach.left - 12.0 <= origin.x + span:
-				step = 10
-				break
+	step = effective_step(world, chunk, step)
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colours := PackedColorArray()
@@ -65,6 +59,19 @@ static func build(world: RefCounted, chunk: Vector2i, step: int) -> Array:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	return arrays
 
+static func effective_step(world: RefCounted, chunk: Vector2i, step: int) -> int:
+	if step <= 10:
+		return step
+	var origin: Vector2 = world.chunk_origin(chunk)
+	var span: int = world.config.chunk_metres
+	for z in range(0, span + 1, 25):
+		var reach: Dictionary = world.river(origin.y + z)
+		var branch: Dictionary = world.tributary(origin.y + z, reach)
+		for channel: Dictionary in [reach, branch]:
+			if not channel.is_empty() and channel.x + channel.right + 12.0 >= origin.x and channel.x - channel.left - 12.0 <= origin.x + span:
+				return 10
+	return step
+
 static func _vertex(world: RefCounted, origin: Vector2, point: Vector2, vertices: PackedVector3Array,
 		normals: PackedVector3Array, colours: PackedColorArray) -> int:
 	var x := origin.x + point.x
@@ -78,59 +85,91 @@ static func _vertex(world: RefCounted, origin: Vector2, point: Vector2, vertices
 	return index
 
 static func water(world: RefCounted) -> ArrayMesh:
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var sample_count: int = world.config.size_metres / world.config.sample_metres
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, water_arrays(world))
+	return mesh
+
+static func water_arrays(world: RefCounted) -> Array:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var uv := PackedVector2Array()
+	var indices := PackedInt32Array()
+	var count: int = world.config.size_metres / world.config.sample_metres
 	var extra: int = world.config.chunk_metres / world.config.sample_metres * 3
 	var strips := 8
-	for j in range(-extra, sample_count + extra):
-		var z: float = j * world.config.sample_metres - world.half
-		var next_z: float = z + world.config.sample_metres
-		var current: Dictionary = world.river(z)
-		var following: Dictionary = world.river(next_z)
-		for i in strips:
-			var u := float(i)/strips
-			var v := float(i+1)/strips
-			var a := Vector3(lerpf(current.x-current.left,current.x+current.right,u),current.level,z)
-			var b := Vector3(lerpf(current.x-current.left,current.x+current.right,v),current.level,z)
-			var c := Vector3(lerpf(following.x-following.left,following.x+following.right,v),following.level,next_z)
-			var d := Vector3(lerpf(following.x-following.left,following.x+following.right,u),following.level,next_z)
-			for point: Vector3 in [a,b,c,a,c,d]:
-				var depth := maxf(0.0,point.y-float(world.visual_height(point.x,point.z)))
-				var reach: Dictionary = current if point.z == z else following
-				surface.set_color(Color(clampf(depth/12.0,0.0,1.0),smoothstep(20.0,110.0,float(reach.lake)),0.0))
-				surface.set_normal(Vector3.UP)
-				surface.set_uv(Vector2(u if point == a or point == d else v,point.z*0.01))
-				surface.add_vertex(point)
-	return surface.commit()
+	var stride := strips + 1
+	var reaches := [false, true] if world.config.has_tributary else [false]
+	for branch: bool in reaches:
+		var previous := -1
+		for row in range(-extra, count + extra + 1):
+			var z: float = row * world.config.sample_metres - world.half
+			var reach: Dictionary = world.tributary(z) if branch else world.river(z)
+			if reach.is_empty():
+				break
+			var base := vertices.size()
+			for i in stride:
+				var u := float(i) / strips
+				var x := lerpf(reach.x - reach.left, reach.x + reach.right, u)
+				var depth := maxf(0.0, reach.level - float(world.visual_height(x, z)))
+				vertices.append(Vector3(x, reach.level - (0.045 if branch else 0.0), z))
+				normals.append(Vector3.UP)
+				colors.append(Color(clampf(depth / 12.0, 0.0, 1.0), smoothstep(20.0, 110.0, float(reach.lake)), 0.0))
+				uv.append(Vector2(u, z * 0.01))
+				if previous >= 0 and i < strips:
+					var top := previous + i
+					var bottom := base + i
+					indices.append_array(PackedInt32Array([top, top + 1, bottom + 1, top, bottom + 1, bottom]))
+			previous = base
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uv
+	arrays[Mesh.ARRAY_INDEX] = indices
+	return arrays
 
-## An unplayable misted extension carries the landscape past the camera boundary.
+## The first ring matches every playable perimeter sample. Outer rings become rounded ridges.
 static func backdrop(world: RefCounted) -> Array:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colours := PackedColorArray()
 	var indices := PackedInt32Array()
-	var surface_uv := PackedVector2Array()
-	for z in range(-3, world.side + 3):
-		for x in range(-3, world.side + 3):
-			if x >= 0 and z >= 0 and x < world.side and z < world.side:
-				continue
-			var coord := Vector2i(x, z)
-			var tile := build(world, coord, 50)
-			var offset: Vector2 = world.chunk_origin(coord)
-			var count := vertices.size()
-			for p: Vector3 in tile[Mesh.ARRAY_VERTEX]:
-				vertices.append(p + Vector3(offset.x, 0.0, offset.y))
-			normals.append_array(tile[Mesh.ARRAY_NORMAL])
-			colours.append_array(tile[Mesh.ARRAY_COLOR])
-			surface_uv.append_array(tile[Mesh.ARRAY_TEX_UV])
-			for i: int in tile[Mesh.ARRAY_INDEX]:
-				indices.append(count + i)
+	var uv := PackedVector2Array()
+	var edge: int = world.config.size_metres / world.config.sample_metres
+	var count := edge * 4
+	var rings := [0.0, 85.0, 230.0, 490.0, 790.0, 1250.0, 1940.0, 2900.0, 4400.0]
+	var corners := [Vector2(-1,-1), Vector2(1,-1), Vector2(1,1), Vector2(-1,1)]
+	for row in rings.size():
+		var distance: float = rings[row]
+		for i in count:
+			var side := i / edge
+			var boundary: Vector2 = corners[side].lerp(corners[(side + 1) % 4], float(i % edge) / edge) * world.half
+			var angle := boundary.angle()
+			var direction := boundary.normalized()
+			var irregular := 1.0 + 0.16 * sin(angle * 5.0 + 1.2) + 0.08 * cos(angle * 9.0 - 1.1)
+			var p := boundary + direction * distance * irregular
+			var h: float = world.visual_height(p.x, p.y)
+			var normal := Vector3.UP
+			if row <= 2:
+				normal = world.normal_at(p.x, p.y)
+			else:
+				var skyline := 68.0 + (sin(angle * 4.0 + 1.1) + sin(angle * 9.0 - 0.8) * 0.46) * 54.0
+				h = lerpf(h, skyline, smoothstep(190.0, 1800.0, distance))
+			vertices.append(Vector3(p.x, h, p.y))
+			normals.append(normal)
+			colours.append(world.ground_colour(p.x, p.y, h, normal.y))
+			uv.append(Vector2(world.bank_distance(p.x, p.y), world.moisture(p.x, p.y)))
+			if row < rings.size() - 1:
+				var a := row * count + i
+				var b := row * count + (i + 1) % count
+				indices.append_array(PackedInt32Array([a, a + count, b + count, a, b + count, b]))
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colours
-	arrays[Mesh.ARRAY_TEX_UV] = surface_uv
+	arrays[Mesh.ARRAY_TEX_UV] = uv
 	arrays[Mesh.ARRAY_INDEX] = indices
 	return arrays

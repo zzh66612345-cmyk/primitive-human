@@ -3,6 +3,7 @@
 import hashlib
 import json
 import pathlib
+import re
 import subprocess
 import tempfile
 import zipfile
@@ -44,7 +45,23 @@ with tempfile.TemporaryDirectory(prefix="primitive-surfaces-") as temp:
                     raise RuntimeError("Not a JPEG")
                 if hashlib.sha256(data).hexdigest() != expected[target]:
                     raise RuntimeError("Material bytes changed: "+target)
-                (output / f"{target}.jpg").write_bytes(data)
+                texture = output / f"{target}.jpg"
+                texture.write_bytes(data)
+                # The runtime binds texture paths dynamically, so the editor's 3D
+                # usage detector cannot be relied on to enable mipmaps.
+                sidecar = texture.with_suffix(".jpg.import")
+                import_text = sidecar.read_text() if sidecar.exists() else (
+                    '[remap]\nimporter="texture"\ntype="CompressedTexture2D"\n\n[deps]\n'
+                    f'source_file="res://assets/terrain/v07/{target}.jpg"\n\n[params]\n'
+                )
+                for key, value in {"compress/mode": "2", "mipmaps/generate": "true",
+                                   "detect_3d/compress_to": "0", "compress/normal_map": "1" if target.endswith("normal") else "0"}.items():
+                    field = "^" + re.escape(key) + "=.*$"
+                    if re.search(field, import_text, re.M):
+                        import_text = re.sub(field, f"{key}={value}", import_text, flags=re.M)
+                    else:
+                        import_text += f"{key}={value}\n"
+                sidecar.write_text(import_text)
                 report.append({"asset": asset, "source": url, "license": "CC0", "archive_sha256": archive_hash,
                                "file": target + ".jpg", "sha256": hashlib.sha256(data).hexdigest()})
 (output / "manifest.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")

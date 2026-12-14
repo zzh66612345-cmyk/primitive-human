@@ -6,7 +6,7 @@ android_jar="${ANDROID_HOME:?}/platforms/android-36/android.jar"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/classes" "$work/dex"
-javac --release 8 -classpath "$android_jar" -d "$work/classes" android_bridge/UpdateInstaller.java
+javac --release 8 -classpath "$android_jar" -d "$work/classes" android_bridge/*.java
 mapfile -t class_files < <(find "$work/classes" -name '*.class' -type f | sort)
 (("${#class_files[@]}" > 0))
 "$tools/d8" --lib "$android_jar" --min-api 24 --output "$work/dex" "${class_files[@]}"
