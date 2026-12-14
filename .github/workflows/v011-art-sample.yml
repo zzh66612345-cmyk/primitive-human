@@ -51,7 +51,7 @@ jobs:
           mkdir -p "$PRIMITIVE_MAP_CAPTURE"
           timeout 240 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v011_art_sample.gd 2>&1 | tee "$RUNNER_TEMP/v011-evidence/render.log"
           if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Program linking failed|Parse Error' "$RUNNER_TEMP/v011-evidence/render.log"; then exit 1; fi
-          for capture in 01-v010-baseline 02-isotropic-ground 03-isotropic-no-shadow 04-original-no-shadow 05-original-no-shadow-no-texture 06-art-sample-overview 07-art-sample-close 08-art-sample-middle-lod; do test -s "$PRIMITIVE_MAP_CAPTURE/$capture.png"; done
+          for capture in 01-v010-baseline 02-isotropic-ground 02b-terrain-caster-off 03-isotropic-no-shadow 04-original-no-shadow 05-original-no-shadow-no-texture 06-art-sample-overview 07-art-sample-close 08-art-sample-middle-lod; do test -s "$PRIMITIVE_MAP_CAPTURE/$capture.png"; done
           grep -F 'V011_SAMPLE_RESULT failures=0' "$RUNNER_TEMP/v011-evidence/render.log"
       - name: Validate imported models through actual map streaming
         run: |

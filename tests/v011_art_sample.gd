@@ -55,6 +55,10 @@ func _run() -> void:
 	mat.set_shader_parameter("variation_map",replacement)
 	await _warm(1.0)
 	_snap("02-isotropic-ground")
+	page.stream.set_terrain_shadow_casting(false)
+	await _warm(1.0)
+	_snap("02b-terrain-caster-off")
+	page.stream.set_terrain_shadow_casting(true)
 	page.stream._sun.shadow_enabled=false
 	await _warm(1.0)
 	_snap("03-isotropic-no-shadow")

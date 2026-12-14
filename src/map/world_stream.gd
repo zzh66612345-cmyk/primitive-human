@@ -57,6 +57,7 @@ var _sky_material: ShaderMaterial
 var surface_maps_ready := false
 var source_art: Dictionary = {}
 var source_art_enabled := false
+var terrain_casts_shadows := true
 var terrain_cache := StreamCache.new()
 var flora_cache := StreamCache.new()
 var lod_build_count := 0
@@ -145,6 +146,7 @@ func begin(seed_value: int, quality_value: int, settings: Resource = null) -> vo
 			return
 		_terrain_material.set_shader_parameter("variation_map",variation)
 		source_art_enabled=true
+		terrain_casts_shadows=false
 	_add_environment()
 	apply_quality(quality_value)
 	GameRuntime.log_event("INFO", "地图生成", "开始生成 2×2 公里地形，生成器版本 %d" % Config.GENERATOR_VERSION)
@@ -278,6 +280,7 @@ func _create_chunk(entry: Dictionary) -> void:
 	var ground := MeshInstance3D.new()
 	ground.material_override = _terrain_material
 	ground.mesh = _make_mesh(entry.arrays)
+	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if terrain_casts_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	group.add_child(ground)
 	var batch := Node3D.new()
 	group.add_child(batch)
@@ -286,6 +289,12 @@ func _create_chunk(entry: Dictionary) -> void:
 		"coarse_step":entry.step, "centre":Vector3(middle.x, world.height_at(middle.x, middle.y), middle.y),
 		"flora":batch, "detail":entry.step, "detail_wanted":entry.step, "flora_mode":-1, "flora_wanted":-1,
 		"flora_refresh":false, "range":0.0})
+
+# Retain object shadows but prevent the terrain mesh from shadowing itself.
+func set_terrain_shadow_casting(enabled: bool) -> void:
+	terrain_casts_shadows=enabled
+	for entry in chunks:
+		entry.ground.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if enabled else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _finish_world() -> void:
 	var scenery := MeshInstance3D.new()
@@ -469,9 +478,11 @@ func _choose_visibility() -> void:
 		var mode := -1
 		if visible and eye_distance < _profile.trees * reach + span * 0.45 + (52.0 if entry.flora_wanted >= 0 else 0.0):
 			mode = 0
-			if eye_distance < minf(_profile.trees * 0.44, 690.0) * reach + (42.0 if entry.flora_wanted >= 1 else 0.0):
+			var middle_limit: float = minf(_profile.trees * 0.44, 360.0 if source_art_enabled else 690.0)
+			if eye_distance < middle_limit * reach + (42.0 if entry.flora_wanted >= 1 else 0.0):
 				mode = 1
-			if eye_distance < (_profile.grass + span * 0.30) * reach + (30.0 if entry.flora_wanted == 2 else 0.0):
+			var near_limit: float = minf(_profile.grass + span * 0.30, 165.0) if source_art_enabled else _profile.grass + span * 0.30
+			if eye_distance < near_limit * reach + (30.0 if entry.flora_wanted == 2 else 0.0):
 				mode = 2
 		entry.flora_wanted = mode
 		if entry.flora_mode != mode or entry.flora_refresh:

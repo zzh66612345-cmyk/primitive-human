@@ -31,6 +31,9 @@ func _run()->void:
 	if page.controller==null or not page.stream.source_art_enabled:
 		quit(3)
 		return
+	if page.stream.terrain_casts_shadows or not page.stream._sun.shadow_enabled:
+		push_error("Expected terrain-only shadow casting fix")
+		failures+=1
 	page._show_species=false
 	page.stream.ecosystem.speed=0.0
 	var world: RefCounted=page.stream.world
