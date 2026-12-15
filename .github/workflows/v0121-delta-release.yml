@@ -108,6 +108,7 @@ jobs:
           path: |
             ${{ runner.temp }}/v0121-delta-evidence
             ${{ runner.temp }}/resources.pck
+            ${{ runner.temp }}/resource-index.json
       - name: Publish only the verified signed resource overlay
         env:
           GH_TOKEN: ${{ github.token }}
@@ -127,7 +128,9 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/development-v013" --jq .object.sha)" == "$GITHUB_SHA" ]]
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == 73022276d22e11f6fc026044507bba76c1435a83 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == 32c49e2ad1cd39b61692c750641f95b6bccefd43 ]]
+          git diff --quiet 32c49e2ad1cd39b61692c750641f95b6bccefd43 HEAD -- src assets project.godot export_presets.cfg updates android_bridge
+          git merge-base --is-ancestor 32c49e2ad1cd39b61692c750641f95b6bccefd43 "$GITHUB_SHA"
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == V0.12 ]]
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$GITHUB_SHA" -F force=false --jq .object.sha | grep -Fx "$GITHUB_SHA"
           bash scripts/update/distribute.sh
