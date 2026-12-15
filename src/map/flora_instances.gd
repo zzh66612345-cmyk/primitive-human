@@ -22,8 +22,10 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 		var selected: Array[Vector4] = []
 		var selected_looks: Array[Vector2] = []
 		for i in count:
-			var centre: Vector4=locations[i]
-			var look: Vector2=looks[i]
+			# Sample the entire tree population, including appended woodland stands.
+			var chosen := mini(locations.size()-1,int(float(i)*locations.size()/count)) if kind in ["oak","pine"] else i
+			var centre: Vector4=locations[chosen]
+			var look: Vector2=looks[chosen]
 			selected.append(centre)
 			selected_looks.append(look)
 			if kind!="grass" or mode!=2:
