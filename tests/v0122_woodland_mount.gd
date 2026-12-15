@@ -28,7 +28,7 @@ func _run() -> void:
 		return
 	var nature: Script=load("res://src/map/nature_meshes.gd")
 	var world: Script=load("res://src/map/world_data.gd")
-	if nature==null or world==null or not nature.has_method("solid_tree"):
+	if nature==null or world==null:
 		quit(8)
 		return
 	var solid: ArrayMesh=nature.solid_tree("oak",2)
