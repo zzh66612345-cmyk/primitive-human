@@ -29,12 +29,13 @@ void fragment() {
 	fresnel *= fresnel;
 	// Opaque depth-colour approximation, not screen-space refraction or a second render pass.
 	float bed_detail = clamp(0.5 + wave.x * 0.85 + wave.y * 0.28, 0.0, 1.0);
-	vec3 sediment = mix(vec3(0.22,0.20,0.14), vec3(0.37,0.34,0.24), bed_detail);
-	vec3 shallows = mix(sediment, vec3(0.15,0.27,0.22), smoothstep(0.05,1.65,depth));
+	// Match the ground shader's damp brown silt at the waterline.
+	vec3 sediment = mix(vec3(0.17,0.13,0.095), vec3(0.27,0.215,0.155), bed_detail);
+	vec3 shallows = mix(sediment, vec3(0.15,0.27,0.22), smoothstep(0.02,1.45,depth));
 	vec3 water = mix(shallows, vec3(0.035,0.085,0.073), smoothstep(0.65,7.2,depth));
 	float ripple_light = clamp(wave.x * 0.10 + wave.y * 0.06, -0.09, 0.09) * near_water;
 	water *= 1.0 + ripple_light;
-	float reflection = 0.04 + fresnel * (0.50 - storm * 0.10);
+	float reflection = (0.04 + fresnel * (0.50 - storm * 0.10)) * mix(0.32, 1.0, smoothstep(0.0, 1.8, depth));
 	ALBEDO = mix(water, reflection_tint.rgb * (0.61 - storm * 0.12), reflection);
 	ROUGHNESS = mix(0.36,0.24,quality) + storm * 0.23;
 	SPECULAR = 0.24 + quality * 0.10;
