@@ -24,11 +24,19 @@ jobs:
         run: |
           set -euo pipefail
           approval=.github/release-requests/V0.12.4.json
-          jq -e '.version=="V0.12.4" and .approval=="release-v0124" and .real_game_renders=="approved" and .android_device_qa=="passed"' "$approval"
+          jq -e '.version=="V0.12.4" and .approval=="release-v0124" and .real_game_renders=="approved" and (.android_device_qa=="passed" or (.android_device_qa=="waived_by_owner" and .android_device_qa_reason=="Owner explicitly requested release without device testing"))' "$approval"
           commit=$(jq -er '.reviewed_commit|select(test("^[0-9a-f]{40}$"))' "$approval")
           run_id=$(jq -er '.reviewed_preview|numbers' "$approval")
           git merge-base --is-ancestor "$commit" "$GITHUB_SHA"
-          [[ "$(git diff --name-only "$commit" "$GITHUB_SHA")" == "$approval" ]]
+          if [[ "$(jq -r .android_device_qa "$approval")" == waived_by_owner ]]; then
+            # One-version exception: only release-control files may differ from reviewed game.
+            [[ "$commit" == 5f9db583e5b50dd132e8769e0f5d182362389c57 ]]
+            expected=$(printf '%s\n' "$approval" ".github/workflows/v0124-delta-release.yml" | sort)
+            [[ "$(git diff --name-only "$commit" "$GITHUB_SHA" | sort)" == "$expected" ]]
+            echo "Android device QA not performed: explicitly waived by owner for V0.12.4."
+          else
+            [[ "$(git diff --name-only "$commit" "$GITHUB_SHA")" == "$approval" ]]
+          fi
           gh run view "$run_id" --json conclusion,headSha,headBranch,workflowName |
             jq -e --arg sha "$commit" '.conclusion=="success" and .headSha==$sha and .headBranch=="development-v0124" and .workflowName=="V0.12.4 forest preview and update verification"'
       - uses: ./.github/actions/v0124-check
