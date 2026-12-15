@@ -20,6 +20,13 @@ static func load_library() -> Dictionary:
 				if solid.get_surface_count()!=2 or faces<20 or faces>[55,240,650][mode] or solid.get_aabb().size.z<3.0:
 					push_error("Invalid volumetric tree "+kind)
 					return {}
+				# All LODs use the same bark and crown materials for consistent climate tint.
+				for surface in solid.get_surface_count():
+					var key := "solid_surface_%d" % surface
+					if shared_materials.has(key):
+						solid.surface_set_material(surface,shared_materials[key])
+					else:
+						shared_materials[key]=solid.surface_get_material(surface)
 				modes.append(solid)
 				print("V0122_SOLID_TREE ",kind," mode=",mode," faces=",faces)
 				continue
