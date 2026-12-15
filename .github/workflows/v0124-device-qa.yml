@@ -1,0 +1,86 @@
+name: V0.12.4 isolated Android device QA
+on:
+  push:
+    branches: [qa-v0124]
+    paths: ['.github/workflows/v0124-device-qa.yml']
+permissions:
+  contents: read
+jobs:
+  device-qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify reviewed candidate and prepare Android tools
+        run: |
+          set -euo pipefail
+          candidate=5f9db583e5b50dd132e8769e0f5d182362389c57
+          [[ "$(git diff --name-only "$candidate" HEAD)" == ".github/workflows/v0124-device-qa.yml" ]]
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export XDG_DATA_HOME="$RUNNER_TEMP/godot-data" XDG_CONFIG_HOME="$RUNNER_TEMP/godot-config"
+          export ANDROID_BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;36.0.0"
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y ffmpeg
+          bash scripts/android/install-godot.sh
+          mkdir -p "$XDG_CONFIG_HOME/godot"
+          cat > "$XDG_CONFIG_HOME/godot/editor_settings-4.7.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          SETTINGS
+          printf '%s\n' "JAVA_HOME=$JAVA_HOME" "XDG_DATA_HOME=$XDG_DATA_HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" "ANDROID_BUILD_TOOLS=$ANDROID_BUILD_TOOLS" >> "$GITHUB_ENV"
+      - name: Restore exact candidate assets and isolate QA package
+        run: |
+          set -euo pipefail
+          bash scripts/art/restore_v011_release_assets.sh
+          python3 scripts/art/restore_v0124_surface_inputs.py
+          python3 -m pip install numpy --quiet
+          python3 scripts/art/generate_v012_audio.py
+          python3 scripts/art/verify_frozen_assets.py
+          python3 scripts/update/release_guard.py V0.12.4 pck V0.12
+          # Only package identity and update UI are changed in this disposable build.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("export_presets.cfg")
+          s=p.read_text()
+          s=s.replace('package/unique_name="com.zzh66612345.primitivehuman"','package/unique_name="com.zzh66612345.primitivehuman.qa0124"')
+          s=s.replace('package/name=""','package/name="原始人 V0.12.4 测试版"')
+          s=s.replace('package/signed=true','package/signed=false')
+          s=s.replace('version/name=""','version/name="V0.12.4-QA"')
+          p.write_text(s)
+          p=Path("project.godot")
+          s=p.read_text()
+          assert 'config/version="V0.12"' in s
+          p.write_text(s.replace('config/version="V0.12"','config/version="V0.12.4"'))
+          p=Path("src/update/updates.gd")
+          s=p.read_text()
+          a='func check() -> void:'
+          assert a in s
+          s=s.replace(a,'func check() -> void:\n\t_status("独立实机验收版，不接入正式更新渠道。")\n\treturn\n\nfunc _production_check_disabled_in_qa() -> void:',1)
+          p.write_text(s)
+          PY
+          mkdir -p "$RUNNER_TEMP/qa-output"
+          godot --headless --editor --import 2>&1 | tee "$RUNNER_TEMP/qa-output/import.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error' "$RUNNER_TEMP/qa-output/import.log"; then exit 1; fi
+      - name: Build and sign isolated QA APK with disposable test certificate
+        run: |
+          set -euo pipefail
+          godot --headless --export-release Android "$RUNNER_TEMP/qa-unsigned.apk"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/qa.p12" -storetype PKCS12 -storepass testonly123 -keypass testonly123 -alias qa -keyalg RSA -keysize 2048 -validity 365 -dname "CN=Primitive Human QA"
+          "$ANDROID_BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/qa.p12" --ks-pass pass:testonly123 --ks-key-alias qa --out "$RUNNER_TEMP/qa-output/primitive-human-V0.12.4-QA.apk" "$RUNNER_TEMP/qa-unsigned.apk"
+          "$ANDROID_BUILD_TOOLS/apksigner" verify --verbose "$RUNNER_TEMP/qa-output/primitive-human-V0.12.4-QA.apk"
+          "$ANDROID_BUILD_TOOLS/aapt" dump badging "$RUNNER_TEMP/qa-output/primitive-human-V0.12.4-QA.apk" > "$RUNNER_TEMP/qa-output/badging.txt"
+          grep -F "package: name='com.zzh66612345.primitivehuman.qa0124'" "$RUNNER_TEMP/qa-output/badging.txt"
+          cd "$RUNNER_TEMP/qa-output"
+          sha256sum primitive-human-V0.12.4-QA.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: primitive-human-V0.12.4-device-QA
+          path: ${{ runner.temp }}/qa-output/
+          if-no-files-found: error
