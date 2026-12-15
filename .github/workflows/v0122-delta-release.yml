@@ -1,0 +1,153 @@
+name: V0.12.2 tested woodland differential release
+on:
+  push:
+    branches: [development-v0122]
+    paths: ['.github/release-requests/V0.12.2.json']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: primitive-human-android-release
+  cancel-in-progress: false
+jobs:
+  delta-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify approved source and restore permanent V0.11 resources
+        run: |
+          set -euo pipefail
+          jq -e '.version=="V0.12.2" and .approval=="release-v0122"' .github/release-requests/V0.12.2.json
+          python3 scripts/update/release_guard.py V0.12.2 pck V0.12
+          bash scripts/art/restore_v011_release_assets.sh
+      - name: Install Android SDK and rendering tools
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export XDG_DATA_HOME="$RUNNER_TEMP/godot-data" XDG_CONFIG_HOME="$RUNNER_TEMP/godot-config"
+          export ANDROID_BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y xvfb xauth libgl1-mesa-dri ffmpeg
+          bash scripts/android/install-godot.sh
+          mkdir -p "$XDG_CONFIG_HOME/godot"
+          cat > "$XDG_CONFIG_HOME/godot/editor_settings-4.7.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          SETTINGS
+          printf '%s\n' "JAVA_HOME=$JAVA_HOME" "XDG_DATA_HOME=$XDG_DATA_HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" "ANDROID_BUILD_TOOLS=$ANDROID_BUILD_TOOLS" >> "$GITHUB_ENV"
+      - name: Validate resource import and seasonal materials
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/v0122-delta-evidence"
+          python3 scripts/map/fetch_surface_maps.py
+          python3 -m pip install numpy --quiet
+          python3 scripts/art/generate_v012_audio.py
+          python3 scripts/art/verify_frozen_assets.py
+          godot --headless --editor --import 2>&1 | tee "$RUNNER_TEMP/v0122-delta-evidence/import.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error' "$RUNNER_TEMP/v0122-delta-evidence/import.log"; then exit 1; fi
+          for test in v0122_woodland_smoke v012_terrain_smoke v012_audio_smoke v012_models_smoke v011_climate_smoke settings_smoke performance_smoke map_smoke v09_catalog_smoke; do
+            mkdir -p "$RUNNER_TEMP/test-$test"
+            XDG_DATA_HOME="$RUNNER_TEMP/test-$test" timeout 150 godot --headless --script "res://tests/$test.gd" 2>&1 | tee "$RUNNER_TEMP/v0122-delta-evidence/$test.log"
+            if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/v0122-delta-evidence/$test.log"; then exit 1; fi
+          done
+          grep -F 'V011_CLIMATE_RESULT failures=0' "$RUNNER_TEMP/v0122-delta-evidence/v011_climate_smoke.log"
+      - name: Verify signed incremental updates and rollback
+        run: |
+          set -euo pipefail
+          python3 tests/test_delta.py
+          timeout 90 bash tests/v012_patch_chain.sh 2>&1 | tee "$RUNNER_TEMP/v0122-delta-evidence/patch-chain.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/v0122-delta-evidence/patch-chain.log"; then exit 1; fi
+          grep -F 'PASS signed incremental layer reuses old bytes and mounts in order' "$RUNNER_TEMP/v0122-delta-evidence/patch-chain.log"
+          grep -F 'PASS corrupt incremental layer rolls back to last verified version' "$RUNNER_TEMP/v0122-delta-evidence/patch-chain.log"
+      - name: Render integrated candidate
+        run: |
+          set -euo pipefail
+          export PRIMITIVE_ART_CANDIDATE=1 LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          export PRIMITIVE_MAP_CAPTURE="$RUNNER_TEMP/v0122-delta-evidence"
+          timeout 240 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v011_integrated_art.gd 2>&1 | tee "$PRIMITIVE_MAP_CAPTURE/render.log"
+          grep -F 'V011_INTEGRATED_RESULT failures=0' "$PRIMITIVE_MAP_CAPTURE/render.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Program linking failed|Parse Error' "$PRIMITIVE_MAP_CAPTURE/render.log"; then exit 1; fi
+      - name: Build and verify cumulative and incremental woodland resource overlays
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git diff --quiet 65a219bee3c8cbbf141a54c21c4288b773108980 HEAD -- project.godot export_presets.cfg android_bridge src/update src/ui assets updates/public-key.pem
+          expected=$(printf '%s\n' src/map/nature_meshes.gd src/map/source_art.gd src/map/world_data.gd src/map/flora_instances.gd | sort)
+          actual=$(git diff --name-only 65a219bee3c8cbbf141a54c21c4288b773108980 HEAD -- src | sort)
+          [[ "$actual" == "$expected" ]]
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/V0.12" | jq -er '[.assets[] | select(.state=="uploaded" and (.name=="V0.12.apk" or .name=="原始人(V0.12).apk" or .label=="原始人(V0.12).apk"))] | if length==1 then .[0].id else error("base APK missing") end')
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/base.apk"
+          export ANDROID_SIGNING_CERT_SHA256=90f33b2422246322aff9c00e444064b098d6065935690afec210ae65968e400e
+          bash scripts/android/verify-apk.sh "$RUNNER_TEMP/base.apk" V0.12 14
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/V0.12.1"
+          for name in update.json resource-index.json resources.pck; do
+            curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$url/$name" -o "$RUNNER_TEMP/prior-$name"
+          done
+          python3 scripts/update/manifest.py unwrap "$RUNNER_TEMP/prior-update.json" "$RUNNER_TEMP/prior-payload" "$RUNNER_TEMP/prior-sig"
+          openssl dgst -sha256 -verify updates/public-key.pem -signature "$RUNNER_TEMP/prior-sig" "$RUNNER_TEMP/prior-payload"
+          jq -er '.updates[]|select(.kind=="pck" and .version=="V0.12.1" and .base=="V0.12" and (.from//"")=="")|.sha256' "$RUNNER_TEMP/prior-payload" | xargs -I HASH sh -c 'printf "%s  %s\n" "$1" "$RUNNER_TEMP/prior-resources.pck" | sha256sum -c' sh HASH
+          jq -er '.updates[]|select(.kind=="pck" and .version=="V0.12.1" and .base=="V0.12" and (.from//"")=="")|.index_sha256' "$RUNNER_TEMP/prior-payload" | xargs -I HASH sh -c 'printf "%s  %s\n" "$1" "$RUNNER_TEMP/prior-resource-index.json" | sha256sum -c' sh HASH
+          godot --headless --export-pack Android "$RUNNER_TEMP/target.zip"
+          python3 scripts/update/woodland_delta.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/target.zip" "$RUNNER_TEMP/prior-resource-index.json" "$RUNNER_TEMP/changed.zip" "$RUNNER_TEMP/incremental.zip" "$RUNNER_TEMP/resource-index.json" | tee "$RUNNER_TEMP/v0122-delta-evidence/changed.json"
+          godot --headless --script scripts/update/pack_delta.gd -- "$RUNNER_TEMP/changed.zip" "$RUNNER_TEMP/resources.pck"
+          godot --headless --script scripts/update/pack_delta.gd -- "$RUNNER_TEMP/incremental.zip" "$RUNNER_TEMP/incremental.pck"
+          printf '%s\n' V0.12.1 > "$RUNNER_TEMP/incremental-from.txt"
+          test "$(stat -c %s "$RUNNER_TEMP/incremental.pck")" -lt "$(stat -c %s "$RUNNER_TEMP/resources.pck")"
+          test "$(stat -c %s "$RUNNER_TEMP/resources.pck")" -lt "$(stat -c %s "$RUNNER_TEMP/base.apk")"
+          python3 scripts/update/apk_test_pack.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/base-test.zip" tests/v0122_woodland_mount.gd
+          cd "$RUNNER_TEMP"
+          for mode in cumulative step; do
+            mkdir -p "$RUNNER_TEMP/delta-data-$mode"
+            args=("$RUNNER_TEMP/resources.pck" V0.12 V0.12.2)
+            if [[ "$mode" == step ]]; then args=("$RUNNER_TEMP/prior-resources.pck" V0.12 V0.12.2 "$RUNNER_TEMP/incremental.pck"); fi
+            XDG_DATA_HOME="$RUNNER_TEMP/delta-data-$mode" timeout 150 godot --headless --main-pack "$RUNNER_TEMP/base-test.zip" --script res://v081_release_mount.gd -- "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/v0122-delta-evidence/mount-$mode.log"
+            grep -F 'PASS V0.12.2 published APK patch mount and menu' "$RUNNER_TEMP/v0122-delta-evidence/mount-$mode.log"
+            if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/v0122-delta-evidence/mount-$mode.log"; then exit 1; fi
+          done
+          stat -c '%n %s bytes' "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/resources.pck" "$RUNNER_TEMP/incremental.pck" | tee "$RUNNER_TEMP/v0122-delta-evidence/sizes.txt"
+      - name: Store test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v0122-delta-evidence
+          path: |
+            ${{ runner.temp }}/v0122-delta-evidence
+            ${{ runner.temp }}/resources.pck
+            ${{ runner.temp }}/resource-index.json
+            ${{ runner.temp }}/incremental.pck
+      - name: Publish only the verified signed resource overlay
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION: V0.12.2
+          VERSION_CODE: '12'
+          RESOURCE_VERSION_CODE: '12'
+          RELEASE_TAG: V0.12.2
+          BASE_VERSION: V0.12
+          BASE_APK_RELEASE: V0.12
+          UPDATE_KIND: pck
+          TITLE: 原始人(V0.12.2)
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/development-v0122" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == 65a219bee3c8cbbf141a54c21c4288b773108980 ]]
+          git merge-base --is-ancestor 65a219bee3c8cbbf141a54c21c4288b773108980 "$GITHUB_SHA"
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == V0.12.1 ]]
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$GITHUB_SHA" -F force=false --jq .object.sha | grep -Fx "$GITHUB_SHA"
+          bash scripts/update/distribute.sh
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e '.tag_name=="V0.12.2" and .draft==false and ([.assets[].name]|sort)==["resource-index.json","resources-from-V0.12.1.pck","resources.pck","update.json"]'
+          echo V0122_DELTA_RELEASE_VERIFIED
