@@ -18,7 +18,7 @@ func _run() -> void:
 	var ground: Shader = load("res://src/map/shaders/ground.gdshader")
 	var water: Shader = load("res://src/map/shaders/water.gdshader")
 	var mesh: Script = load("res://src/map/terrain_mesh.gd")
-	if ground == null or water == null or mesh == null or not ground.code.contains("shore_wet") or not water.code.contains("damp brown silt"):
+	if ground == null or water == null or mesh == null or not ground.code.contains("shore_wet") or not water.code.contains("0.17,0.13,0.095"):
 		quit(6)
 		return
 	var prefs: Script = load("res://src/ui/display_settings.gd")
