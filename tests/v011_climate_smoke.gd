@@ -30,16 +30,17 @@ func _run()->void:
 					continue
 				if "_crown_" in mat.resource_name:
 					per_lod+=1
-					var expected := BaseMaterial3D.TRANSPARENCY_DISABLED if kind=="pine" else BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-					_check(mat.transparency==expected,kind+" solid crown seasonal transparency policy")
-					_check(mat.albedo_texture==null and mat.vertex_color_use_as_albedo,kind+" solid vertex-coloured crown without billboard texture")
+					var expected := BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+					_check(mat.transparency==expected,kind+" local foliage seasonal transparency policy")
+					_check(mat.albedo_texture!=null and mat.vertex_color_use_as_albedo,kind+" source-textured spatial foliage")
 					if by_name.has(mat.resource_name):
 						_check(by_name[mat.resource_name]==mat,kind+" LOD shares "+mat.resource_name)
 					else:
 						by_name[mat.resource_name]=mat
 				else:
+					_check(mat.albedo_texture!=null,kind+" source-textured bark")
 					woody.append(mat)
-			_check(per_lod==1,kind+" one solid crown surface per LOD")
+			_check(per_lod==1,kind+" one shared foliage surface per LOD")
 		crowns[kind]=by_name.values()
 	var wood_before: Array[Color]=[]
 	for mat in woody:
