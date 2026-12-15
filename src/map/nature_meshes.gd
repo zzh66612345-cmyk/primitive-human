@@ -69,6 +69,68 @@ static func forest_lod(kind: String, mode: int) -> ArrayMesh:
 		_card(surface, spray[0], spray[1], spray[2], spray[3])
 	return surface.commit()
 
+## Opaque, genuinely three-dimensional tree crowns. Two shared surfaces per tree,
+## with no camera-facing cards. The far meshes are deliberately cheaper than V0.12.
+static func solid_tree(kind: String, mode: int) -> ArrayMesh:
+	var pine := kind == "pine"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9017 if pine else 2719
+	var height := 14.0 if pine else 11.7
+	var mesh := ArrayMesh.new()
+	var wood := SurfaceTool.new()
+	wood.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sides: int = [3,5,7][mode]
+	_wood(wood,[Vector3.ZERO,Vector3(0.12,height*0.48,-0.12),Vector3(-0.13,height*0.93,0.08)],[0.43,0.23,0.025],sides)
+	if mode > 0:
+		var branch_count: int = [0,4,8][mode]
+		for i in branch_count:
+			var a := float(i)*2.399963
+			var y := height*lerpf(0.36,0.74,float(i)/maxf(1.0,branch_count-1))
+			var length_m := (3.4 if pine else 3.7)*(1.0-0.45*float(i)/branch_count)
+			var root := Vector3(0,y,0)
+			var tip := root+Vector3(cos(a)*length_m,length_m*0.43,sin(a)*length_m)
+			_wood(wood,[root,tip],[0.12,0.025],3 if mode==1 else 4)
+	var bark := StandardMaterial3D.new()
+	bark.vertex_color_use_as_albedo=true
+	bark.roughness=0.94
+	wood.set_material(bark)
+	wood.commit(mesh)
+	var crown := SurfaceTool.new()
+	crown.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var shades: Array = [Color("#344b2e"),Color("#526b3a"),Color("#657e48"),Color("#455f35")] if pine else [Color("#42572c"),Color("#647d3c"),Color("#7c914b"),Color("#526b35")]
+	if pine:
+		var tiers: int = [3,5,7][mode]
+		for i in tiers:
+			var t := float(i)/maxf(1.0,tiers-1)
+			var centre := Vector3(sin(i*2.4)*0.18,height*lerpf(0.38,0.89,t),cos(i*2.4)*0.18)
+			var radius := lerpf(3.5,0.55,t)
+			_bough(crown,centre,radius,lerpf(2.9,1.75,t),[5,7,9][mode],shades,rng)
+			if mode==2 and i<tiers-1:
+				for j in 3:
+					var a := i*2.399963+j*TAU/3.0
+					var tip := centre+Vector3(cos(a)*radius*0.63,0.2,sin(a)*radius*0.63)
+					_bough(crown,tip,radius*0.47,1.0,5,shades,rng)
+	else:
+		var lobes: int = [2,5,9][mode]
+		for i in lobes:
+			var a := i*2.399963
+			var radial := 0.0 if i==0 else (1.7 if mode==0 else 2.45)
+			var y := height*(0.76 if i==0 else lerpf(0.61,0.84,float(i)/maxf(1.0,lobes-1)))
+			var centre := Vector3(cos(a)*radial,y,sin(a)*radial)
+			var radius := 3.15 if mode==0 else (2.55 if i==0 else 1.95)
+			_blob(crown,centre,Vector3(radius,2.5 if i==0 else 1.85,radius*0.91),[5,7,8][mode],[2,3,4][mode],shades,rng,false)
+	var leaves := StandardMaterial3D.new()
+	leaves.resource_name=kind+"_crown_solid"
+	leaves.vertex_color_use_as_albedo=true
+	leaves.roughness=0.92
+	# Deciduous crowns may lose leaves in winter without changing trunk geometry.
+	if not pine:
+		leaves.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		leaves.alpha_scissor_threshold=0.45
+	crown.set_material(leaves)
+	crown.commit(mesh)
+	return mesh
+
 static func _card(surface: SurfaceTool, centre: Vector3, along: Vector3, up: Vector3, shade: Color) -> void:
 	var a := centre - along * 0.5 - up * 0.5
 	var b := centre + along * 0.5 - up * 0.5
