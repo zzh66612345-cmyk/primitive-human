@@ -118,6 +118,23 @@ func _run() -> void:
 		shallow = shallow or colour.r < 0.08
 		deep = deep or colour.r > 0.28
 	expect(shallow and deep, "water mesh carries shallow and deep bed data")
+	var water_vertices: PackedVector3Array = water_arrays[Mesh.ARRAY_VERTEX]
+	var skirts_ok := water_vertices.size() % 13 == 0
+	var checked_river := false
+	var checked_lake := false
+	for row in range(0, water_vertices.size(), 13):
+		var left: Vector3 = water_vertices[row]
+		var right: Vector3 = water_vertices[row + 12]
+		if absf(left.z) > world.half - 25.0:
+			continue
+		var reach: Dictionary = world.river(left.z)
+		skirts_ok = skirts_ok and absf(left.x - (reach.x - reach.left - 17.0)) < 0.01
+		skirts_ok = skirts_ok and absf(right.x - (reach.x + reach.right + 17.0)) < 0.01
+		if reach.lake > 40.0:
+			checked_lake = true
+		else:
+			checked_river = true
+	expect(skirts_ok and checked_river and checked_lake, "river and lake water skirts cover both banks")
 	var a: Array = Ground.build(world, Vector2i(2, 3), 5)
 	expect(a[Mesh.ARRAY_TEX_UV].size() == a[Mesh.ARRAY_VERTEX].size(), "terrain mesh carries material habitat coordinates")
 	var b: Array = Ground.build(world, Vector2i(3, 3), 50)
