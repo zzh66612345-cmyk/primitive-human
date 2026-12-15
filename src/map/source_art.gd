@@ -1,6 +1,7 @@
 extends RefCounted
 ## Development candidate import. Keep source surface materials and bake local transforms once,
 ## then reuse a single ArrayMesh per species/LOD across every streaming chunk.
+const Nature := preload("res://src/map/nature_meshes.gd")
 const ROOT := "res://assets/art/v011/candidates/"
 const SPECIES := {"pine":"pine","oak":"broadleaf","rock":"rock"}
 const BUDGETS := {"pine":[2800,800,220],"oak":[3000,900,240],"rock":[1200,400,120]}
@@ -13,6 +14,15 @@ static func load_library() -> Dictionary:
 		var crown_atlas: Dictionary = {}
 		for mode in 3:
 			var lod := 2-mode
+			if kind!="rock":
+				var solid: ArrayMesh=Nature.solid_tree(kind,mode)
+				var faces := solid.get_faces().size()/3
+				if solid.get_surface_count()!=2 or faces<20 or faces>[55,240,650][mode] or solid.get_aabb().size.z<3.0:
+					push_error("Invalid volumetric tree "+kind)
+					return {}
+				modes.append(solid)
+				print("V0122_SOLID_TREE ",kind," mode=",mode," faces=",faces)
+				continue
 			var path := ROOT+"%s_lod%d.glb" % [SPECIES[kind],lod]
 			if not ResourceLoader.exists(path,"PackedScene"):
 				return {}
