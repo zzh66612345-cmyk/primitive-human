@@ -25,9 +25,9 @@ for name in one two both; do
   godot --headless --script scripts/update/pack_delta.gd -- "$fixture/$name.zip" "$fixture/$name.pck"
 done
 printf 'bad patch' > "$fixture/corrupt.pck"
-python3 scripts/update/manifest.py payload V0.13.1 15 pck V0.13 https://example.invalid/one.pck "$fixture/one.pck" "$fixture/payload1"
-python3 scripts/update/manifest.py payload V0.13.2 15 pck V0.13 https://example.invalid/two.pck "$fixture/two.pck" "$fixture/step"
-python3 scripts/update/manifest.py payload V0.13.2 15 pck V0.13 https://example.invalid/both.pck "$fixture/both.pck" "$fixture/full"
+python3 scripts/update/manifest.py payload V0.13.1 13 pck V0.13 https://example.invalid/one.pck "$fixture/one.pck" "$fixture/payload1"
+python3 scripts/update/manifest.py payload V0.13.2 13 pck V0.13 https://example.invalid/two.pck "$fixture/two.pck" "$fixture/step"
+python3 scripts/update/manifest.py payload V0.13.2 13 pck V0.13 https://example.invalid/both.pck "$fixture/both.pck" "$fixture/full"
 jq -cs '{format:1,updates:(.[1].updates + [.[0].updates[0] + {from:"V0.13.1"}])}' "$fixture/step" "$fixture/full" > "$fixture/payload2"
 for number in 1 2; do
   openssl dgst -sha256 -sign "$fixture/local-test.pem" -out "$fixture/feed$number.sig" "$fixture/payload$number"
