@@ -119,12 +119,12 @@ func _run() -> void:
 		deep = deep or colour.r > 0.28
 	expect(shallow and deep, "water mesh carries shallow and deep bed data")
 	var water_vertices: PackedVector3Array = water_arrays[Mesh.ARRAY_VERTEX]
-	var skirts_ok := water_vertices.size() % 13 == 0
+	var skirts_ok := water_vertices.size() % 9 == 0
 	var checked_river := false
 	var checked_lake := false
-	for row in range(0, water_vertices.size(), 13):
+	for row in range(0, water_vertices.size(), 9):
 		var left: Vector3 = water_vertices[row]
-		var right: Vector3 = water_vertices[row + 12]
+		var right: Vector3 = water_vertices[row + 8]
 		if absf(left.z) > world.half - 25.0:
 			continue
 		var reach: Dictionary = world.river(left.z)
