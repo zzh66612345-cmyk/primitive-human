@@ -90,6 +90,27 @@ func _run()->void:
 		failures+=1
 		push_error("Weather shadow contrast regression")
 	print("V012_WEATHER clear_shadow=",clear_shadow," rain_shadow=",rain_shadow)
+	# Explicit shoreline close-ups from the actual river and connected lake.
+	page.stream.ecosystem.weather=0
+	page.stream._apply_climate()
+	var lake_z: float=0.0
+	var lake_width: float=0.0
+	for z in range(-int(world.half)+25,int(world.half)-25,10):
+		var reach: Dictionary=world.river(float(z))
+		if float(reach.lake)>lake_width:
+			lake_width=float(reach.lake)
+			lake_z=float(z)
+	if lake_width<40.0:
+		failures+=1
+	for shore in [[-200.0,"river"],[lake_z,"lake"]]:
+		var reach: Dictionary=world.river(float(shore[0]))
+		var shore_center:=Vector2(float(reach.x)-float(reach.left),float(shore[0]))
+		page.controller.set_pose(shore_center,60.0,-0.4,deg_to_rad(65.0))
+		await create_timer(9.0).timeout
+		await RenderingServer.frame_post_draw
+		var shore_image: Image=page.world_view.get_texture().get_image()
+		if shore_image==null or shore_image.is_empty() or shore_image.save_png(out.path_join("v013-shore-"+str(shore[1])+".png"))!=OK:
+			failures+=1
 	for kind in ["pine","oak","rock"]:
 		var found:=false
 		for key in seen:
