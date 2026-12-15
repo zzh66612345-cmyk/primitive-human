@@ -15,20 +15,19 @@ static func load_library() -> Dictionary:
 		for mode in 3:
 			var lod := 2-mode
 			if kind!="rock":
-				var solid: ArrayMesh=Nature.solid_tree(kind,mode)
-				var faces := solid.get_faces().size()/3
-				if solid.get_surface_count()!=2 or faces<20 or faces>[55,240,650][mode] or solid.get_aabb().size.z<3.0:
-					push_error("Invalid volumetric tree "+kind)
+				if not shared_materials.has("real_bark"):
+					var materials := _tree_materials(kind)
+					if materials.is_empty():
+						push_error("Missing source-derived bark or leaf texture for "+kind)
+						return {}
+					shared_materials.merge(materials)
+				var tree: ArrayMesh=Nature.textured_tree(kind,mode,shared_materials.real_bark,shared_materials.real_foliage)
+				var faces := tree.get_faces().size()/3
+				if tree.get_surface_count()!=2 or faces<20 or faces>[60,600,2700][mode] or tree.get_aabb().size.z<3.0:
+					push_error("Invalid textured spatial tree "+kind)
 					return {}
-				# All LODs use the same bark and crown materials for consistent climate tint.
-				for surface in solid.get_surface_count():
-					var key := "solid_surface_%d" % surface
-					if shared_materials.has(key):
-						solid.surface_set_material(surface,shared_materials[key])
-					else:
-						shared_materials[key]=solid.surface_get_material(surface)
-				modes.append(solid)
-				print("V0122_SOLID_TREE ",kind," mode=",mode," faces=",faces)
+				modes.append(tree)
+				print("V0123_TEXTURED_TREE ",kind," mode=",mode," faces=",faces)
 				continue
 			var path := ROOT+"%s_lod%d.glb" % [SPECIES[kind],lod]
 			if not ResourceLoader.exists(path,"PackedScene"):
@@ -52,6 +51,98 @@ static func load_library() -> Dictionary:
 			print("V011_STREAM_ASSET ",kind," LOD",lod," faces=",triangles," surfaces=",mesh.get_surface_count())
 		library[kind]=modes
 	return library
+
+## Reuse the locked, source-derived CC0 textures already present in V0.12.
+## Extract local foliage patches rather than using whole-tree crown billboards.
+static func _tree_materials(kind: String) -> Dictionary:
+	var path := ROOT+"%s_lod0.glb" % SPECIES[kind]
+	var scene := load(path) as PackedScene
+	if scene==null:
+		return {}
+	var node := scene.instantiate()
+	var source := ArrayMesh.new()
+	_append(node,Transform3D.IDENTITY,source,{})
+	node.free()
+	var bark: StandardMaterial3D
+	var candidates: Array[Dictionary]=[]
+	var images: Array[Image]=[]
+	for surface in source.get_surface_count():
+		var mat := source.surface_get_material(surface) as StandardMaterial3D
+		if mat==null or mat.albedo_texture==null:
+			continue
+		if "_crown_" not in mat.resource_name:
+			if bark==null or "trunk" in mat.resource_name.to_lower() or "bark" in mat.resource_name.to_lower():
+				bark=mat.duplicate() as StandardMaterial3D
+			continue
+		var img := mat.albedo_texture.get_image()
+		if img==null or img.is_empty():
+			continue
+		if img.is_compressed() and img.decompress()!=OK:
+			continue
+		img.clear_mipmaps()
+		img.convert(Image.FORMAT_RGBA8)
+		if img.get_width()<256 or img.get_height()<256:
+			continue
+		var image_id := images.size()
+		images.append(img)
+		for y in range(0,img.get_height()-255,64):
+			for x in range(0,img.get_width()-255,64):
+				var filled := 0
+				for sy in range(8,256,16):
+					for sx in range(8,256,16):
+						if img.get_pixel(x+sx,y+sy).a>0.35:
+							filled+=1
+				var coverage := float(filled)/256.0
+				if coverage>0.12 and coverage<0.95:
+					candidates.append({"id":image_id,"x":x,"y":y,"score":absf(coverage-0.55)})
+	if bark==null or candidates.size()<4:
+		return {}
+	bark.resource_name=kind+"_textured_bark"
+	bark.vertex_color_use_as_albedo=false
+	bark.texture_repeat=true
+	bark.roughness=0.94
+	candidates.sort_custom(func(a:Dictionary,b:Dictionary):return a.score<b.score)
+	var atlas := Image.create_empty(512,512,false,Image.FORMAT_RGBA8)
+	atlas.fill(Color(0,0,0,0))
+	var picked: Array[Dictionary]=[]
+	for candidate in candidates:
+		var separated := true
+		for prior in picked:
+			if candidate.id==prior.id and Vector2(candidate.x-prior.x,candidate.y-prior.y).length()<100.0:
+				separated=false
+				break
+		if separated:
+			picked.append(candidate)
+		if picked.size()==4:
+			break
+	for candidate in candidates:
+		if picked.size()==4:
+			break
+		if not picked.has(candidate):
+			picked.append(candidate)
+	for tile in 4:
+		var entry:Dictionary=picked[tile]
+		var img:Image=images[entry.id]
+		var ox := (tile%2)*256
+		var oy := (tile/2)*256
+		for y in 256:
+			for x in 256:
+				var colour := img.get_pixel(entry.x+x,entry.y+y)
+				var radial := Vector2((x-127.5)/127.5,(y-127.5)/127.5).length()
+				colour.a*=1.0-smoothstep(0.76,0.99,radial)
+				atlas.set_pixel(ox+x,oy+y,colour)
+	atlas.generate_mipmaps()
+	var leaves := StandardMaterial3D.new()
+	leaves.resource_name=kind+"_crown_spatial"
+	leaves.albedo_texture=ImageTexture.create_from_image(atlas)
+	leaves.vertex_color_use_as_albedo=true
+	leaves.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	leaves.alpha_scissor_threshold=0.30
+	leaves.cull_mode=BaseMaterial3D.CULL_DISABLED
+	leaves.texture_repeat=false
+	leaves.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	leaves.roughness=0.92
+	return {"real_bark":bark,"real_foliage":leaves}
 
 static func _append(node: Node,parent: Transform3D,target: ArrayMesh,shared_materials: Dictionary) -> void:
 	var transform := parent
