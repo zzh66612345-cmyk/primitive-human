@@ -90,7 +90,7 @@ jobs:
           export ANDROID_SIGNING_CERT_SHA256=90f33b2422246322aff9c00e444064b098d6065935690afec210ae65968e400e
           bash scripts/android/verify-apk.sh "$RUNNER_TEMP/base.apk" V0.12 14
           godot --headless --export-pack Android "$RUNNER_TEMP/target.zip"
-          python3 scripts/update/shoreline_delta.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/target.zip" "$RUNNER_TEMP/changed.zip" | tee "$RUNNER_TEMP/v0121-delta-evidence/changed.json"
+          python3 scripts/update/shoreline_delta.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/target.zip" "$RUNNER_TEMP/changed.zip" "$RUNNER_TEMP/resource-index.json" | tee "$RUNNER_TEMP/v0121-delta-evidence/changed.json"
           godot --headless --script scripts/update/pack_delta.gd -- "$RUNNER_TEMP/changed.zip" "$RUNNER_TEMP/resources.pck"
           test "$(stat -c %s "$RUNNER_TEMP/resources.pck")" -lt "$(stat -c %s "$RUNNER_TEMP/base.apk")"
           python3 scripts/update/apk_test_pack.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/base-test.zip" tests/v0121_shoreline_mount.gd
@@ -131,5 +131,5 @@ jobs:
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == V0.12 ]]
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$GITHUB_SHA" -F force=false --jq .object.sha | grep -Fx "$GITHUB_SHA"
           bash scripts/update/distribute.sh
-          gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e '.tag_name=="V0.12.1" and .draft==false and ([.assets[].name]|sort)==["resources.pck","update.json"]'
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e '.tag_name=="V0.12.1" and .draft==false and ([.assets[].name]|sort)==["resource-index.json","resources.pck","update.json"]'
           echo V0121_DELTA_RELEASE_VERIFIED
