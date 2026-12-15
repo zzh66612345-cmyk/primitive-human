@@ -111,6 +111,20 @@ func _run()->void:
 		var shore_image: Image=page.world_view.get_texture().get_image()
 		if shore_image==null or shore_image.is_empty() or shore_image.save_png(out.path_join("v013-shore-"+str(shore[1])+".png"))!=OK:
 			failures+=1
+	# Actual close and overview screenshots of the newly generated forest.
+	for pose in [[Vector2(-320,-310),65.0,"woodland-near"],[Vector2(350,310),240.0,"woodland-overview"]]:
+		page.controller.set_pose(pose[0],float(pose[1]),-0.4,deg_to_rad(60.0))
+		await create_timer(9.0).timeout
+		await RenderingServer.frame_post_draw
+		var image:Image=page.world_view.get_texture().get_image()
+		if image==null or image.is_empty() or image.save_png(out.path_join(str(pose[2])+".png"))!=OK:
+			failures+=1
+		var primitives:int=page.world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)
+		var calls:int=page.world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
+		print("V0122_WOODLAND_RENDER ",pose[2]," triangles=",primitives," calls=",calls)
+		if primitives>500000 or calls>300:
+			failures+=1
+			push_error("Woodland render budget exceeded")
 	for kind in ["pine","oak","rock"]:
 		var found:=false
 		for key in seen:
