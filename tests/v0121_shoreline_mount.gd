@@ -41,8 +41,14 @@ func _run() -> void:
 			caps_found=true
 			node.select(3)
 			node.item_selected.emit(3)
-	if not caps_found or Engine.max_fps!=120:
+	# V0.12 intentionally caps menus at 30 FPS even when the map is set to 120.
+	# Verify both persistence of the user's gameplay setting and the menu cap.
+	var saved := ConfigFile.new()
+	var saved_ok := saved.load("user://display.cfg") == OK
+	if not caps_found or not saved_ok or int(saved.get_value("display","fps",0)) != 120 or int(saved.get_value("display","mode",-1)) != 3 or Engine.max_fps != 30:
+		push_error("V0.12 menu FPS cap or saved gameplay preference regression")
 		quit(5)
 		return
+	print("PASS menu remains 30 FPS while gameplay preference saves 120 FPS")
 	print("PASS ", target, " published APK patch mount and menu")
 	quit()
