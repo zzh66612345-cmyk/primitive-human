@@ -245,7 +245,57 @@ func _grow_chunk(index: Vector2i) -> Dictionary:
 			if not kinds.has(extra):
 				kinds[extra] = []
 			kinds[extra].append(Vector2(heading, tint))
+	_add_woodland(index,kinds)
 	return kinds
+
+## Two seed-stable, irregular forest stands separated by open valley floor.
+## No extra rocks, grass, animal spawns or changes to the terrain height field.
+func woodland_strength(x: float,z: float) -> float:
+	var first := Vector2((x+320.0)/205.0,(z+310.0)/245.0)
+	var second := Vector2((x-350.0)/185.0,(z-310.0)/220.0)
+	var distance := minf(first.length(),second.length())
+	distance += _fine.get_noise_2d(x*0.68+19.0,z*0.68-41.0)*0.20
+	return 1.0-smoothstep(0.55,1.13,distance)
+
+func _add_woodland(index: Vector2i,kinds: Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed=map_seed ^ (index.x*19349663) ^ (index.y*73856093) ^ 89231
+	var origin := chunk_origin(index)
+	var span: int=config.chunk_metres
+	var occupied: Array[Vector2]=[]
+	for kind in ["oak","pine"]:
+		for item: Vector4 in kinds[kind]:
+			occupied.append(Vector2(item.x,item.z))
+	# Limit additional trees per chunk, even when a stand fills the whole chunk.
+	var added := 0
+	for z in range(8,span-7,12):
+		for x in range(8,span-7,12):
+			if added>=100:
+				return
+			var p := origin+Vector2(float(x)+rng.randf_range(-3.0,3.0),float(z)+rng.randf_range(-3.0,3.0))
+			var strength := woodland_strength(p.x,p.y)
+			if strength<0.08 or rng.randf()>strength*0.88:
+				continue
+			if bank_distance(p.x,p.y)<42.0 or normal_at(p.x,p.y).y<0.79 or p.distance_squared_to(Vector2(cave.x,cave.z))<900.0:
+				continue
+			var height := height_at(p.x,p.y)
+			if height>195.0 or water_info(p.x,p.y).wet:
+				continue
+			var clear := true
+			for other in occupied:
+				if p.distance_squared_to(other)<49.0:
+					clear=false
+					break
+			if not clear:
+				continue
+			var kind := "pine" if height>91.0 or rng.randf()<0.38 else "oak"
+			var size := rng.randf_range(0.72,1.42)
+			kinds[kind].append(Vector4(p.x,height-0.17,p.y,size))
+			if not kinds.has(kind+"_look"):
+				kinds[kind+"_look"]=[]
+			kinds[kind+"_look"].append(Vector2(rng.randf_range(0.0,TAU),rng.randf_range(0.86,1.12)))
+			occupied.append(p)
+			added+=1
 
 func natural_objects(index: Vector2i) -> Dictionary:
 	return populations[index.y * side + index.x]
