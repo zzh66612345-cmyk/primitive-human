@@ -131,6 +131,104 @@ static func solid_tree(kind: String, mode: int) -> ArrayMesh:
 	crown.commit(mesh)
 	return mesh
 
+## V0.12.3: spatial branch sprays with source-derived foliage texture and smooth,
+## textured woody cylinders. No entire-tree billboard or opaque geometric crown.
+static func textured_tree(kind: String, mode: int, bark: StandardMaterial3D, foliage: StandardMaterial3D) -> ArrayMesh:
+	var pine := kind=="pine"
+	var rng := RandomNumberGenerator.new()
+	rng.seed=71043 if pine else 93017
+	var height := 13.8 if pine else 11.9
+	var output := ArrayMesh.new()
+	var wood := SurfaceTool.new()
+	wood.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var joints: Array[Vector3]=[Vector3.ZERO,Vector3(0.13,height*0.34,-0.11),Vector3(-0.18,height*0.67,0.16),Vector3(0.08,height*0.97,0.08)]
+	var trunk_sides: int=[3,6,9][mode]
+	_textured_wood(wood,joints,[0.43,0.29,0.13,0.025],trunk_sides)
+	var leaves := SurfaceTool.new()
+	leaves.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var levels: int=[4,5,7][mode] if pine else [3,4,5][mode]
+	var spokes: int=[3,5,6][mode]
+	for layer in levels:
+		var t := float(layer)/maxf(1.0,levels-1)
+		var root := Vector3(0,height*lerpf(0.32 if pine else 0.44,0.88,t),0)
+		var envelope := lerpf(3.7,0.60,t) if pine else (1.9+2.05*sin(t*PI))
+		for j in spokes:
+			var angle := float(j)*TAU/spokes+float(layer)*2.399963+rng.randf_range(-0.27,0.27)
+			var outward := Vector3(cos(angle),0,sin(angle))
+			var across := Vector3(-outward.z,0,outward.x)
+			var length_m := envelope*rng.randf_range(0.77,1.19)
+			var tip := root+outward*length_m+Vector3.UP*length_m*(0.22 if pine else 0.55)
+			if mode>0 and (mode==2 or j%2==0):
+				var bend := root.lerp(tip,0.55)-Vector3.UP*length_m*0.08
+				_textured_wood(wood,[root,bend,tip],[0.11 if pine else 0.15,0.065,0.012],3 if mode==1 else 5)
+			var clusters: int=[1,2,3][mode]
+			for k in clusters:
+				var ratio := lerpf(0.54,0.98,float(k)/maxf(1.0,clusters-1))
+				var centre := root.lerp(tip,ratio)+across*length_m*rng.randf_range(-0.19,0.19)
+				var width := (1.65 if pine else 2.1)*rng.randf_range(0.82,1.22)*(0.65+0.35*length_m/3.0)
+				width*=1.32 if mode==0 else (1.12 if mode==1 else 1.0)
+				var views: int=1 if mode==0 else (2 if mode==1 else 3)
+				for v in views:
+					var yaw := angle+float(v)*2.094395+rng.randf_range(-0.23,0.23)
+					var axis := Vector3(cos(yaw),rng.randf_range(-0.18,0.18),sin(yaw)).normalized()
+					var normal := Vector3(-sin(yaw),0,cos(yaw))
+					var up := (Vector3.UP*(0.67 if pine else 0.89)+normal*rng.randf_range(-0.95,0.95)).normalized()
+					var tint := Color(0.79,0.82,0.72).lerp(Color(0.98,0.99,0.92),rng.randf())
+					_leaf_patch(leaves,centre,axis*width,up*width*(0.76 if pine else 0.96),tint,(layer+j+k+v)%4,mode==2)
+	wood.set_material(bark)
+	wood.commit(output)
+	leaves.set_material(foliage)
+	leaves.commit(output)
+	return output
+
+static func _textured_wood(s: SurfaceTool,path: Array[Vector3],radii: Array,sides: int) -> void:
+	var length_m := 0.0
+	for seg in path.size()-1:
+		var a: Vector3=path[seg]
+		var b: Vector3=path[seg+1]
+		var direction := (b-a).normalized()
+		var right := direction.cross(Vector3.FORWARD).normalized()
+		if right.length()<0.5:
+			right=direction.cross(Vector3.RIGHT).normalized()
+		var up := direction.cross(right).normalized()
+		var next_length := length_m+a.distance_to(b)
+		for side in sides:
+			var u0 := float(side)/sides
+			var u1 := float(side+1)/sides
+			var n0 := right*cos(u0*TAU)+up*sin(u0*TAU)
+			var n1 := right*cos(u1*TAU)+up*sin(u1*TAU)
+			var pts := [a+n0*float(radii[seg]),b+n0*float(radii[seg+1]),b+n1*float(radii[seg+1]),a+n1*float(radii[seg])]
+			var ns := [n0,n0,n1,n1]
+			var uv := [Vector2(u0,length_m*0.52),Vector2(u0,next_length*0.52),Vector2(u1,next_length*0.52),Vector2(u1,length_m*0.52)]
+			for idx in [0,1,2,0,2,3]:
+				s.set_normal(ns[idx])
+				s.set_uv(uv[idx])
+				s.set_color(Color.WHITE)
+				s.add_vertex(pts[idx])
+		length_m=next_length
+
+static func _leaf_patch(s: SurfaceTool,center: Vector3,axis: Vector3,up: Vector3,tint: Color,tile: int,fold: bool) -> void:
+	var normal := up.cross(axis).normalized()
+	var offset := Vector2(float(tile%2)*0.5,float(tile/2)*0.5)
+	var columns := 2 if fold else 1
+	for col in columns:
+		var u0 := float(col)/columns
+		var u1 := float(col+1)/columns
+		var bend0 := normal*sin(u0*PI)*axis.length()*0.13
+		var bend1 := normal*sin(u1*PI)*axis.length()*0.13
+		var a := center+axis*(u0-0.5)-up*0.5+bend0
+		var b := center+axis*(u1-0.5)-up*0.5+bend1
+		var c := center+axis*(u1-0.5)+up*0.5+bend1
+		var d := center+axis*(u0-0.5)+up*0.5+bend0
+		var pts := [a,b,c,d]
+		var coords := [Vector2(u0,1),Vector2(u1,1),Vector2(u1,0),Vector2(u0,0)]
+		for idx in [0,1,2,0,2,3]:
+			s.set_uv(offset+Vector2(0.004,0.004)+coords[idx]*0.492)
+			# Soft canopy lighting instead of high-contrast triangular faces.
+			s.set_normal((normal*0.32+Vector3.UP*0.68+(pts[idx]-center).normalized()*0.22).normalized())
+			s.set_color(tint)
+			s.add_vertex(pts[idx])
+
 static func _card(surface: SurfaceTool, centre: Vector3, along: Vector3, up: Vector3, shade: Color) -> void:
 	var a := centre - along * 0.5 - up * 0.5
 	var b := centre + along * 0.5 - up * 0.5
