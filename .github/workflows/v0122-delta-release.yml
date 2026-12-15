@@ -54,6 +54,11 @@ jobs:
           python3 scripts/art/verify_frozen_assets.py
           godot --headless --editor --import 2>&1 | tee "$RUNNER_TEMP/v0122-delta-evidence/import.log"
           if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error' "$RUNNER_TEMP/v0122-delta-evidence/import.log"; then exit 1; fi
+          # Regenerate the preview from the exact new deterministic world and import it.
+          timeout 90 godot --headless --script res://scripts/map/build_thumbnails.gd 2>&1 | tee "$RUNNER_TEMP/v0122-delta-evidence/thumbnail.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error' "$RUNNER_TEMP/v0122-delta-evidence/thumbnail.log"; then exit 1; fi
+          godot --headless --editor --import 2>&1 | tee "$RUNNER_TEMP/v0122-delta-evidence/reimport.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error' "$RUNNER_TEMP/v0122-delta-evidence/reimport.log"; then exit 1; fi
           for test in v0122_woodland_smoke v012_terrain_smoke v012_audio_smoke v012_models_smoke v011_climate_smoke settings_smoke performance_smoke map_smoke v09_catalog_smoke; do
             mkdir -p "$RUNNER_TEMP/test-$test"
             XDG_DATA_HOME="$RUNNER_TEMP/test-$test" timeout 150 godot --headless --script "res://tests/$test.gd" 2>&1 | tee "$RUNNER_TEMP/v0122-delta-evidence/$test.log"
@@ -82,7 +87,7 @@ jobs:
         run: |
           set -euo pipefail
           git diff --quiet 65a219bee3c8cbbf141a54c21c4288b773108980 HEAD -- project.godot export_presets.cfg android_bridge src/update src/ui assets updates/public-key.pem
-          expected=$(printf '%s\n' src/map/nature_meshes.gd src/map/source_art.gd src/map/world_data.gd src/map/flora_instances.gd | sort)
+          expected=$(printf '%s\n' src/map/nature_meshes.gd src/map/source_art.gd src/map/world_data.gd src/map/flora_instances.gd src/map/map_catalog.gd | sort)
           actual=$(git diff --name-only 65a219bee3c8cbbf141a54c21c4288b773108980 HEAD -- src | sort)
           [[ "$actual" == "$expected" ]]
           asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/V0.12" | jq -er '[.assets[] | select(.state=="uploaded" and (.name=="V0.12.apk" or .name=="原始人(V0.12).apk" or .label=="原始人(V0.12).apk"))] | if length==1 then .[0].id else error("base APK missing") end')
