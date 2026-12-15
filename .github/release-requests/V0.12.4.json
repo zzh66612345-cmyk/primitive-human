@@ -1,0 +1,12 @@
+{
+  "version": "V0.12.4",
+  "approval": "release-v0124",
+  "mode": "pck",
+  "baseline": "V0.12",
+  "previous": "V0.12.3",
+  "reviewed_commit": "5f9db583e5b50dd132e8769e0f5d182362389c57",
+  "reviewed_preview": 49641294593,
+  "real_game_renders": "approved",
+  "android_device_qa": "waived_by_owner",
+  "android_device_qa_reason": "Owner explicitly requested release without device testing"
+}
