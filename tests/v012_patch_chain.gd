@@ -17,13 +17,13 @@ func _run() -> void:
 		quit(3)
 		return
 	var initial: Dictionary = first[0]
-	var cumulative := Protocol.select(second, "V0.12", "V0.12")
-	var step := Protocol.select(second, "V0.12", "V0.12.1", true)
-	if cumulative.get("from", "") != "" or step.get("from") != "V0.12.1" or step.size >= cumulative.size:
+	var cumulative := Protocol.select(second, "V0.13", "V0.13")
+	var step := Protocol.select(second, "V0.13", "V0.13.1", true)
+	if cumulative.get("from", "") != "" or step.get("from") != "V0.13.1" or step.size >= cumulative.size:
 		quit(4)
 		return
-	var good := {"version":"V0.12.1", "sha256":initial.sha256, "manifest":patch1}
-	var candidate := {"version":"V0.12.2", "sha256":step.sha256, "manifest":patch2, "parent":good}
+	var good := {"version":"V0.13.1", "sha256":initial.sha256, "manifest":patch1}
+	var candidate := {"version":"V0.13.2", "sha256":step.sha256, "manifest":patch2, "parent":good}
 	if DirAccess.copy_absolute(dir.path_join("one.pck"), updater._path(initial)) != OK:
 		quit(5)
 		return
@@ -31,24 +31,24 @@ func _run() -> void:
 	if DirAccess.copy_absolute(dir.path_join(requested), updater._path(step)) != OK:
 		quit(6)
 		return
-	if not updater._save({"base":"V0.12", "good":good, "pending":candidate}):
+	if not updater._save({"base":"V0.13", "good":good, "pending":candidate}):
 		quit(7)
 		return
 	updater._restore()
 	if args[1] == "apply":
-		var merged: bool = updater.current_version == "V0.12.2" and updater._state.has("trial")
+		var merged: bool = updater.current_version == "V0.13.2" and updater._state.has("trial")
 		merged = merged and FileAccess.get_file_as_string("res://assets/probe-old.txt") == "retained"
 		merged = merged and FileAccess.get_file_as_string("res://assets/probe-new.txt") == "changed"
 		if not merged:
 			quit(8)
 			return
 		updater.confirm_boot()
-		if updater._state.has("trial") or updater._state.good.version != "V0.12.2":
+		if updater._state.has("trial") or updater._state.good.version != "V0.13.2":
 			quit(9)
 			return
 		print("PASS signed incremental layer reuses old bytes and mounts in order")
 	else:
-		if updater.current_version != "V0.12.1" or updater._state.has("trial") or updater._state.good.version != "V0.12.1":
+		if updater.current_version != "V0.13.1" or updater._state.has("trial") or updater._state.good.version != "V0.13.1":
 			quit(10)
 			return
 		print("PASS corrupt incremental layer rolls back to last verified version")
