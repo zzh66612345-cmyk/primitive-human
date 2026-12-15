@@ -1,0 +1,203 @@
+name: V0.13 tested Android automatic release
+on:
+  push:
+    branches: [development-v013]
+    paths: ['.github/release-requests/V0.13.json']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: primitive-human-android-release
+  cancel-in-progress: false
+jobs:
+  android-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify approved source and restore permanent V0.11 resources
+        run: |
+          set -euo pipefail
+          jq -e '.version=="V0.13" and .approval=="release-v013"' .github/release-requests/V0.13.json
+          python3 scripts/update/release_guard.py V0.13 apk V0.13
+          bash scripts/art/restore_v011_release_assets.sh
+      - name: Install Android SDK and rendering tools
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export XDG_DATA_HOME="$RUNNER_TEMP/godot-data" XDG_CONFIG_HOME="$RUNNER_TEMP/godot-config"
+          export ANDROID_BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y xvfb xauth libgl1-mesa-dri ffmpeg
+          bash scripts/android/install-godot.sh
+          mkdir -p "$XDG_CONFIG_HOME/godot"
+          cat > "$XDG_CONFIG_HOME/godot/editor_settings-4.7.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          SETTINGS
+          printf '%s\n' "JAVA_HOME=$JAVA_HOME" "XDG_DATA_HOME=$XDG_DATA_HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" "ANDROID_BUILD_TOOLS=$ANDROID_BUILD_TOOLS" >> "$GITHUB_ENV"
+      - name: Validate resource import and seasonal materials
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/v013-android-evidence"
+          python3 scripts/map/fetch_surface_maps.py
+          python3 -m pip install numpy --quiet
+          python3 scripts/art/generate_v012_audio.py
+          python3 scripts/art/verify_frozen_assets.py
+          godot --headless --editor --import 2>&1 | tee "$RUNNER_TEMP/v013-android-evidence/import.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error' "$RUNNER_TEMP/v013-android-evidence/import.log"; then exit 1; fi
+          for test in v012_terrain_smoke v012_audio_smoke v012_models_smoke v011_climate_smoke settings_smoke performance_smoke map_smoke v09_catalog_smoke; do
+            mkdir -p "$RUNNER_TEMP/test-$test"
+            XDG_DATA_HOME="$RUNNER_TEMP/test-$test" timeout 150 godot --headless --script "res://tests/$test.gd" 2>&1 | tee "$RUNNER_TEMP/v013-android-evidence/$test.log"
+            if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/v013-android-evidence/$test.log"; then exit 1; fi
+          done
+          grep -F 'V011_CLIMATE_RESULT failures=0' "$RUNNER_TEMP/v013-android-evidence/v011_climate_smoke.log"
+      - name: Verify signed incremental updates and rollback
+        run: |
+          set -euo pipefail
+          python3 tests/test_delta.py
+          timeout 90 bash tests/v012_patch_chain.sh 2>&1 | tee "$RUNNER_TEMP/v013-android-evidence/patch-chain.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$RUNNER_TEMP/v013-android-evidence/patch-chain.log"; then exit 1; fi
+          grep -F 'PASS signed incremental layer reuses old bytes and mounts in order' "$RUNNER_TEMP/v013-android-evidence/patch-chain.log"
+          grep -F 'PASS corrupt incremental layer rolls back to last verified version' "$RUNNER_TEMP/v013-android-evidence/patch-chain.log"
+      - name: Render integrated candidate
+        run: |
+          set -euo pipefail
+          export PRIMITIVE_ART_CANDIDATE=1 LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          export PRIMITIVE_MAP_CAPTURE="$RUNNER_TEMP/v013-android-evidence"
+          timeout 240 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v011_integrated_art.gd 2>&1 | tee "$PRIMITIVE_MAP_CAPTURE/render.log"
+          grep -F 'V011_INTEGRATED_RESULT failures=0' "$PRIMITIVE_MAP_CAPTURE/render.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Program linking failed|Parse Error' "$PRIMITIVE_MAP_CAPTURE/render.log"; then exit 1; fi
+      - name: Export and verify unsigned Android candidate
+        run: |
+          set -euo pipefail
+          # Candidate must be explicitly promoted to production defaults in source.
+          grep -Fx 'config/version="V0.13"' project.godot
+          grep -Fx 'version/code=15' export_presets.cfg
+          grep -F 'const SOURCE_ART_DEFAULT := true' src/map/world_stream.gd
+          python3 scripts/update/release_guard.py V0.13 apk V0.13
+          python3 scripts/art/verify_frozen_assets.py
+          sed -i 's/^package\/signed=.*/package\/signed=false/' export_presets.cfg
+          godot --headless --export-release Android "$RUNNER_TEMP/candidate.apk"
+          bash scripts/android/add-installer.sh "$RUNNER_TEMP/candidate.apk"
+          "$ANDROID_BUILD_TOOLS/aapt" dump badging "$RUNNER_TEMP/candidate.apk" > "$RUNNER_TEMP/v013-android-evidence/badging.txt"
+          grep -F "package: name='com.zzh66612345.primitivehuman' versionCode='15' versionName='V0.13'" "$RUNNER_TEMP/v013-android-evidence/badging.txt"
+          unzip -Z1 "$RUNNER_TEMP/candidate.apk" > "$RUNNER_TEMP/v013-android-evidence/apk-entries.txt"
+          for kind in pine broadleaf rock; do for lod in 0 1 2; do grep -F "assets/art/v011/candidates/${kind}_lod${lod}.glb.import" "$RUNNER_TEMP/v013-android-evidence/apk-entries.txt"; done; done
+          grep -F 'assets/art/v011/candidates/ground_variation.png.import' "$RUNNER_TEMP/v013-android-evidence/apk-entries.txt"
+          for name in ancient_valley wind brook rain bird cow sheep pig wolf dog rabbit; do grep -F "assets/audio/v012/$name.ogg.import" "$RUNNER_TEMP/v013-android-evidence/apk-entries.txt"; done
+          sha256sum "$RUNNER_TEMP/candidate.apk" > "$RUNNER_TEMP/v013-android-evidence/apk-sha256.txt"
+      - name: Store exact tested APK and validation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: v013-android-candidate
+          path: |
+            ${{ runner.temp }}/v013-android-evidence
+            ${{ runner.temp }}/candidate.apk
+          if-no-files-found: warn
+  publish:
+    needs: android-candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    env:
+      VERSION: V0.13
+      VERSION_CODE: '15'
+      RESOURCE_VERSION_CODE: '13'
+      RELEASE_TAG: V0.13
+      BASE_VERSION: V0.13
+      BASE_APK_RELEASE: V0.13
+      UPDATE_KIND: apk
+      TITLE: 原始人(V0.13)
+      APK_NAME: 原始人(V0.13).apk
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact source and candidate from the successful preceding job
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/development-v013 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/development-v013" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == 73022276d22e11f6fc026044507bba76c1435a83 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == V0.12 ]]
+          git merge-base --is-ancestor 73022276d22e11f6fc026044507bba76c1435a83 "$GITHUB_SHA"
+          python3 scripts/update/release_guard.py "$VERSION" apk "$BASE_VERSION"
+          artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" | jq -ec '[.artifacts[] | select(.name=="v013-android-candidate" and .expired==false)] | if length==1 then .[0] else error("candidate unavailable") end')
+          id=$(jq -er .id <<< "$artifact")
+          hash=$(jq -er '.digest | sub("^sha256:";"") | select(test("^[0-9a-f]{64}$"))' <<< "$artifact")
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/candidate.zip"
+          echo "$hash  $RUNNER_TEMP/candidate.zip" | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib,os,pathlib,zipfile
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          with zipfile.ZipFile(root/"candidate.zip") as z:
+              def one(name):
+                  matches=[n for n in z.namelist() if pathlib.PurePosixPath(n).name==name]
+                  assert len(matches)==1,name
+                  return z.read(matches[0])
+              apk=one("candidate.apk")
+              assert hashlib.sha256(apk).hexdigest()==one("apk-sha256.txt").decode().split()[0]
+              (root/"unsigned.apk").write_bytes(apk)
+          PY
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;36.0.0"
+          printf '%s\n' "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          printf '%s\n' "SOURCE_COMMIT=$GITHUB_SHA" "JAVA_HOME=$JAVA_HOME" "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+      - name: Sign exact tested APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash scripts/android/sign-apk.sh
+      - name: Compare previous signature and tested payload
+        run: |
+          set -euo pipefail
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/V0.12" | jq -er '[.assets[] | select(.name=="V0.12.apk" or .label=="原始人(V0.12).apk" or .name=="原始人(V0.12).apk")] | if length==1 then .[0].id else error("previous APK missing") end')
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/previous.apk"
+          bash scripts/android/verify-apk.sh "$RUNNER_TEMP/previous.apk" V0.12 14
+          python3 - <<'PY'
+          import os,pathlib,zipfile,hashlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          def inventory(path):
+              with zipfile.ZipFile(path) as z:
+                  return {n:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist() if not n.startswith("META-INF/")}
+          assert inventory(root/"unsigned.apk")==inventory(root/"release"/os.environ["APK_NAME"])
+          PY
+      - name: Promote only the verified unchanged source
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/development-v013" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == 73022276d22e11f6fc026044507bba76c1435a83 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == V0.12 ]]
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$GITHUB_SHA" -F force=false --jq .object.sha | grep -Fx "$GITHUB_SHA"
+      - name: Stage verified APK without exposing an incomplete update channel
+        env:
+          DEFER_RELEASE_PUBLICATION: 'true'
+        run: bash scripts/android/publish.sh
+      - name: Sign and verify public update channel, publish V0.13
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash scripts/update/distribute.sh
+      - name: Confirm latest public version
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e '.tag_name=="V0.13" and .draft==false and ([.assets[].name] | index("update.json")!=null)'
+          echo "V013_RELEASE_VERIFIED"
