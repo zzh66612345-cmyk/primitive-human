@@ -97,10 +97,9 @@ static func water_arrays(world: RefCounted) -> Array:
 	var indices := PackedInt32Array()
 	var count: int = world.config.size_metres / world.config.sample_metres
 	var extra: int = world.config.chunk_metres / world.config.sample_metres * 3
-	# Preserve the eight interior subdivisions and add a narrow skirt on each
-	# side. The existing opaque terrain hides the skirt where it rises above
-	# the water plane, avoiding a visible cut at the mathematical bank.
-	var strips := 12
+	# Reallocate the original eight strips: six interior, one skirt per shore.
+	# Terrain hides the skirts above water level without adding triangles.
+	var strips := 8
 	var stride := strips + 1
 	var reaches := [false, true] if world.config.has_tributary else [false]
 	for branch: bool in reaches:
@@ -112,12 +111,12 @@ static func water_arrays(world: RefCounted) -> Array:
 				break
 			var base := vertices.size()
 			for i in stride:
-				var u := clampf(float(i - 2) / 8.0, 0.0, 1.0)
+				var u := clampf(float(i - 1) / 6.0, 0.0, 1.0)
 				var x := lerpf(reach.x - reach.left, reach.x + reach.right, u)
-				if i < 2:
-					x -= 8.5 * float(2 - i)
-				elif i > 10:
-					x += 8.5 * float(i - 10)
+				if i == 0:
+					x -= 17.0
+				elif i == strips:
+					x += 17.0
 				var depth := maxf(0.0, reach.level - float(world.visual_height(x, z)))
 				vertices.append(Vector3(x, reach.level - (0.045 if branch else 0.0), z))
 				normals.append(Vector3.UP)
