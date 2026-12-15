@@ -44,6 +44,10 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 			var chosen := tree_index(i,locations.size(),count) if kind in TREES else i
 			var centre: Vector4=locations[chosen]
 			var look: Vector2=looks[chosen]
+			# At strategic distance the ground material represents small stones.
+			# Keep larger landmarks and draw all rock sizes in the closer batches.
+			if mode == 0 and kind == "rock" and centre.w < 0.78:
+				continue
 			if kind == "grass" and _near_root(centre.x,centre.z,roots):
 				continue
 			selected.append(centre)
