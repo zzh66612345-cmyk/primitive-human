@@ -125,6 +125,20 @@ func _run()->void:
 		if primitives>500000 or calls>300:
 			failures+=1
 			push_error("Woodland render budget exceeded")
+	# Low-angle close views expose paper-thin or angular crown artifacts.
+	for pose in [[Vector2(-320,-310),45.0,deg_to_rad(22.0),"v0123-low-angle"],[Vector2(-320,-310),45.0,deg_to_rad(70.0),"v0123-canopy"],[Vector2(350,310),100.0,deg_to_rad(30.0),"v0123-forest"]]:
+		page.controller.set_pose(pose[0],float(pose[1]),0.35,float(pose[2]))
+		await create_timer(8.0).timeout
+		await RenderingServer.frame_post_draw
+		var image:Image=page.world_view.get_texture().get_image()
+		if image==null or image.is_empty() or image.save_png(out.path_join(str(pose[3])+".png"))!=OK:
+			failures+=1
+		var primitives:int=page.world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)
+		var calls:int=page.world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
+		print("V0123_TREE_VIEW ",pose[3]," triangles=",primitives," calls=",calls)
+		if primitives>500000 or calls>300:
+			failures+=1
+			push_error("Textured woodland render budget exceeded")
 	for kind in ["pine","oak","rock"]:
 		var found:=false
 		for key in seen:
