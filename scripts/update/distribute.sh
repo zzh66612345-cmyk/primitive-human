@@ -12,14 +12,31 @@ umask 077
 work=$(mktemp -d "${RUNNER_TEMP:?}/update-channel.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cert_key=updates/public-key.pem
-released=$(gh api --paginate "$api/releases?per_page=100" |
-  jq -sc --arg version "$tag" 'add | map(select(.tag_name == $version)) | first // empty')
+# Query concrete JSON pages; do not stream a possibly empty pagination response.
+echo "Looking up release $tag"
+released=""
+page=1
+while :; do
+  listing=$(gh api "$api/releases?per_page=100&page=$page")
+  jq -e 'type=="array"' <<< "$listing" >/dev/null
+  released=$(jq -c --arg version "$tag" 'map(select(.tag_name==$version)) | if length>1 then error("duplicate release") else first // empty end' <<< "$listing")
+  if [[ -n "$released" ]] || [[ "$(jq 'length' <<< "$listing")" -lt 100 ]]; then break; fi
+  page=$((page+1))
+done
 if [[ -z "$released" ]]; then
   [[ "$kind" == pck ]]
-  released=$(gh api --method POST "$api/releases" -f "tag_name=$tag" -f "target_commitish=$SOURCE_COMMIT" \
-    -f "name=$TITLE" -F draft=true -F generate_release_notes=true)
+  echo "Creating draft release $tag"
+  gh api --method POST "$api/releases" -f "tag_name=$tag" -f "target_commitish=$SOURCE_COMMIT" \
+    -f "name=$TITLE" -F draft=true -F generate_release_notes=true > "$work/created.json"
+  if [[ -s "$work/created.json" ]] && jq -e --arg tag "$tag" '.tag_name==$tag and .draft==true and (.id|type)=="number"' "$work/created.json" >/dev/null; then
+    released=$(cat "$work/created.json")
+  else
+    released=$(gh api "$api/releases/tags/$tag")
+  fi
 fi
 release_id=$(jq -er '.id | numbers' <<< "$released")
+echo "Release record verified: $release_id"
+jq -e --arg tag "$tag" '.tag_name==$tag' <<< "$released" >/dev/null
 draft=$(jq -r '.draft' <<< "$released")
 
 if [[ "$kind" != pck ]]; then
@@ -30,6 +47,7 @@ if [[ "$kind" != pck ]]; then
   python3 scripts/update/manifest.py payload "$version" "$VERSION_CODE" apk "$BASE_VERSION" \
     "$apk_url" "$RUNNER_TEMP/downloaded.apk" "$work/apk.json"
 else
+  echo "Verifying base APK feed"
   base_feed="$BASE_APK_RELEASE"
   # Keep the main V0.2.x feed readable by the original V0.2.1 updater.
   if [[ "$base_feed" == V0.2.1-r2 ]]; then base_feed=V0.2.1; fi
@@ -83,10 +101,12 @@ if [[ "$kind" == hybrid ]]; then
   sign_feed "$work/pck.json" "$work/legacy-v0.2.json"
   names+=(legacy-v0.2.json)
 fi
+echo "Signing update manifest"
 sign_feed "$work/payload.json" "$work/update.json"
 names+=(update.json)
 
 for name in "${names[@]}"; do
+  echo "Staging and checking $name"
   existing=$(gh api "$api/releases/$release_id/assets" |
     jq -r --arg name "$name" '.[] | select(.state == "uploaded" and .name == $name) | .id')
   if [[ -z "$existing" ]]; then
