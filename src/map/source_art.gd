@@ -135,5 +135,7 @@ static func apply_climate(library: Dictionary,tint: Color,leaf_loss: float) -> v
 					continue
 				var colour:=Color.WHITE.lerp(tint,0.2 if kind=="pine" else 0.8)
 				if kind=="oak":
+					var autumn := smoothstep(0.10,0.34,tint.r-tint.b)*smoothstep(0.03,0.12,tint.r-tint.g)
+					colour = colour.lerp(Color(1.16,0.74,0.38),autumn*0.68)
 					colour.a = 1.0 - smoothstep(0.34, 0.85, leaf_loss) * 0.69
 				material.albedo_color=colour

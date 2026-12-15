@@ -83,7 +83,8 @@ static func _crown_branch(wood: SurfaceTool, leaves: SurfaceTool, branch: Dictio
 	var layer: int = branch.layer
 	var spoke: int = branch.spoke
 	if lod == 0:
-		if spoke == layer % (4 if pine else 3) or (layer % 3 == 0 and spoke != 0):
+		var spokes := 4 if pine else 3
+		if spoke == layer%spokes or (layer%2 == 0 and spoke == (layer+1)%spokes):
 			var pitch := rng.randf_range(0.29,0.83)
 			var crown_axis := (forward+Vector3.UP*pitch).normalized()
 			_foliage_arc(leaves,elbow.lerp(end,0.32),crown_axis,side,maxf(1.05,length_m*(0.94 if pine else 1.13)),pine,rng,1)
@@ -109,6 +110,10 @@ static func _crown_branch(wood: SurfaceTool, leaves: SurfaceTool, branch: Dictio
 				wing.rotated(direction,0.88),spread*0.77,pine,rng,2)
 		else:
 			_foliage_arc(leaves,knot+direction*spread*0.38,direction,wing,spread*1.27,pine,rng,2)
+			if pine and (layer+spoke)%2 == 0:
+				var spread_axis := (forward*0.67-lateral*0.58+Vector3.UP*0.16).normalized()
+				var cross_shoot := knot+spread_axis*spread*0.47+Vector3.UP*spread*0.24
+				_foliage_arc(leaves,cross_shoot,spread_axis,spread_axis.cross(Vector3.UP),spread*1.06,true,rng,1)
 
 static func _spray(mesh: SurfaceTool, centre: Vector3, direction: Vector3, lateral: Vector3, size: float, pine: bool, rng: RandomNumberGenerator) -> void:
 	var amount := 11 if pine else 8
@@ -150,9 +155,9 @@ static func _foliage_arc(mesh: SurfaceTool, centre: Vector3, axis: Vector3, wing
 	var width := size*(0.52 if pine else 0.66)
 	var verts := PackedVector3Array()
 	var uvs := PackedVector2Array()
-	# More than one segment bends both with and across the twig. At distance the
-	# geometry follows actual branch tips and relies on subtree placement for volume.
-	var columns := 2 if segments > 1 else 1
+	# The far arcs retain the ridge across the twig. Extra segments in closer
+	# models also curve the twig length and vary its height through the crown.
+	const columns := 2
 	for j in segments+1:
 		var t := float(j)/segments
 		var profile := sin(t*PI)

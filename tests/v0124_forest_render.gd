@@ -47,7 +47,7 @@ func _run() -> void:
 	var lake: float = model._lake_z
 	var lake_river: Dictionary = model.river(lake)
 	var bank: Dictionary = model.river(-355.0)
-	var forest := Vector2(-320,-310)
+	var forest := Vector2(-220,-330)
 	await _photo("01-pine-close", pine, Vector3(11.5, 5.5, 18.5), 7.7)
 	await _photo("02-oak-close", oak, Vector3(-13.5, 5.3, 18.0), 7.0)
 	await _photo("03-roots", oak, Vector3(1.75, 2.3, 2.75), 0.19)
