@@ -167,7 +167,7 @@ static func textured_tree(kind: String, mode: int, bark: StandardMaterial3D, fol
 				var width := (1.65 if pine else 2.1)*rng.randf_range(0.82,1.22)*(0.65+0.35*length_m/3.0)
 				width*=1.62 if mode==0 else (1.16 if mode==1 else 1.0)
 				width=minf(width,3.20 if mode==0 else 3.25)
-				var views: int=2 if mode==0 and j==0 else (1 if mode==0 else (2 if mode==1 else 3))
+				var views: int=2 if mode==0 and j==0 else (1 if mode==0 else (2 if mode==1 else (2 if k==1 else 3)))
 				for v in views:
 					var yaw := angle+float(v)*2.094395+rng.randf_range(-0.23,0.23)
 					var axis := Vector3(cos(yaw),rng.randf_range(-0.18,0.18),sin(yaw)).normalized()
