@@ -20,6 +20,7 @@
 - 《人类黎明》的 Steam 官方真实截图用于观察自然植被群落的轮廓和地貌关系。项目使用独立制作的枝干、树根、地表资源及程序化分布。 [Steam 官方商店](https://store.steampowered.com/app/858810/Dawn_of_Man/)
 - Blender Sapling 的公开实现用于了解枝条曲率、长度、分叉及叶片方向。游戏中的模型生成采用独立实现。 [Blender Sapling](https://github.com/blender/blender-addons/blob/main/add_curve_sapling/utils.py)
 - 树皮和枝叶色彩来自原有锁定的 Poly Haven CC0 资源。V0.12.4 重用这些图像生成小枝 atlas。地表落叶、枯枝和纹理由 `scripts/art/make_v0124_forest_textures.py` 生成。 [松树素材](https://polyhaven.com/a/pine_sapling_small) · [阔叶树素材](https://polyhaven.com/a/tree_small_02) · [Poly Haven 授权](https://polyhaven.com/license)
+- GitHub Actions 通过带哈希的构建输入还原原有地表材质。输入包包含原始五张 ambientCG CC0 图像及每张图像的来源记录。已发布 APK 内的地表素材无需重复下载。 [ambientCG 授权](https://docs.ambientcg.com/license/)
 
 ## 安卓设备验收
 
