@@ -9,6 +9,9 @@ uniform vec4 season_tint : source_color = vec4(1.0);
 uniform float snow : hint_range(0.0, 1.0) = 0.0;
 uniform float wetness : hint_range(0.0, 1.0) = 0.0;
 uniform bool use_surface_maps = false;
+uniform bool use_forest_floor = false;
+uniform sampler2D forest_cover_map : filter_linear_mipmap, repeat_disable;
+uniform sampler2D forest_floor_detail : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D variation_map : filter_linear_mipmap, repeat_enable;
 uniform sampler2D grass_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D soil_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -77,6 +80,20 @@ void fragment() {
 	vec3 land = mix(earth, turf * season_tint.rgb, green);
 	land = mix(land, COLOR.rgb * 0.66, (1.0 - ground_fade) * 0.38 * (1.0 - bank * 0.88));
 	land = mix(land, mineral, stone * (1.0 - bank));
+	if (use_forest_floor && max(abs(p.x), abs(p.y)) < map_half) {
+		vec2 woodland = texture(forest_cover_map, p / (2.0 * map_half) + 0.5).rg;
+		float cover = woodland.r * smoothstep(5.0, 25.0, bank_distance) * (1.0 - shore_wet * 0.82);
+		if (cover > 0.018) {
+			vec3 humus = mix(earth * 0.77, vec3(0.24, 0.187, 0.124), patch.r);
+			if (distance_m < 145.0) {
+				vec3 leaf_litter = texture(forest_floor_detail, p / 3.1).rgb;
+				humus = mix(humus, leaf_litter, 0.66 * (1.0 - smoothstep(65.0, 145.0, distance_m)));
+			}
+			float nearby = 1.0 - smoothstep(34.0, 136.0, distance_m);
+			land = mix(land, humus, cover * mix(0.20, 0.74, nearby) * (0.83 + micro_patch * 0.17));
+			land *= 1.0 - woodland.g * cover * 0.22 * nearby;
+		}
+	}
 	land *= 1.0 - wetness * 0.18;
 	float snow_cover = smoothstep(0.05, 0.85, snow * (0.72 + patch.r * 0.53 + land_position.y * 0.0011) - slope * 1.38);
 	snow_cover *= smoothstep(-1.0, 20.0, bank_distance);

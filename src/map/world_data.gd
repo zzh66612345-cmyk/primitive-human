@@ -248,54 +248,97 @@ func _grow_chunk(index: Vector2i) -> Dictionary:
 	_add_woodland(index,kinds)
 	return kinds
 
-## Two seed-stable, irregular forest stands separated by open valley floor.
-## No extra rocks, grass, animal spawns or changes to the terrain height field.
+## Continuous potential canopy cover, with sheltered shore groves and soft edges.
 func woodland_strength(x: float,z: float) -> float:
 	var first := Vector2((x+320.0)/205.0,(z+310.0)/245.0)
 	var second := Vector2((x-350.0)/185.0,(z-310.0)/220.0)
 	var distance := minf(first.length(),second.length())
-	distance += _fine.get_noise_2d(x*0.68+19.0,z*0.68-41.0)*0.20
-	return 1.0-smoothstep(0.55,1.13,distance)
+	var irregularity := _fine.get_noise_2d(x*0.68+19.0,z*0.68-41.0)*0.32
+	var main_canopy := 1.0-smoothstep(0.38,1.20,distance+irregularity)
+	var reach := river(z)
+	var bank := shore_distance(x,reach)
+	var channel_grove := 1.0-smoothstep(0.30,1.12,absf(z+250.0)/158.0+irregularity)
+	var lake_grove := 1.0-smoothstep(0.26,1.12,absf(z-_lake_z)/174.0+irregularity)
+	var shore_grove := maxf(channel_grove*0.78,lake_grove*0.74)
+	shore_grove *= smoothstep(14.0,34.0,bank)*(1.0-smoothstep(69.0,135.0,bank))
+	return maxf(main_canopy,shore_grove)
 
 func _add_woodland(index: Vector2i,kinds: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed=map_seed ^ (index.x*19349663) ^ (index.y*73856093) ^ 89231
 	var origin := chunk_origin(index)
 	var span: int=config.chunk_metres
-	var occupied: Array[Vector2]=[]
+	var occupied := {}
 	for kind in ["oak","pine"]:
 		for item: Vector4 in kinds[kind]:
-			occupied.append(Vector2(item.x,item.z))
-	# Limit additional trees per chunk, even when a stand fills the whole chunk.
+			_occupy_woodland(occupied,Vector2(item.x,item.z))
+	# The lattice supplies candidates only. Positions, occupancy, and ages vary.
+	var stations: Array[Vector2] = []
+	for z in range(5,span-4,7):
+		for x in range(5,span-4,7):
+			stations.append(Vector2(x,z))
+	for i in range(stations.size()-1,0,-1):
+		var swap_index := rng.randi_range(0,i)
+		var saved := stations[i]
+		stations[i]=stations[swap_index]
+		stations[swap_index]=saved
 	var added := 0
-	for z in range(8,span-7,12):
-		for x in range(8,span-7,12):
-			if added>=100:
-				return
-			var p := origin+Vector2(float(x)+rng.randf_range(-3.0,3.0),float(z)+rng.randf_range(-3.0,3.0))
-			var strength := woodland_strength(p.x,p.y)
-			if strength<0.08 or rng.randf()>strength*0.88:
-				continue
-			if bank_distance(p.x,p.y)<42.0 or normal_at(p.x,p.y).y<0.79 or p.distance_squared_to(Vector2(cave.x,cave.z))<900.0:
-				continue
-			var height := height_at(p.x,p.y)
-			if height>195.0 or water_info(p.x,p.y).wet:
-				continue
-			var clear := true
-			for other in occupied:
-				if p.distance_squared_to(other)<49.0:
-					clear=false
-					break
-			if not clear:
-				continue
-			var kind := "pine" if height>91.0 or rng.randf()<0.38 else "oak"
-			var size := rng.randf_range(0.72,1.42)
-			kinds[kind].append(Vector4(p.x,height-0.17,p.y,size))
-			if not kinds.has(kind+"_look"):
-				kinds[kind+"_look"]=[]
-			kinds[kind+"_look"].append(Vector2(rng.randf_range(0.0,TAU),rng.randf_range(0.86,1.12)))
-			occupied.append(p)
-			added+=1
+	for station in stations:
+		var x := station.x
+		var z := station.y
+		# Retain broad meadows between stands while keeping the core dense.
+		if woodland_strength(origin.x+x,origin.y+z)<0.05:
+			continue
+		if added>=215:
+			return
+		var p := origin+Vector2(x+rng.randf_range(-3.1,3.1),z+rng.randf_range(-3.1,3.1))
+		var strength := woodland_strength(p.x,p.y)
+		if strength<0.08 or rng.randf()>pow(strength,1.40)*0.92:
+			continue
+		if bank_distance(p.x,p.y)<19.0 or normal_at(p.x,p.y).y<0.75 or p.distance_squared_to(Vector2(cave.x,cave.z))<900.0:
+			continue
+		var height := height_at(p.x,p.y)
+		if height>208.0 or water_info(p.x,p.y).wet:
+			continue
+		var age := rng.randf()
+		var spacing := lerpf(3.45,6.05,age)
+		if not _woodland_clear(occupied,p,spacing):
+			continue
+		var pine_fraction := clampf(config.pine_fraction + (height-54.0)*0.005,0.13,0.96)
+		var kind := "pine" if height>119.0 or rng.randf()<pine_fraction else "oak"
+		var size := lerpf(0.36,0.73,age/0.24) if age<0.24 else lerpf(0.83,1.58,(age-0.24)/0.76)
+		_woodland_plant(kinds,kind,p,height,size,rng)
+		_occupy_woodland(occupied,p)
+		if strength > 0.38 and rng.randf()<0.32:
+			var shrub := p+Vector2.from_angle(rng.randf_range(0.0,TAU))*rng.randf_range(2.6,5.4)
+			if Rect2(origin+Vector2.ONE,Vector2.ONE*(span-2.0)).has_point(shrub) and bank_distance(shrub.x,shrub.y)>21.0:
+				_woodland_plant(kinds,"shrub",shrub,height_at(shrub.x,shrub.y),rng.randf_range(0.57,1.30),rng)
+		added+=1
+
+func _woodland_plant(kinds: Dictionary, kind: String, point: Vector2, elevation: float, size: float, rng: RandomNumberGenerator) -> void:
+	kinds[kind].append(Vector4(point.x,elevation-0.17,point.y,size))
+	var key := kind+"_look"
+	if not kinds.has(key):
+		kinds[key]=[]
+	kinds[key].append(Vector2(rng.randf_range(0.0,TAU),rng.randf_range(0.84,1.12)))
+
+func _woodland_cell(point: Vector2) -> Vector2i:
+	return Vector2i(floori(point.x/7.0),floori(point.y/7.0))
+
+func _occupy_woodland(occupied: Dictionary, point: Vector2) -> void:
+	var cell := _woodland_cell(point)
+	if not occupied.has(cell):
+		occupied[cell]=[]
+	occupied[cell].append(point)
+
+func _woodland_clear(occupied: Dictionary, point: Vector2, spacing: float) -> bool:
+	var centre := _woodland_cell(point)
+	for z in range(-1,2):
+		for x in range(-1,2):
+			for other: Vector2 in occupied.get(centre+Vector2i(x,z),[]):
+				if point.distance_squared_to(other)<spacing*spacing:
+					return false
+	return true
 
 func natural_objects(index: Vector2i) -> Dictionary:
 	return populations[index.y * side + index.x]
@@ -308,9 +351,10 @@ func camera_clearance(x: float, z: float) -> float:
 	var world_point := Vector2(x, z)
 	if world_point.distance_squared_to(Vector2(cave.x, cave.z)) < 22.0 * 22.0:
 		floor_height = maxf(floor_height, cave.y + 10.0)
-	var chunk := Vector2i((world_point + Vector2(half, half)) / float(config.chunk_metres))
-	for bz in range(maxi(0, chunk.y - 1), mini(side, chunk.y + 2)):
-		for bx in range(maxi(0, chunk.x - 1), mini(side, chunk.x + 2)):
+	var grid := (world_point+Vector2.ONE*half)/float(config.chunk_metres)
+	var margin: float = 9.0/config.chunk_metres
+	for bz in range(maxi(0,floori(grid.y-margin)),mini(side,floori(grid.y+margin)+1)):
+		for bx in range(maxi(0,floori(grid.x-margin)),mini(side,floori(grid.x+margin)+1)):
 			var local := natural_objects(Vector2i(bx, bz))
 			for species in ["oak", "pine", "rock"]:
 				for item: Vector4 in local[species]:

@@ -19,6 +19,9 @@ const OAK_SPRAY := preload("res://assets/terrain/v09/oak_spray.png")
 const PINE_SPRAY := preload("res://assets/terrain/v09/pine_spray.png")
 const SKY_SHADER := preload("res://src/map/shaders/sky.gdshader")
 const Flora := preload("res://src/map/flora_instances.gd")
+const Floor := preload("res://src/map/forest_floor.gd")
+const FLOOR_DETAIL := preload("res://assets/terrain/v0124/forest_floor.png")
+const FLORA_CELL_METRES := 24.0
 const SourceArt := preload("res://src/map/source_art.gd")
 const SOURCE_ART_DEFAULT := true
 const StreamCache := preload("res://src/map/stream_cache.gd")
@@ -39,6 +42,7 @@ var _worker_chunks: Array[Dictionary] = []
 var _worker_fraction := 0.0
 var _worker_done := false
 var _outer_arrays: Array = []
+var _forest_mask: Image
 var _stop := false
 var _terrain_material := ShaderMaterial.new()
 var _water_material := ShaderMaterial.new()
@@ -213,9 +217,13 @@ func _prepare() -> void:
 	if not _work_permitted():
 		return
 	var water := Ground.water_arrays(world)
+	var forest := Floor.bake(world, _work_permitted)
+	if forest == null:
+		return
 	_lock.lock()
 	_outer_arrays = apron
 	_water_arrays = water
+	_forest_mask = forest
 	_worker_done = true
 	_lock.unlock()
 
@@ -289,7 +297,7 @@ func _create_chunk(entry: Dictionary) -> void:
 	chunks.append({"coordinate":coordinate, "group":group, "ground":ground, "coarse":ground.mesh,
 		"coarse_step":entry.step, "centre":Vector3(middle.x, world.height_at(middle.x, middle.y), middle.y),
 		"flora":batch, "detail":entry.step, "detail_wanted":entry.step, "flora_mode":-1, "flora_wanted":-1,
-		"flora_refresh":false, "range":0.0})
+		"flora_refresh":false, "flora_key":Vector3i(-1,-1,-1), "range":0.0})
 
 # Retain object shadows but prevent the terrain mesh from shadowing itself.
 func set_terrain_shadow_casting(enabled: bool) -> void:
@@ -298,6 +306,10 @@ func set_terrain_shadow_casting(enabled: bool) -> void:
 		entry.ground.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if enabled else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _finish_world() -> void:
+	_terrain_material.set_shader_parameter("forest_cover_map",ImageTexture.create_from_image(_forest_mask))
+	_terrain_material.set_shader_parameter("forest_floor_detail",FLOOR_DETAIL)
+	_terrain_material.set_shader_parameter("use_forest_floor",true)
+	_forest_mask=null
 	var scenery := MeshInstance3D.new()
 	scenery.mesh = _make_mesh(_outer_arrays)
 	scenery.material_override = _terrain_material
@@ -483,14 +495,14 @@ func _choose_visibility() -> void:
 		var mode := -1
 		if visible and eye_distance < _profile.trees * reach + span * 0.45 + (52.0 if entry.flora_wanted >= 0 else 0.0):
 			mode = 0
-			var middle_limit: float = minf(_profile.trees * 0.44, 360.0 if source_art_enabled else 690.0)
+			var middle_limit: float = minf(_profile.trees * 0.44, 245.0 if source_art_enabled else 690.0)
 			if eye_distance < middle_limit * reach + (42.0 if entry.flora_wanted >= 1 else 0.0):
 				mode = 1
 			var near_limit: float = minf(_profile.grass + span * 0.30, 165.0) if source_art_enabled else _profile.grass + span * 0.30
 			if eye_distance < near_limit * reach + (30.0 if entry.flora_wanted == 2 else 0.0):
 				mode = 2
 		entry.flora_wanted = mode
-		if entry.flora_mode != mode or entry.flora_refresh:
+		if entry.flora_key != _flora_key(i, mode) or entry.flora_refresh:
 			_visibility_queue.append(i)
 	_visibility_queue.sort_custom(func(a: int, b: int): return chunks[a].range < chunks[b].range)
 	_terrain_updates.sort_custom(func(a: int, b: int): return chunks[a].range < chunks[b].range)
@@ -506,34 +518,47 @@ func _update_flora() -> void:
 		flora_cache.put(result.key, result.batches, result.bytes)
 		var chunk: Dictionary = chunks[result.key.x]
 		if result.key == _flora_key(result.key.x, chunk.flora_wanted):
-			_apply_flora(chunk, result.key.y, result.batches)
+			_apply_flora(chunk, result.key, result.batches)
 			return
 	if _visibility_queue.is_empty():
 		return
 	var index: int = _visibility_queue.front()
 	var entry: Dictionary = chunks[index]
 	var mode: int = entry.flora_wanted
-	if mode == entry.flora_mode and not entry.flora_refresh:
+	var key := _flora_key(index, mode)
+	if key == entry.flora_key and not entry.flora_refresh:
 		_visibility_queue.pop_front()
 		return
 	if mode < 0:
 		_visibility_queue.pop_front()
-		_apply_flora(entry, mode, {})
+		_apply_flora(entry, key, {})
 		return
-	var key := _flora_key(index, mode)
 	var stored: Variant = flora_cache.get_value(key)
 	if stored != null:
 		_visibility_queue.pop_front()
-		_apply_flora(entry, mode, stored)
+		_apply_flora(entry, key, stored)
 	elif _flora_job == -1:
-		_flora_job = WorkerThreadPool.add_task(_prepare_flora.bind(key, entry.coordinate, _profile.flora))
+		_flora_job = WorkerThreadPool.add_task(_prepare_flora.bind(key, entry.coordinate, _profile.flora, entry.detail, _flora_near_eye()))
 		flora_build_count += 1
 
 func _flora_key(index: int, mode: int) -> Vector3i:
-	return Vector3i(index, mode, Quality.FIXED)
+	if mode < 0:
+		return Vector3i(index, mode, 0)
+	var sector := 0
+	if mode > 0:
+		var eye := _flora_near_eye()
+		var centre: Vector3 = chunks[index].centre
+		var edge: float = world.config.chunk_metres*0.5+Flora.MIDDLE_TREE_RADIUS
+		if absf(eye.x-centre.x)<edge and absf(eye.z-centre.z)<edge:
+			var grid := Vector2i((Vector2(eye.x,eye.z)+Vector2.ONE*world.half)/FLORA_CELL_METRES)
+			sector = (grid.x+8)*128+grid.y+8+clampi(floori(eye.y/16.0)+32,0,256)*16384
+	return Vector3i(index, mode, chunks[index].detail+sector*64)
 
-func _prepare_flora(key: Vector3i, coordinate: Vector2i, density: float) -> void:
-	var batches := Flora.prepare(world, coordinate, key.y, density)
+func _flora_near_eye() -> Vector3:
+	return _last_eye.snapped(Vector3(FLORA_CELL_METRES,16.0,FLORA_CELL_METRES))
+
+func _prepare_flora(key: Vector3i, coordinate: Vector2i, density: float, step: int, eye: Vector3) -> void:
+	var batches := Flora.prepare(world, coordinate, key.y, density, step, eye)
 	var bytes := 0
 	for data: PackedFloat32Array in batches.values():
 		bytes += data.size() * 4
@@ -541,19 +566,23 @@ func _prepare_flora(key: Vector3i, coordinate: Vector2i, density: float) -> void
 	_flora_result = {"key":key, "batches":batches, "bytes":bytes}
 	_flora_lock.unlock()
 
-func _apply_flora(entry: Dictionary, mode: int, instances: Dictionary) -> void:
+func _apply_flora(entry: Dictionary, key: Vector3i, instances: Dictionary) -> void:
+	var mode := key.y
 	entry.flora_refresh = false
 	entry.flora_mode = mode
+	entry.flora_key = key
 	for child in entry.flora.get_children():
 		entry.flora.remove_child(child)
 		child.queue_free()
-	for type in instances:
-		var buffer: PackedFloat32Array = instances[type]
+	for group: String in instances:
+		var type := group.get_slice(":",0)
+		var lod := int(group.get_slice(":",1)) if type != group else mode
+		var buffer: PackedFloat32Array = instances[group]
 		var bundle := MultiMesh.new()
 		bundle.transform_format = MultiMesh.TRANSFORM_3D
 		bundle.use_colors = true
 		var imported := source_art_enabled and source_art.has(type)
-		bundle.mesh = source_art[type][mode] if imported else _prop_models[type][mode]
+		bundle.mesh = source_art[type][lod] if imported else _prop_models[type][lod]
 		bundle.instance_count = buffer.size() / 16
 		bundle.buffer = buffer
 		var batch := MultiMeshInstance3D.new()
@@ -561,8 +590,8 @@ func _apply_flora(entry: Dictionary, mode: int, instances: Dictionary) -> void:
 		batch.material_override = null if imported else _flora_materials[type]
 		batch.set_meta("source_art", imported)
 		batch.set_meta("species",type)
-		batch.set_meta("lod_mode",mode)
-		if mode != 2 or type in Flora.GROUND or type == "shrub" or quality_index == 0:
+		batch.set_meta("lod_mode",lod)
+		if mode != 2 or lod == 0 or type in Flora.GROUND or type == "shrub" or quality_index == 0:
 			batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		entry.flora.add_child(batch)
 
@@ -576,13 +605,11 @@ func _dispatch_lod() -> void:
 		if step == entry.detail or _lod_jobs.has(index):
 			continue
 		if step == entry.coarse_step:
-			entry.ground.mesh = entry.coarse
-			entry.detail = step
+			_set_terrain_detail(index,entry.coarse,step)
 			return
 		var mesh: Variant = terrain_cache.get_value(Vector3i(index, step, 0))
 		if mesh != null:
-			entry.ground.mesh = mesh
-			entry.detail = step
+			_set_terrain_detail(index,mesh,step)
 			return
 		_lod_jobs[index] = WorkerThreadPool.add_task(_generate_lod.bind(index, entry.coordinate, step))
 		lod_build_count += 1
@@ -610,11 +637,17 @@ func _receive_mesh() -> void:
 		var bytes: int = arrays[Mesh.ARRAY_VERTEX].size() * 48 + arrays[Mesh.ARRAY_INDEX].size() * 4
 		terrain_cache.put(Vector3i(index, result.step, 0), mesh, bytes)
 		if chunks[index].detail_wanted == result.step:
-			chunks[index].ground.mesh = mesh
-			chunks[index].detail = result.step
+			_set_terrain_detail(index,mesh,result.step)
 		elif chunks[index].detail != chunks[index].detail_wanted:
 			_terrain_updates.push_front(index)
 		return
+
+func _set_terrain_detail(index: int, mesh: Mesh, step: int) -> void:
+	var entry: Dictionary = chunks[index]
+	entry.ground.mesh = mesh
+	entry.detail = step
+	if entry.flora_wanted >= 0 and not _visibility_queue.has(index):
+		_visibility_queue.push_back(index)
 
 func visible_chunk_count() -> int:
 	var result := 0

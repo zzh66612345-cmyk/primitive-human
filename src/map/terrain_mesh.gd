@@ -59,6 +59,58 @@ static func build(world: RefCounted, chunk: Vector2i, step: int) -> Array:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	return arrays
 
+## Match the rendered mesh triangles, including the fans on chunk boundaries.
+static func ground_at(world: RefCounted, origin: Vector2, step: int, p: Vector2) -> float:
+	var span: int = world.config.chunk_metres
+	var sample: int = world.config.sample_metres
+	var within := (p - origin).clamp(Vector2.ZERO, Vector2.ONE * span)
+	var edge := span / step
+	var col := mini(edge-1, floori(within.x / step))
+	var row := mini(edge-1, floori(within.y / step))
+	var a := origin + Vector2(col*step,row*step)
+	var relative := (origin+within-a)/step
+	if step == sample or (col>0 and row>0 and col<edge-1 and row<edge-1):
+		var b := a+Vector2(step,0) if relative.x >= relative.y else a+Vector2(0,step)
+		return _triangle_height(world, origin+within, a, b, a+Vector2.ONE*step)
+	var half_step := step * 0.5
+	var fraction := relative - Vector2(0.5,0.5)
+	var seam := false
+	var start := a
+	var direction := Vector2.RIGHT
+	if fraction.y < -absf(fraction.x):
+		seam = row == 0
+	elif fraction.x > absf(fraction.y):
+		seam = col == edge-1
+		start += Vector2(step,0)
+		direction = Vector2.DOWN
+	elif fraction.y > absf(fraction.x):
+		seam = row == edge-1
+		start += Vector2(step,step)
+		direction = Vector2.LEFT
+	else:
+		seam = col == 0
+		start += Vector2(0,step)
+		direction = Vector2.UP
+	var world_p := origin + within
+	var centre := a + Vector2.ONE*half_step
+	var size := sample if seam else step
+	# Intersect the ray from the centre through the point with the selected edge.
+	var ray := world_p-centre
+	var reach := maxf(absf(ray.x),absf(ray.y))
+	var at := half_step if reach < 0.001 else (centre+ray*half_step/reach-start).dot(direction)
+	var segment := clampi(floori(at/size),0,step/size-1)
+	var one := start+direction*segment*size
+	return _triangle_height(world,world_p,centre,one,one+direction*size)
+
+static func _triangle_height(world: RefCounted,p: Vector2,a: Vector2,b: Vector2,c: Vector2) -> float:
+	var ab := b-a
+	var ac := c-a
+	var delta := p-a
+	var cross := ab.cross(ac)
+	var weight_b := delta.cross(ac)/cross
+	var weight_c := ab.cross(delta)/cross
+	return world.visual_height(a.x,a.y)*(1.0-weight_b-weight_c)+world.visual_height(b.x,b.y)*weight_b+world.visual_height(c.x,c.y)*weight_c
+
 static func effective_step(world: RefCounted, chunk: Vector2i, step: int) -> int:
 	if step <= 10:
 		return step
