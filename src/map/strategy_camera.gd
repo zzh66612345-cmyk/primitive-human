@@ -47,7 +47,7 @@ func update(delta: float, viewport_height: float) -> void:
 			and absf(distance - desired_distance) <= 0.025 \
 			and absf(angle_difference(yaw, desired_yaw)) <= 0.0002 and absf(pitch - desired_pitch) <= 0.0002:
 		return
-	var ease := 1.0 - exp(-minf(delta,0.05) * 9.3)
+	var ease := 1.0 - exp(-delta * 9.3)
 	centre = centre.lerp(desired_centre, ease)
 	distance = lerpf(distance, desired_distance, ease)
 	yaw = lerp_angle(yaw, desired_yaw, ease)
