@@ -15,7 +15,7 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 	var origin: Vector2 = world.chunk_origin(coordinate)
 	var batches := {}
 	var roots := {}
-	if mode == 2:
+	if mode > 0:
 		for tree_kind in TREES:
 			var plants: Array = objects[tree_kind]
 			var tree_count := ceili(plants.size()*density)
@@ -26,7 +26,7 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 					roots[cell]=[]
 				roots[cell].append(plant)
 	for kind in TYPES:
-		if mode < 2 and kind in GROUND:
+		if mode == 0 and kind in GROUND:
 			continue
 		if mode == 0 and kind == "shrub":
 			continue
@@ -41,12 +41,14 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 		var selected_looks: Array[Vector2] = []
 		for i in count:
 			# Sample the entire tree population, including appended woodland stands.
-			var chosen := tree_index(i,locations.size(),count) if kind in TREES else i
+			var chosen := tree_index(i,locations.size(),count)
 			var centre: Vector4=locations[chosen]
 			var look: Vector2=looks[chosen]
 			# At strategic distance the ground material represents small stones.
 			# Keep larger landmarks and draw all rock sizes in the closer batches.
 			if mode == 0 and kind == "rock" and centre.w < 0.78:
+				continue
+			if kind in GROUND and eye.is_finite() and Vector2(centre.x-eye.x,centre.z-eye.z).length_squared()>180.0*180.0:
 				continue
 			if kind == "grass" and _near_root(centre.x,centre.z,roots):
 				continue
@@ -85,7 +87,7 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 			data[k + 2] = s
 			data[k + 3] = point.x - origin.x
 			data[k + 5] = scale_y
-			data[k + 7] = point.y
+			data[k + 7] = TERRAIN.ground_at(world,origin,terrain_step,Vector2(point.x,point.z))-0.08
 			if kind in TREES:
 				var location := Vector2(point.x,point.z)
 				var ground := TERRAIN.ground_at(world,origin,terrain_step,location)
