@@ -18,9 +18,7 @@ static func create(kind: String, lod: int, bark: Material, foliage: Material) ->
 	]
 	var radii := [0.63,0.61,0.39,0.27,0.17,0.09,0.013] if pine else [0.77,0.75,0.48,0.34,0.22,0.12,0.014]
 	if lod == 0:
-		# At distant LOD the stem is sub-pixel. Keep its height, base and
-		# central bend while halving trunk triangles (24 -> 12).
-		_taper(wood, [stem[0], stem[3], stem[6]], [radii[0],radii[3],radii[6]], 3, 0.0)
+		_taper(wood, [stem[0], stem[2], stem[4], stem[6]], [radii[0],radii[2],radii[4],radii[6]], 4, 0.0)
 	else:
 		_taper(wood, stem, radii, 9 if lod == 2 else 6, 0.0)
 	if lod > 0:
