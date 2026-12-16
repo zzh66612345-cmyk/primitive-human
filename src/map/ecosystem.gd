@@ -3,6 +3,7 @@ extends Node3D
 # Temperate test ecosystem. One simulation day = 60 seconds at normal speed.
 # Animals persist throughout the year; only their activity changes.
 const Nature := preload("res://src/map/nature_meshes.gd")
+const SpeciesModels := preload("res://src/map/species_models.gd")
 const SPECIES := {
 	"cow": ["牛（原牛）", 48, "meadow"], "sheep": ["羊（野羊）", 72, "slope"],
 	"pig": ["猪（野猪）", 48, "forest"], "dog": ["狗", 24, "meadow"],
@@ -140,7 +141,7 @@ func display_position(kind: String, point: Vector3) -> Vector3:
 	if kind == "fish":
 		var water: Dictionary = world.water_info(point.x,point.z)
 		return Vector3(point.x,water.level+0.12,point.z)
-	return point + Vector3.UP * 0.22
+	return point + Vector3.UP * 0.018
 
 func species_name(kind: String) -> String:
 	return str(SPECIES[kind][0])
@@ -311,8 +312,7 @@ func _render() -> void:
 			if Vector2(p.x - _focus.x, p.z - _focus.z).length_squared() > limit * limit:
 				continue
 			var scale_f: float = float(item.scale)
-			var proportions := Vector3(2.8,1.0,2.8) if kind in ["wheat","barley","berries","strawberry"] else Vector3.ONE
-			var basis := Basis(Vector3.UP, float(item.heading)).scaled(proportions * scale_f)
+			var basis := Basis(Vector3.UP, float(item.heading)).scaled(Vector3.ONE * scale_f)
 			mesh.set_instance_transform(n, Transform3D(basis, display_position(str(kind), p)))
 			n += 1
 		mesh.visible_instance_count = n
@@ -326,34 +326,8 @@ static func _model(kind: String, phase: int) -> ArrayMesh:
 	rng.seed = 100 + SPECIES.keys().find(kind) * 91
 	var s := SurfaceTool.new()
 	s.begin(Mesh.PRIMITIVE_TRIANGLES)
-	if kind in ANIMALS and kind != "fish":
-		var fur: Color = Color({"cow":"#755039","sheep":"#ddd2b9","pig":"#624635","dog":"#bd9360","wolf":"#777b75","rabbit":"#9a8062"}[kind])
-		var scale_f: float = {"cow":1.4,"sheep":0.83,"pig":0.78,"dog":0.58,"wolf":0.78,"rabbit":0.24}[kind]
-		var body: Vector3 = {"cow":Vector3(0.44,0.43,0.82),"sheep":Vector3(0.48,0.44,0.66),"pig":Vector3(0.43,0.39,0.75),"dog":Vector3(0.29,0.32,0.76),"wolf":Vector3(0.32,0.36,0.88),"rabbit":Vector3(0.49,0.56,0.75)}[kind]*scale_f
-		var h := scale_f * 0.72
-		if kind == "rabbit":
-			body = Vector3(0.49, 0.56, 0.75) * scale_f
-			h = scale_f * 0.58
-		_part(s, rng, Vector3(0,h,0), body, fur)
-		_part(s, rng, Vector3(0,h+scale_f*0.17,scale_f*0.70), Vector3(0.27,0.29,0.34)*scale_f, fur.darkened(0.09))
-		_part(s, rng, Vector3(0,h+scale_f*0.09,scale_f*0.97), Vector3(0.19,0.17,0.22)*scale_f, Color("#604c3d") if kind != "pig" else Color("#a17b65"))
-		for x in [-0.26, 0.26]:
-			for z in [-0.48, 0.45]:
-				_part(s,rng,Vector3(x*scale_f,h*0.39,z*scale_f),Vector3(0.10,h/scale_f*0.50,0.11)*scale_f,fur.darkened(0.32))
-			var ear_h: float = {"rabbit":0.53,"wolf":0.26,"dog":0.19,"pig":0.22,"cow":0.13,"sheep":0.12}[kind]
-			_part(s,rng,Vector3(x*scale_f*0.80,h+(0.28+ear_h)*scale_f,0.70*scale_f),Vector3(0.085,ear_h,0.11)*scale_f,fur.darkened(0.15))
-			if kind=="cow":
-				Nature._wood(s,[Vector3(x*scale_f,h+0.35*scale_f,0.66*scale_f),Vector3(x*scale_f*1.65,h+0.46*scale_f,0.66*scale_f),Vector3(x*scale_f*2.12,h+0.64*scale_f,0.73*scale_f)],[0.07*scale_f,0.045*scale_f,0.006*scale_f],5)
-			elif kind=="sheep":
-				Nature._wood(s,[Vector3(x*scale_f,h+0.34*scale_f,0.68*scale_f),Vector3(x*scale_f*1.58,h+0.38*scale_f,0.62*scale_f),Vector3(x*scale_f*1.52,h+0.11*scale_f,0.48*scale_f)],[0.085*scale_f,0.061*scale_f,0.01*scale_f],5)
-			_part(s,rng,Vector3(x*scale_f*0.95,h+0.22*scale_f,0.89*scale_f),Vector3.ONE*0.034*scale_f,Color("#201a16"))
-		_part(s,rng,Vector3(0,h+0.04*scale_f,-0.89*scale_f),Vector3(0.09,0.11,0.28)*scale_f,fur.darkened(0.16))
-	elif kind == "fish":
-		_part(s,rng,Vector3.ZERO,Vector3(0.13,0.17,0.48),Color("#879e92"))
-		Nature._tri(s,Vector3(0,0,-0.25),Vector3(0,0.22,-0.52),Vector3(0,-0.22,-0.52),Color("#526f69"))
-		Nature._tri(s,Vector3(0,0.12,0.14),Vector3(0,0.28,-0.07),Vector3(0,0.12,-0.22),Color("#627d75"))
-		for side in [-1.0,1.0]:
-			Nature._tri(s,Vector3(side*0.08,0,0.15),Vector3(side*0.29,-0.04,-0.08),Vector3(side*0.07,0,-0.17),Color("#627d75"))
+	if kind in ANIMALS:
+		return SpeciesModels.animal(kind)
 	elif kind == "apple":
 		# A broad, open wild-apple crown, with tapered forks and small leaf
 		# clusters rather than six solid geometric balls. Winter retains wood.
