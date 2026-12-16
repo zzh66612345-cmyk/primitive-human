@@ -133,7 +133,7 @@ static func apply_climate(library: Dictionary,tint: Color,leaf_loss: float,snow:
 		if kind=="oak":
 			var autumn:=smoothstep(0.10,0.34,tint.r-tint.b)*smoothstep(0.03,0.12,tint.r-tint.g)
 			colour=colour.lerp(Color(1.16,0.74,0.38),autumn*0.68)
-			retention=1.0-smoothstep(0.18,0.92,leaf_loss)*0.76
+			retention=1.0-smoothstep(0.30,0.92,leaf_loss)*0.76
 		material.set_shader_parameter("season_tint",colour)
 		material.set_shader_parameter("retention",retention)
 		material.set_shader_parameter("snow_amount",snow if kind=="pine" else snow*(1.0-leaf_loss)*0.42)
