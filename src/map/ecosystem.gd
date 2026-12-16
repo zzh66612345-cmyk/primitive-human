@@ -65,6 +65,7 @@ func start(data: RefCounted) -> void:
 		records[kind] = items
 		var bundle := MultiMesh.new()
 		bundle.transform_format = MultiMesh.TRANSFORM_3D
+		bundle.use_colors = kind in ANIMALS
 		bundle.use_custom_data = kind in ANIMALS
 		bundle.mesh = _model(str(kind), 0)
 		bundle.instance_count = items.size()
@@ -330,6 +331,7 @@ func _render() -> void:
 			var basis := Basis(Vector3.UP, float(item.heading)).scaled(Vector3.ONE * scale_f)
 			mesh.set_instance_transform(n, Transform3D(basis, display_position(str(kind), p)))
 			if kind in ANIMALS:
+				mesh.set_instance_color(n,Color.WHITE)
 				mesh.set_instance_custom_data(n,Color(float(item.phase)/TAU,float(item.motion)*speed,0.0,1.0))
 			n += 1
 		mesh.visible_instance_count = n
