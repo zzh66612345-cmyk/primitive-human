@@ -43,6 +43,10 @@ static func valid(data:Dictionary)->bool:
 					return false
 			if item.scale<=0.0 or item.scale>3.0:
 				return false
+			if not item.get("id") is int or item.id<1 or not item.get("group") is int or item.group<1:
+				return false
+			if not item.get("born_day") is float or not is_finite(item.born_day) or not item.get("health_ratio") is float or not is_finite(item.health_ratio) or item.health_ratio<0.0 or item.health_ratio>1.0:
+				return false
 	return true
 
 static func write(data:Dictionary)->Error:
