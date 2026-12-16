@@ -4,8 +4,8 @@ const TERRAIN := preload("res://src/map/terrain_mesh.gd")
 const TREES := ["oak","pine"]
 const TYPES := ["oak", "pine", "shrub", "grass", "herb", "reed", "rock"]
 const GROUND := ["grass", "herb", "reed"]
-const NEAR_TREE_RADIUS := 32.0
-const MIDDLE_TREE_RADIUS := 108.0
+const NEAR_TREE_RADIUS := 29.0
+const MIDDLE_TREE_RADIUS := 100.0
 
 static func tree_index(i: int, size: int, count: int) -> int:
 	return mini(size-1,int(float(i)*size/count))
@@ -46,7 +46,7 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 			var look: Vector2=looks[chosen]
 			# At strategic distance the ground material represents small stones.
 			# Keep larger landmarks and draw all rock sizes in the closer batches.
-			if mode == 0 and kind == "rock" and centre.w < 0.78:
+			if mode == 0 and kind == "rock" and centre.w < 0.85:
 				continue
 			if kind in GROUND and eye.is_finite() and Vector2(centre.x-eye.x,centre.z-eye.z).length_squared()>180.0*180.0:
 				continue
