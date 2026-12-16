@@ -75,6 +75,9 @@ func _run()->void:
 					if imported_node==null:
 						failures+=1
 					else:
+						if not _has_textured_mesh(imported_node):
+							failures+=1
+							push_error("FAIL GLB material texture "+name_id)
 						imported_node.free()
 			manifest.append({"model":name_id,"height_m":bounds.size.y,"triangles":faces,"export_error":result})
 			print("HUMAN_MODEL ",name_id," height=",bounds.size.y," faces=",faces," export=",result)
@@ -131,3 +134,18 @@ func _run()->void:
 		file.close()
 	print("HUMAN_MODEL_NATURAL_RESULT failures=",failures)
 	quit(failures)
+
+func _has_textured_mesh(node:Node)->bool:
+	if node is MeshInstance3D:
+		var mesh:Mesh=node.mesh
+		if mesh!=null and mesh.get_surface_count()>0:
+			var material:=mesh.surface_get_material(0) as StandardMaterial3D
+			if material!=null and material.albedo_texture!=null:
+				var arrays:=mesh.surface_get_arrays(0)
+				var uv:PackedVector2Array=arrays[Mesh.ARRAY_TEX_UV]
+				if not uv.is_empty():
+					return true
+	for child in node.get_children():
+		if _has_textured_mesh(child):
+			return true
+	return false
