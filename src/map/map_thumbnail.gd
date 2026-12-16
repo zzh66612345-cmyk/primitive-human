@@ -1,6 +1,6 @@
 extends RefCounted
 
-const SIZE := 160
+const SIZE := 640
 
 static func render(world: RefCounted) -> Image:
 	var image := Image.create_empty(SIZE, SIZE, false, Image.FORMAT_RGB8)
@@ -17,7 +17,7 @@ static func render(world: RefCounted) -> Image:
 			if water.wet:
 				color = Color("#6e9d91").lerp(Color("#26535c"), clampf(water.depth / 8.0, 0.0, 1.0))
 			else:
-				color *= 0.62 + 0.48 * clampf(light.dot(normal), 0.0, 1.0)
+				color *= 0.48 + 0.67 * clampf(light.dot(normal), 0.0, 1.0)
 				if world.config.profile_id == "north":
 					color = color.lerp(Color("#b9c5c6"), smoothstep(0.18, 0.88, normal.y) * (0.30 + smoothstep(56.0, 160.0, h) * 0.56))
 			image.set_pixel(column, row, color)
@@ -27,7 +27,7 @@ static func render(world: RefCounted) -> Image:
 				var x := clampi(int((tree.x + world.half) * SIZE / span), 0, SIZE - 1)
 				var z := clampi(int((tree.z + world.half) * SIZE / span), 0, SIZE - 1)
 				var color := image.get_pixel(x, z)
-				image.set_pixel(x, z, color.lerp(Color("#354d39" if kind == "pine" else "#485739"), 0.40))
+				image.set_pixel(x, z, color.lerp(Color("#294433" if kind == "pine" else "#3f5839"), 0.66))
 	return image
 
 static func path_for(id: String) -> String:
