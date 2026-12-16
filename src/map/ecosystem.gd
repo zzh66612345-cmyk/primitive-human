@@ -36,6 +36,7 @@ var _rng := RandomNumberGenerator.new()
 var _start := Vector2.ZERO
 var _group_anchor := Vector3.INF
 var visible_counts := {}
+var rendered_ground: Callable
 
 func start(data: RefCounted) -> void:
 	world = data
@@ -77,8 +78,8 @@ func start(data: RefCounted) -> void:
 		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(batch)
 		batches[kind] = bundle
-	if world.config.profile_id == "north":
-		day = 94.0
+	# Every new game opens on the first day of spring.
+	day = 0.0
 	_refresh_climate(true)
 	_render()
 	GameRuntime.log_event("INFO", "自然生态", "已生成12类物种，数量 %d；地形种子 %d" % [total_count(), world.map_seed])
@@ -152,7 +153,10 @@ func display_position(kind: String, point: Vector3) -> Vector3:
 	if kind == "fish":
 		var water: Dictionary = world.water_info(point.x,point.z)
 		return Vector3(point.x,water.level+0.12,point.z)
-	return point + Vector3.UP * 0.018
+	var y: float=point.y
+	if rendered_ground.is_valid():
+		y=float(rendered_ground.call(point.x,point.z))
+	return Vector3(point.x,y+0.018,point.z)
 
 func species_name(kind: String) -> String:
 	return str(SPECIES[kind][0])
@@ -204,8 +208,8 @@ static func seasonal_visual(absolute_day: float, winter_days: float = 30.0) -> D
 	if d>90.0:
 		d=90.0+(d-90.0)*30.0/maxf(1.0,winter_days)
 	var keys := [
-		[0.0,Color("#c8cfb5"),0.82,0.49,3.0],
-		[8.0,Color("#d9e7bf"),0.48,0.16,9.0],
+		[0.0,Color("#d4e0bb"),0.45,0.06,9.0],
+		[8.0,Color("#d9e7bf"),0.28,0.025,12.0],
 		[18.0,Color("#e7eed2"),0.10,0.0,15.0],
 		[30.0,Color("#f1f2de"),0.0,0.0,22.0],
 		[45.0,Color("#f1f2de"),0.0,0.0,26.0],
@@ -215,7 +219,7 @@ static func seasonal_visual(absolute_day: float, winter_days: float = 30.0) -> D
 		[90.0,Color("#b0b4a5"),0.88,0.12,0.0],
 		[102.0,Color("#b9c1b9"),0.97,0.74,-5.0],
 		[112.0,Color("#b9c1b9"),0.96,0.66,-3.0],
-		[120.0,Color("#c8cfb5"),0.82,0.49,3.0],
+		[120.0,Color("#d4e0bb"),0.45,0.06,9.0],
 	]
 	for i in range(keys.size()-1):
 		var a: Array=keys[i]
@@ -224,7 +228,7 @@ static func seasonal_visual(absolute_day: float, winter_days: float = 30.0) -> D
 			var t := smoothstep(float(a[0]),float(b[0]),d)
 			var tint: Color=a[1]
 			return {"tint":tint.lerp(b[1],t),"leaf_loss":lerpf(a[2],b[2],t),"snow":lerpf(a[3],b[3],t),"temperature":lerpf(a[4],b[4],t)}
-	return {"tint":Color("#c8cfb5"),"leaf_loss":0.82,"snow":0.49,"temperature":3.0}
+	return {"tint":Color("#d4e0bb"),"leaf_loss":0.45,"snow":0.06,"temperature":9.0}
 
 func next_season() -> void:
 	var year_days := _year_days()
