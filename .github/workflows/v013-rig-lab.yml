@@ -1,0 +1,42 @@
+name: V0.13 isolated human rig prototype QA
+on:
+  push:
+    branches: [development-v013-rig-lab]
+    paths: ['src/people/human_rig_prototype.gd', 'tests/v013_human_rig_smoke.gd', '.github/workflows/v013-rig-lab.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rig:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare isolated rig laboratory
+        shell: bash
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME="$RUNNER_TEMP/godot-data"
+          bash scripts/android/install-godot.sh
+          lab="$RUNNER_TEMP/rig-lab"
+          mkdir -p "$lab/src/people" "$lab/tests" "$RUNNER_TEMP/rig-evidence"
+          cp src/people/human_model_natural.gd src/people/human_rig_prototype.gd "$lab/src/people/"
+          cp tests/v013_human_rig_smoke.gd "$lab/tests/"
+          printf '%s\n' 'config_version=5' '[application]' 'config/name="Rig laboratory"' '[rendering]' 'renderer/rendering_method="gl_compatibility"' > "$lab/project.godot"
+      - name: Run skeletal and weight tests for six characters
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rig-lab"
+          timeout 300 godot --headless --script res://tests/v013_human_rig_smoke.gd 2>&1 | tee "$RUNNER_TEMP/rig-evidence/rig.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$RUNNER_TEMP/rig-evidence/rig.log"; then exit 1; fi
+          grep -F 'HUMAN_RIG_RESULT failures=0' "$RUNNER_TEMP/rig-evidence/rig.log"
+          test "$(grep -c '^RIG_CASE ' "$RUNNER_TEMP/rig-evidence/rig.log")" -eq 6
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v013-rig-prototype-evidence
+          path: ${{ runner.temp }}/rig-evidence/
+          if-no-files-found: warn
