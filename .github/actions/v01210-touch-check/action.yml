@@ -30,7 +30,7 @@ runs:
         set -euo pipefail
         output="$RUNNER_TEMP/v01210-touch-evidence"
         mkdir -p "$output"
-        python3 scripts/update/release_guard.py V0.12.10 pck V0.12
+        python3 scripts/update/release_guard.py "${QA_VERSION:-V0.12.10}" "${QA_KIND:-pck}" "${QA_BASE:-V0.12}"
         bash scripts/art/restore_v011_release_assets.sh
         python3 scripts/art/restore_v0124_surface_inputs.py
         python3 -m pip install numpy --quiet
