@@ -224,9 +224,9 @@ static func backdrop(world: RefCounted) -> Array:
 			var irregular := 1.0 + 0.16 * sin(angle * 5.0 + 1.2) + 0.08 * cos(angle * 9.0 - 1.1)
 			var p := boundary + direction * distance * irregular
 			var h: float = world.visual_height(p.x, p.y)
-			if distance > 230.0:
+			if distance > 85.0:
 				var skyline := 68.0 + (sin(angle * 4.0 + 1.1) + sin(angle * 9.0 - 0.8) * 0.46) * 54.0
-				h = lerpf(h, skyline, smoothstep(190.0, 1800.0, distance))
+				h = lerpf(h, skyline, smoothstep(85.0, 820.0, distance))
 			vertices.append(Vector3(p.x, h, p.y))
 			normals.append(world.normal_at(p.x,p.y) if row == 0 else Vector3.UP)
 			colours.append(Color.WHITE)
