@@ -152,7 +152,7 @@ static func _foliage_arc(mesh: SurfaceTool, centre: Vector3, axis: Vector3, wing
 	var up := wing.cross(axis).normalized()
 	if up.y < 0.0:
 		up = -up
-	var width := size*(0.52 if pine else 0.66)
+	var width := size*(0.54 if pine else 0.71)
 	var verts := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	# The far arcs retain the ridge across the twig. Extra segments in closer
@@ -161,18 +161,19 @@ static func _foliage_arc(mesh: SurfaceTool, centre: Vector3, axis: Vector3, wing
 	for j in segments+1:
 		var t := float(j)/segments
 		var profile := sin(t*PI)
-		var ridge := centre+axis*size*(t-0.31)+up*size*(profile*0.21+t*0.32)
+		var ridge := centre+axis*size*(t-0.31)+up*size*(profile*0.29+t*0.32)
 		for k in columns+1:
 			var u := float(k)/columns
 			var offset := u*2.0-1.0
-			verts.append(ridge+wing*offset*width-up*absf(offset)*size*(0.14+profile*0.20))
+			verts.append(ridge+wing*offset*width*(0.74+0.26*profile)-up*absf(offset)*size*(0.18+profile*0.29))
 			uvs.append(_atlas_uv(slot,Vector2(t,u)))
 	for j in segments:
 		for k in columns:
 			var a := j*(columns+1)+k
 			var b := a+columns+1
 			for vertex in [a,b,a+1,b,b+1,a+1]:
-				mesh.set_normal(up.lerp(Vector3.UP,0.38).normalized())
+				var wing_position:=float(vertex%(columns+1))/columns*2.0-1.0
+				mesh.set_normal((up+wing*wing_position*0.36).normalized().lerp(Vector3.UP,0.28).normalized())
 				mesh.set_color(colour)
 				mesh.set_uv(uvs[vertex])
 				mesh.add_vertex(verts[vertex])
