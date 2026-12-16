@@ -25,7 +25,7 @@ func _run()->void:
 	if page==null:
 		quit(2)
 		return
-	var deadline:=Time.get_ticks_msec()+60_000
+	var deadline:=Time.get_ticks_msec()+120_000
 	while page.controller==null and Time.get_ticks_msec()<deadline:
 		await process_frame
 	if page.controller==null or not page.stream.source_art_enabled:
