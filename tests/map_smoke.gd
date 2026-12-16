@@ -4,6 +4,7 @@ const Catalog := preload("res://src/map/map_catalog.gd")
 const World := preload("res://src/map/world_data.gd")
 const Ground := preload("res://src/map/terrain_mesh.gd")
 const Nature := preload("res://src/map/nature_meshes.gd")
+const Save := preload("res://src/map/map_save.gd")
 var errors := 0
 
 func _initialize() -> void:
@@ -182,7 +183,40 @@ func _run() -> void:
 	controls.update(10.0, 540)
 	var eye: Vector3 = page.camera.position
 	expect(absf(eye.x) < world.half and absf(eye.z) < world.half and eye.y >= world.height_at(eye.x, eye.z), "camera clamps edges, distance and terrain")
+	eco.set_day(37.25)
+	eco.speed=5.0
+	page._open_pause()
+	expect(page.pause_overlay.visible and page.stream.suspended,"menu pauses world and exposes four actions")
+	var held_day:float=eco.day
+	await create_timer(0.3).timeout
+	expect(eco.day==held_day,"simulation clock freezes in menu")
+	var saved_position:Vector3=eco.records["pig"][0].position
+	page._save_game()
+	var saved:=Save.read()
+	expect(not saved.is_empty() and saved.get("day")==held_day and saved.get("records",{}).get("pig",[])[0].position==saved_position,"real saved clock and animal positions")
+	page._close_pause()
+	expect(not page.pause_overlay.visible and not page.stream.suspended,"continue play resumes simulation")
 	page._return()
 	await process_frame
-	expect(menu.visible and menu.main_panel.visible, "return opens original main menu")
+	expect(menu.visible and menu.main_panel.visible,"return opens original main menu")
+	if not saved.is_empty():
+		menu._continue_game()
+		var resumed:Control
+		for child in root.get_children():
+			if child.get("seed_value")==128304:
+				resumed=child as Control
+				break
+		if resumed==null:
+			expect(false,"continue creates saved map")
+		else:
+			deadline=Time.get_ticks_msec()+120000
+			while resumed.controller==null and Time.get_ticks_msec()<deadline:
+				await process_frame
+			expect(resumed.controller!=null,"saved map loads")
+			if resumed.controller!=null:
+				var restored:Node3D=resumed.stream.ecosystem
+				expect(absf(restored.day-held_day)<0.1 and restored.speed==5.0,"saved simulation clock restored")
+				expect(restored.records["pig"][0].position.distance_to(saved_position)<0.1,"saved animal position restored")
+				resumed._return()
+				await process_frame
 	quit(errors)
