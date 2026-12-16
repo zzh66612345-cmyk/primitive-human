@@ -1,0 +1,81 @@
+name: Development environment recovery
+on:
+  push:
+    branches: [dev-environment-recovery]
+    paths: ['.github/workflows/dev-environment-recovery.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  environment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install development toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export XDG_DATA_HOME="$RUNNER_TEMP/godot-data" XDG_CONFIG_HOME="$RUNNER_TEMP/godot-config"
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y blender git-lfs xvfb xauth libgl1-mesa-dri mesa-utils ffmpeg imagemagick
+          python3 -m venv "$RUNNER_TEMP/dev-python"
+          "$RUNNER_TEMP/dev-python/bin/python" -m pip install numpy scipy trimesh pillow pygltflib
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          bash scripts/android/install-godot.sh
+          mkdir -p "$XDG_CONFIG_HOME/godot"
+          cat > "$XDG_CONFIG_HOME/godot/editor_settings-4.7.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          SETTINGS
+          printf '%s\n' "JAVA_HOME=$JAVA_HOME" "XDG_DATA_HOME=$XDG_DATA_HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" >> "$GITHUB_ENV"
+      - name: Validate Godot, Blender, Python and Android tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/environment-evidence"
+          {
+            godot --version
+            blender --version
+            git --version
+            git lfs version
+            "$JAVA_HOME/bin/java" -version
+            "$ANDROID_HOME/platform-tools/adb" version
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" version
+            ffmpeg -version | head -n 1
+            convert -version | head -n 1
+            "$RUNNER_TEMP/dev-python/bin/python" -c "import numpy, scipy, trimesh, PIL, pygltflib; print('Python imports OK')"
+            test -s "$XDG_DATA_HOME/godot/export_templates/4.7.2.stable/android_debug.apk"
+            test -s "$XDG_DATA_HOME/godot/export_templates/4.7.2.stable/android_release.apk"
+            blender -b --factory-startup --python-expr "import bpy; bpy.ops.mesh.primitive_cube_add(); bpy.ops.object.armature_add(); assert bpy.context.object.type == 'ARMATURE'; print('Blender mesh and armature OK')" 
+            xvfb-run -a glxinfo -B
+          } 2>&1 | tee "$RUNNER_TEMP/environment-evidence/versions.log"
+      - name: Validate isolated human-model laboratory
+        shell: bash
+        run: |
+          set -euo pipefail
+          lab="$RUNNER_TEMP/human-lab"
+          output="$RUNNER_TEMP/environment-evidence/models"
+          mkdir -p "$lab/src/people" "$lab/tests" "$output"
+          cp src/people/human_model_natural.gd "$lab/src/people/"
+          cp tests/v013_human_natural_preview.gd "$lab/tests/"
+          printf '%s\n' 'config_version=5' '[application]' 'config/name="Human model laboratory"' '[rendering]' 'renderer/rendering_method="gl_compatibility"' > "$lab/project.godot"
+          cd "$lab"
+          export PEOPLE_CAPTURE="$output" LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v013_human_natural_preview.gd 2>&1 | tee "$output/render.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$output/render.log"; then exit 1; fi
+          grep -F 'HUMAN_MODEL_NATURAL_RESULT failures=0' "$output/render.log"
+          test "$(find "$output" -name '*.glb' | wc -l)" -eq 6
+          test "$(find "$output" -name '*.png' | wc -l)" -eq 12
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: development-environment-evidence
+          path: ${{ runner.temp }}/environment-evidence/
+          if-no-files-found: warn
