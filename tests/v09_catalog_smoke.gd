@@ -40,14 +40,14 @@ func _run() -> void:
 		if page == null:
 			check(false, "confirmed map creates viewport")
 			break
-		var deadline := Time.get_ticks_msec() + 60_000
+		var deadline := Time.get_ticks_msec() + 120_000
 		while page.controller == null and Time.get_ticks_msec() < deadline:
 			await process_frame
 		if page.controller == null:
 			check(false, "map loaded after confirmation")
 			break
 		var world: RefCounted = page.stream.world
-		check(page.progress.value == 100.0 and world.config.size_metres == 2000 and page.stream.chunks.size() == 64, "actual map rendered data available " + item.id)
+		check(page.progress.value == 100.0 and world.config.size_metres == 4000 and page.stream.chunks.size() == 256, "actual map rendered data available " + item.id)
 		check(page.stream.ecosystem.records.size() == 12, "original twelve species remain " + item.id)
 		var hash_key: int = hash(world.heights)
 		check(not shapes.has(hash_key), "distinct elevations " + item.id)
