@@ -139,6 +139,21 @@ func _run()->void:
 		if primitives>500000 or calls>300:
 			failures+=1
 			push_error("Textured woodland render budget exceeded")
+	# Expanded valley: sweep from strategic overview into the same forest,
+	# then rotate and pan into the newly added terrain.
+	for pose in [[Vector2(0,0),5000.0,0.0,85.0,"v0125-full-valley"],[Vector2(0,0),2200.0,0.9,62.0,"v0125-oblique"],[Vector2(-580,-1160),180.0,0.5,62.0,"v0125-new-forest"],[Vector2(-580,-1160),55.0,-0.9,35.0,"v0125-new-forest-near"],[Vector2(1250,850),350.0,1.2,35.0,"v0125-mountain"]]:
+		page.controller.set_pose(pose[0],float(pose[1]),float(pose[2]),deg_to_rad(float(pose[3])))
+		await create_timer(9.0).timeout
+		await RenderingServer.frame_post_draw
+		var image:Image=page.world_view.get_texture().get_image()
+		if image==null or image.is_empty() or image.save_png(out.path_join(str(pose[4])+".png"))!=OK:
+			failures+=1
+		var primitives:int=page.world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)
+		var calls:int=page.world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
+		print("V0125_VIEW ",pose[4]," triangles=",primitives," calls=",calls)
+		if primitives>500000 or calls>300:
+			failures+=1
+			push_error("Expanded valley render budget exceeded "+str(pose[4]))
 	for kind in ["pine","oak","rock"]:
 		var found:=false
 		for key in seen:
