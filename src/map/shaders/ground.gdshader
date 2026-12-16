@@ -98,14 +98,16 @@ void fragment() {
 			float nearby = 1.0 - smoothstep(34.0, 136.0, distance_m);
 			land = mix(land, humus, cover * mix(0.48, 0.74, nearby) * (0.83 + micro_patch * 0.17));
 			land *= 1.0 - woodland.g * cover * 0.22 * nearby;
+			vec3 canopy_tone = mix(vec3(0.13,0.21,0.11),vec3(0.24,0.30,0.15),micro_patch);
+			land = mix(land,canopy_tone,cover*(1.0-smoothstep(0.0,1.0,ground_fade))*0.68*(1.0-snow));
 		}
 	}
 	land *= 1.0 - wetness * 0.18;
 	float snow_cover = smoothstep(0.05, 0.85, snow * (0.72 + patch.r * 0.53 + land_position.y * 0.0011) - slope * 1.38);
 	snow_cover *= smoothstep(-1.0, 20.0, bank_distance);
 	land = mix(land, mix(vec3(0.56, 0.65, 0.72), vec3(0.81, 0.85, 0.87), patch.g), snow_cover);
-	float apron = smoothstep(map_half + 520.0, map_half + 3400.0, length(p));
-	ALBEDO = mix(land, vec3(0.34, 0.40, 0.38), apron * 0.68);
+	float apron = smoothstep(map_half, map_half + 1100.0, max(abs(p.x), abs(p.y)));
+	ALBEDO = mix(land, vec3(0.30, 0.36, 0.32), apron * 0.82);
 	float damp = max(shore_wet * 0.76, wetness) * (1.0 - snow_cover);
 	ROUGHNESS = mix(0.96, 0.64, damp);
 	SPECULAR = 0.12 + damp * 0.12;
