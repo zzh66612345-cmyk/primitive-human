@@ -93,6 +93,9 @@ func _ready() -> void:
 	_make_individual_panel()
 	_make_loading()
 	_make_pause_menu()
+	# Modal must be the last Control sibling for GUI input, not just drawing.
+	# CanvasItem.z_index does not change Control hit-test order.
+	move_child(dialog, get_child_count() - 1)
 	stream.generation_progress.connect(_progress)
 	stream.ready_to_explore.connect(_world_ready)
 	stream.generation_failed.connect(_generation_error)
