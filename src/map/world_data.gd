@@ -62,20 +62,22 @@ func chunk_origin(index: Vector2i) -> Vector2:
 	return Vector2(index) * config.chunk_metres - Vector2(half, half)
 
 func river(z: float) -> Dictionary:
-	var bend := 104.0 * sin(z * 0.0044 + _phase) + 41.0 * sin(z * 0.011 - _phase * 0.47) + z * 0.11
-	var lake_z := (z - _lake_z) / float(config.lake_radius.y)
-	var bank := float(config.river_half_width) + 5.4 * sin(z * 0.018 + _phase) + 3.8 * cos(z * 0.031)
-	var profile_curve := 1.0
-	if not config.profile_id.is_empty():
-		profile_curve = 0.87 + 0.17 * sin(z * 0.009 + _phase) + 0.09 * cos(z * 0.017 - _phase)
-		bend += 25.0 * sin(z * 0.0021 + _phase * 2.0)
-	var lake: float = config.lake_radius.x * sqrt(maxf(0.0, 1.0 - lake_z * lake_z)) * profile_curve
-	var left := maxf(bank, lake * (0.91 + 0.11 * sin(z * 0.027)))
-	var right := maxf(bank, lake * (1.13 + 0.16 * cos(z * 0.021)))
-	# The lake reach is level. The two adjoining reaches descend monotonically.
+	var bend := 145.0 * sin(z * 0.0031 + _phase) + 48.0 * sin(z * 0.0091 - _phase * 0.47) + z * 0.085
+	# Independent, continuous left/right bank meanders. Keep a guaranteed wet
+	# channel even at the narrowest reach and at the terrain LOD sample spacing.
+	var bank := maxf(25.0, float(config.river_half_width) + 5.5 * sin(z * 0.013 + _phase) + 4.1 * cos(z * 0.027))
+	var rough_left := _fine.get_noise_2d(z * 0.70, 41.0) * 7.0
+	var rough_right := _fine.get_noise_2d(z * 0.70, -83.0) * 7.0
+	var t := absf(z - _lake_z) / float(config.lake_radius.y)
+	var lake: float = config.lake_radius.x * pow(maxf(0.0, 1.0 - t*t), 0.78)
+	var transition := 1.0-smoothstep(0.72,1.20,t)
+	var lake_left := lake*(0.91+0.17*sin(z*0.012)+0.06*cos(z*0.037))
+	var lake_right := lake*(1.08+0.15*cos(z*0.010)+0.07*sin(z*0.031))
+	var left := maxf(23.0,bank+rough_left)+lake_left*transition
+	var right := maxf(23.0,bank+rough_right)+lake_right*transition
 	var d := z - _lake_z
 	var fall := maxf(0.0, d - config.lake_radius.y) - maxf(0.0, -d - config.lake_radius.y)
-	return {"x": bend, "left": left, "right": right, "level": 26.0 - fall * 0.020, "lake": lake}
+	return {"x":bend,"left":left,"right":right,"level":36.0-fall*0.009,"lake":lake}
 
 func tributary(z: float, primary: Dictionary = {}) -> Dictionary:
 	const MEET := -30.0
@@ -164,12 +166,13 @@ func _shape(x: float, z: float) -> float:
 		relief *= lerpf(1.32, 0.80, smoothstep(0.0, 0.9, absf(nz)))
 	elif config.profile_id == "north":
 		relief += config.mountain_height * 0.48 * exp(-pow((nz + 0.50 + 0.09 * sin(nx * 7.0)) / 0.27, 2.0))
-	var ridges := 1.0 - absf(_fine.get_noise_2d(x * 0.33 + 73.0, z * 0.33))
-	var high: float = stream.level + 12.0 + relief * (0.53 + 0.49 * ridges + 0.56 * wave) + config.hill_height * maxf(-0.15, wave) + fine * (4.0 + relief * 0.055)
+	var ridges := 1.0 - absf(_fine.get_noise_2d(x * 0.44 + 73.0, z * 0.44))
+	var rock_ribs := pow(1.0-absf(_noise.get_noise_2d(x*2.6+14.0,z*2.6-63.0)),3.0)
+	var high: float = stream.level + 12.0 + relief * (0.53 + 0.49 * ridges + 0.56 * wave) + config.hill_height * maxf(-0.15, wave) + fine * (4.0 + relief * 0.080) + relief*0.16*(rock_ribs-0.46)
 	if outside <= 0.0:
 		var depth: float = 2.7 + 5.6 * smoothstep(27.0, 145.0, stream.lake)
-		return stream.level - 0.15 - depth * smoothstep(0.0, 31.0, -outside)
-	var shallow: float = stream.level - 0.15 + smoothstep(0.0, 93.0, outside) * (8.0 + 2.7 * wave)
+		return stream.level - 0.15 - depth * smoothstep(0.0, 22.0, -outside)
+	var shallow: float = stream.level - 0.15 + smoothstep(0.0, 48.0, outside) * (8.0 + 2.7 * wave)
 	var land := lerpf(shallow, maxf(stream.level + 5.0, high), smoothstep(31.0, 218.0, outside))
 	# Broad dry terraces leave room for later construction without imposing a grid.
 	var terrace := exp(-pow((nx + 0.35) / 0.25, 2.0) - pow((nz - 0.58) / 0.32, 2.0))
@@ -253,6 +256,11 @@ func woodland_strength(x: float,z: float) -> float:
 	var first := Vector2((x+320.0)/205.0,(z+310.0)/245.0)
 	var second := Vector2((x-350.0)/185.0,(z-310.0)/220.0)
 	var distance := minf(first.length(),second.length())
+	# Additional stands in the expanded north and south, leaving the central meadow intact.
+	if half>=1800.0:
+		for stand in [Vector2(-580,-1160),Vector2(570,-1160),Vector2(-650,1120),Vector2(620,1250),Vector2(-420,650),Vector2(490,-610)]:
+			var local := Vector2((x-stand.x)/270.0,(z-stand.y)/340.0)
+			distance=minf(distance,local.length())
 	var irregularity := _fine.get_noise_2d(x*0.68+19.0,z*0.68-41.0)*0.32
 	var main_canopy := 1.0-smoothstep(0.38,1.20,distance+irregularity)
 	var reach := river(z)
