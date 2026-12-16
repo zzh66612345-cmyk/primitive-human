@@ -1,0 +1,11 @@
+{
+  "version": "V0.12.6",
+  "approval": "release-v0126",
+  "mode": "pck",
+  "baseline": "V0.12",
+  "previous": "V0.12.5",
+  "reviewed_commit": "10d9d5bd140b26c1e0c2fc85bb27814bd61aa29e",
+  "reviewed_preview": 49730093588,
+  "real_game_renders": "approved",
+  "android_device_qa": "not_performed"
+}
