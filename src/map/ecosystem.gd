@@ -40,10 +40,16 @@ var _start := Vector2.ZERO
 var _group_anchor := Vector3.INF
 var visible_counts := {}
 var visible_ids := {}
+var _solid_cells: Dictionary = {}
+var _animal_cells: Dictionary = {}
+const COLLISION_CELL := 4.0
+const BODY_RADIUS := {"cow":0.78,"sheep":0.43,"pig":0.53,"dog":0.41,"wolf":0.52,"rabbit":0.18,"fish":0.12}
 var rendered_ground: Callable
 
 func start(data: RefCounted) -> void:
 	world = data
+	_build_solid_cells()
+	_animal_cells.clear()
 	_rng.seed = int(world.map_seed) ^ 381721
 	var river: Dictionary = world.river(80.0)
 	_start = Vector2(river.x - 65.0, 80.0)
@@ -69,6 +75,8 @@ func start(data: RefCounted) -> void:
 			var age_days:=float([18.0,180.0,650.0][i%3])+_rng.randf_range(0.0,10.0)
 			var individual: Dictionary={"position":position,"heading":angle,"scale":_rng.randf_range(0.86,1.10),"phase":_rng.randf_range(0,TAU),"anchor":_group_anchor if _group_anchor!=Vector3.INF else position,"motion":0.0,"id":i+1,"group":i/group_size+1,"born_day":-age_days,"health_ratio":1.0}
 			items.append(individual)
+			if kind in ANIMALS:
+				_insert_animal(str(kind),individual)
 		records[kind] = items
 		var bundle := MultiMesh.new()
 		bundle.transform_format = MultiMesh.TRANSFORM_3D
@@ -125,7 +133,7 @@ func _spawn(kind: String, centre: Vector2, radius: float) -> Vector3:
 			if not local or radius > 50.0:
 				x = river.x + _rng.randf_range(-river.left * 0.60, river.right * 0.60)
 			var water: Dictionary = world.water_info(x,z)
-			if water.wet and water.depth > 0.6:
+			if water.wet and water.depth > 0.6 and _space_clear(Vector2(x,z),0.15,"",true):
 				return Vector3(x,water.level-0.10,z)
 			continue
 		var habitat: String = SPECIES[kind][2]
@@ -140,6 +148,8 @@ func _spawn(kind: String, centre: Vector2, radius: float) -> Vector3:
 		if habitat == "meadow" and (slope < 0.90 or wet > 0.83):
 			continue
 		if habitat == "slope" and slope > 0.995:
+			continue
+		if kind in ANIMALS and not _space_clear(Vector2(x,z),float(BODY_RADIUS[kind])*1.12,"",false):
 			continue
 		return Vector3(x,h,z)
 	return Vector3.INF
@@ -301,9 +311,86 @@ func _refresh_climate(force := false) -> bool:
 	GameRuntime.log_event("INFO", "季节天气", clock_text() + " · " + weather_text())
 	return true
 
+# Static obstacle buckets are generated once, dynamic buckets once per simulation
+# tick. No per-animal physics bodies or global all-pairs search are required.
+func _collision_cell(p:Vector2)->Vector2i:
+	return Vector2i(floori(p.x/COLLISION_CELL),floori(p.y/COLLISION_CELL))
+
+func _build_solid_cells()->void:
+	_solid_cells.clear()
+	for chunk in world.populations:
+		for kind in ["oak","pine","rock"]:
+			for item:Vector4 in chunk[kind]:
+				var p:=Vector2(item.x,item.z)
+				var cell:=_collision_cell(p)
+				var radius:=item.w*(1.36 if kind=="rock" else 0.62)
+				if not _solid_cells.has(cell):
+					_solid_cells[cell]=[]
+				_solid_cells[cell].append(Vector3(p.x,p.y,radius))
+
+func _insert_animal(kind:String,item:Dictionary)->void:
+	var p:Vector3=item.position
+	var cell:=_collision_cell(Vector2(p.x,p.z))
+	if not _animal_cells.has(cell):
+		_animal_cells[cell]=[]
+	_animal_cells[cell].append({"key":"%s:%d"%[kind,int(item.id)],"kind":kind,"item":item})
+
+func _rebuild_animal_cells()->void:
+	_animal_cells.clear()
+	for kind in ANIMALS:
+		for item in records[kind]:
+			_insert_animal(kind,item)
+
+func _space_clear(p:Vector2,radius:float,key:String,fish:bool)->bool:
+	var cell:=_collision_cell(p)
+	for dz in range(-2,3):
+		for dx in range(-2,3):
+			var neighbour:=cell+Vector2i(dx,dz)
+			if not fish:
+				for obstacle:Vector3 in _solid_cells.get(neighbour,[]):
+					if p.distance_squared_to(Vector2(obstacle.x,obstacle.y))<pow(radius+obstacle.z,2):
+						return false
+			for entry:Dictionary in _animal_cells.get(neighbour,[]):
+				if entry.key==key or (entry.kind=="fish")!=fish:
+					continue
+				var other:Dictionary=entry.item
+				var other_p:Vector3=other.position
+				var gap:=radius+float(BODY_RADIUS[entry.kind])*individual_scale(entry.kind,other)
+				if p.distance_squared_to(Vector2(other_p.x,other_p.z))<gap*gap:
+					return false
+	return true
+
+func _walk_candidate(kind:String,item:Dictionary,heading:float,length:float)->Vector3:
+	var p:Vector3=item.position
+	var q:=p+Vector3(sin(heading),0.0,cos(heading))*length
+	var anchor:Vector3=item.anchor
+	if Vector2(q.x-anchor.x,q.z-anchor.z).length_squared()>55.0*55.0:
+		return Vector3.INF
+	var key: String="%s:%d"%[kind,int(item.id)]
+	var radius:float=float(BODY_RADIUS[kind])*individual_scale(kind,item)
+	for i in range(1,ceili(length/0.35)+1):
+		var at:=p.lerp(q,minf(1.0,float(i)*0.35/maxf(length,0.001)))
+		if absf(at.x)>world.half-8.0 or absf(at.z)>world.half-8.0:
+			return Vector3.INF
+		var water:Dictionary=world.water_info(at.x,at.z)
+		if kind=="fish":
+			if not water.wet or water.depth<0.5:
+				return Vector3.INF
+		elif water.wet or world.bank_distance(at.x,at.z)<4.0 or world.normal_at(at.x,at.z).y<0.76:
+			return Vector3.INF
+		if not _space_clear(Vector2(at.x,at.z),radius,key,kind=="fish"):
+			return Vector3.INF
+	if kind=="fish":
+		var water:Dictionary=world.water_info(q.x,q.z)
+		q.y=water.level-0.10+0.09*sin(day*90.0+float(item.phase))
+	else:
+		q.y=world.height_at(q.x,q.z)
+	return q
+
 func _move_animals(dt: float, nearby: bool) -> void:
 	if dt <= 0.0:
 		return
+	_rebuild_animal_cells()
 	var factor := 0.48 if season == 3 else 1.0
 	if weather in [2, 4, 5]:
 		factor *= 0.70
@@ -333,29 +420,32 @@ func _move_animals(dt: float, nearby: bool) -> void:
 				heading=atan2(toward.x,toward.y)
 			heading=lerp_angle(float(item.heading),heading,clampf(dt*0.8,0.0,0.8))
 			var age_pace:float=[0.72,1.0,0.65][age_stage(item)]
-			var step := Vector3(sin(heading), 0.0, cos(heading)) * minf(dt * pace * factor*age_pace, 4.0)
-			var q := p + step
-			var anchor: Vector3 = item.anchor
-			if Vector2(q.x-anchor.x,q.z-anchor.z).length_squared() > 55.0*55.0:
-				item.heading = atan2(anchor.x-p.x,anchor.z-p.z)
+			var length:=minf(dt*pace*factor*age_pace,4.0)
+			var q:=Vector3.INF
+			var chosen:=heading
+			# Try a small detour instead of entering another body, rock or tree.
+			for offset in [0.0,0.65,-0.65,1.35,-1.35,PI]:
+				chosen=heading+float(offset)
+				q=_walk_candidate(kind,item,chosen,length)
+				if q!=Vector3.INF:
+					break
+			if q==Vector3.INF:
+				item.heading=heading+0.8
 				continue
-			if absf(q.x) > world.half - 8.0 or absf(q.z) > world.half - 8.0:
-				item.heading = heading + PI * 0.75
-				continue
-			var water: Dictionary = world.water_info(q.x, q.z)
-			if kind == "fish":
-				if not water.wet or water.depth < 0.5:
-					item.heading = heading + PI * 0.7
-					continue
-				q.y = water.level - 0.10 + 0.09 * sin(day * 90.0 + float(item.phase))
-			else:
-				if water.wet or world.bank_distance(q.x, q.z) < 4.0 or world.normal_at(q.x, q.z).y < 0.76:
-					item.heading = heading + PI * 0.72
-					continue
-				q.y = world.height_at(q.x, q.z)
-			item.position = q
-			item.heading = heading
-			item.motion=pace*factor*age_pace
+			var old_cell:=_collision_cell(Vector2(p.x,p.z))
+			var new_cell:=_collision_cell(Vector2(q.x,q.z))
+			if old_cell!=new_cell:
+				var key:String="%s:%d"%[kind,int(item.id)]
+				var bucket:Array=_animal_cells.get(old_cell,[])
+				for n in range(bucket.size()-1,-1,-1):
+					if bucket[n].key==key:
+						bucket.remove_at(n)
+						break
+			item.position=q
+			item.heading=chosen
+			item.motion=length/maxf(dt,0.001)
+			if old_cell!=new_cell:
+				_insert_animal(kind,item)
 
 func _render() -> void:
 	var reach: float = [220.0, 320.0, 480.0, 620.0][clampi(_quality, 0, 3)]
