@@ -59,7 +59,7 @@ func _run() -> void:
 				if position.distance_to(Vector2(-168,-68))<110.0:
 					count_by_stage.z += 1
 	_check(count_by_stage.x > count_by_stage.z*2 and shore>12,"dense core, open ground and shore groves")
-	var coordinate := Vector2i(2,2)
+	var coordinate := Vector2i(6,6)
 	var origin: Vector2 = world.chunk_origin(coordinate)
 	for step in [5,10,25,50]:
 		var rendered := Ground.build(world,coordinate,step)
