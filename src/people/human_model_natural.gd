@@ -203,6 +203,23 @@ static func _swept(s:SurfaceTool,path:Array[Vector3],radii:Array,c:Color,sides:i
 				var n:=side*cos(a)+up*sin(a)
 				_point(s,path[k]+n*float(radii[k]),n,c,zone)
 
+# The garment envelope is shared by its exterior and thickened hem.
+static func _hide_point(a:float,t:float,hip:float,waist:float,shoulder:float,shoulder_y:float,lean:float,child:bool,female:bool,old:bool)->Vector3:
+	var low:= (0.37 if child else (0.315 if female or old else 0.36))+0.007*sin(a*7.0)+0.019*sin(a*3.0+0.9)+0.005*sin(a*17.0)
+	var high:=shoulder_y-0.074-0.048*cos(a)
+	var y:=lerpf(low,high,t)
+	var rx:=hip*(1.23 if female else 1.16)
+	var rz:=0.088
+	if y>0.48:
+		rx=lerpf(hip*1.12,waist*1.17,smoothstep(0.48,0.60,y))
+		rz=lerpf(0.087,0.074,smoothstep(0.48,0.60,y))
+	if y>0.60:
+		rx=lerpf(waist*1.17,shoulder*0.99,smoothstep(0.60,shoulder_y-0.04,y))
+		rz=lerpf(0.074,0.084,smoothstep(0.60,0.72,y))
+	var gather:=1.0-smoothstep(0.48,0.59,y)
+	var fold:=0.003*sin(a*7.0+y*21.0)+0.0017*cos(a*19.0-y*13.0)+0.006*gather*sin(a*6.0+0.6)
+	return Vector3((rx+fold)*cos(a),y,(rz+fold)*sin(a)+lean*smoothstep(0.59,shoulder_y,y))
+
 static func _garment(s:SurfaceTool,hip:float,waist:float,shoulder:float,shoulder_y:float,lean:float,child:bool,hide:Color,fur:Color,female:bool,old:bool)->void:
 	const sides:=64
 	const rows:=20
@@ -211,25 +228,45 @@ static func _garment(s:SurfaceTool,hip:float,waist:float,shoulder:float,shoulder
 			for q in [Vector2i(i,j),Vector2i(i,j+1),Vector2i(i+1,j+1),Vector2i(i,j),Vector2i(i+1,j+1),Vector2i(i+1,j)]:
 				var a:=TAU*float(q.x)/sides
 				var t:=float(q.y)/rows
-				var low:= (0.37 if child else (0.315 if female or old else 0.36))+0.007*sin(a*7.0)+0.019*sin(a*3.0+0.9)+0.005*sin(a*17.0)
-				var high:=shoulder_y-0.074-0.048*cos(a)
-				var y:=lerpf(low,high,t)
-				var rx:=hip*(1.23 if female else 1.16)
-				var rz:=0.088
-				if y>0.48:
-					rx=lerpf(hip*1.12,waist*1.17,smoothstep(0.48,0.60,y))
-					rz=lerpf(0.087,0.074,smoothstep(0.48,0.60,y))
-				if y>0.60:
-					rx=lerpf(waist*1.17,shoulder*0.99,smoothstep(0.60,shoulder_y-0.04,y))
-					rz=lerpf(0.074,0.084,smoothstep(0.60,0.72,y))
-				var gather:=1.0-smoothstep(0.48,0.59,y)
-				var fold:=0.003*sin(a*7.0+y*21.0)+0.0017*cos(a*19.0-y*13.0)+0.006*gather*sin(a*6.0+0.6)
-				var p:=Vector3((rx+fold)*cos(a),y,(rz+fold)*sin(a)+lean*smoothstep(0.59,shoulder_y,y))
-				var grain:=sin(a*49.0+y*131.0)*sin(a*23.0-y*197.0)
-				var tone:=hide.lightened(0.06*sin(a*7.0+y*21.0)+0.10*grain+0.04*cos(a*17.0-y*19.0))
-				if t>0.92+0.025*sin(a*19.0) or t<0.10+0.025*sin(a*23.0):
-					tone=fur.darkened(0.09+0.10*cos(a*33.0+y*120.0)+0.05*grain)
-				_point(s,p,Vector3(cos(a),0.08,sin(a)),tone,1)
+				var p:=_hide_point(a,t,hip,waist,shoulder,shoulder_y,lean,child,female,old)
+				var du:=_hide_point(a+0.005,t,hip,waist,shoulder,shoulder_y,lean,child,female,old)-_hide_point(a-0.005,t,hip,waist,shoulder,shoulder_y,lean,child,female,old)
+				var dv:=_hide_point(a,minf(1.0,t+0.005),hip,waist,shoulder,shoulder_y,lean,child,female,old)-_hide_point(a,maxf(0.0,t-0.005),hip,waist,shoulder,shoulder_y,lean,child,female,old)
+				var n:=dv.cross(du).normalized()
+				var outward:=Vector3(cos(a),0,sin(a))
+				if n.dot(outward)<0.0:
+					n=-n
+				if n.length_squared()<0.001:
+					n=outward
+				var grain:=sin(a*49.0+p.y*131.0)*sin(a*23.0-p.y*197.0)
+				var tone:=hide.lightened(0.045*sin(a*7.0+p.y*21.0)+0.055*grain)
+				var mottling:=sin(a*3.0+0.6)*sin(p.y*17.0+a)
+				tone=tone.lightened(0.065*mottling)
+				if t>0.94+0.017*sin(a*19.0) or t<0.075+0.017*sin(a*23.0):
+					tone=fur.darkened(0.13+0.07*cos(a*33.0+p.y*120.0)+0.04*grain)
+				_point(s,p,n,tone,1)
+	# A return strip at each opening makes the hide a physical thickness,
+	# not a single plane. Inside edge is darker and gently rolled upward.
+	for edge:float in [0.0,1.0]:
+		for i in sides:
+			for q in [Vector2i(i,0),Vector2i(i,1),Vector2i(i+1,1),Vector2i(i,0),Vector2i(i+1,1),Vector2i(i+1,0)]:
+				var a:=TAU*float(q.x)/sides
+				var radial:=Vector3(cos(a),0,sin(a))
+				var p:=_hide_point(a,edge,hip,waist,shoulder,shoulder_y,lean,child,female,old)
+				if q.y==1:
+					p-=radial*0.0038
+					p.y+=0.006 if edge==0.0 else -0.006
+				var normal:=Vector3(0,-1,0) if edge==0.0 else Vector3.UP
+				_point(s,p,normal,hide.darkened(0.22 if q.y==1 else 0.08),1)
+	# An irregular sewn join, mostly along the side, not a bright decorative stripe.
+	for i in 16:
+		var t:=lerpf(0.14,0.82,float(i)/15.0)
+		var a:=0.18+0.045*sin(t*15.0)
+		var p:=_hide_point(a,t,hip,waist,shoulder,shoulder_y,lean,child,female,old)
+		var side:=Vector3(cos(a),0,sin(a))
+		var p0:=p+side*0.0018+Vector3(0,-0.0025,-0.003)
+		var p1:=p+side*0.0032
+		var p2:=p+side*0.0018+Vector3(0,0.0025,0.003)
+		_swept(s,[p0,p1,p2],[0.0008,0.0009,0.0008],hide.lightened(0.16),6,3)
 	# A separate fur pelt overlaps the dress from left shoulder to opposite
 	# waist. Sample the torso envelope instead of suspending a rigid strip.
 	for front:float in [-1.0,1.0]:
@@ -484,7 +521,7 @@ static func _surface_atlas()->Texture2D:
 				var broad:=noise.get_noise_2d(u*0.38+73.0,v*0.38)
 				var shade:=0.965+0.018*grain+0.016*broad
 				if zone==1:
-					shade=0.89+0.13*grain+0.10*broad+0.055*noise.get_noise_2d(u*1.7,v*0.47)
+					shade=0.90+0.095*grain+0.055*broad+0.045*noise.get_noise_2d(u*3.4,v*0.85)
 				elif zone==2:
 					shade=0.90+0.065*noise.get_noise_2d(u*4.8,v*0.62)+0.035*broad
 				elif zone==3:
