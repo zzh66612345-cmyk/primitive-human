@@ -61,17 +61,14 @@ static func _tree_materials(kind: String) -> Dictionary:
 	bark.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	bark.roughness = 0.89
 	bark.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
-	var leaves := StandardMaterial3D.new()
+	var leaves := ShaderMaterial.new()
 	leaves.resource_name = kind + "_crown_volumetric"
-	leaves.albedo_texture = LEAF_SURFACE
-	leaves.vertex_color_use_as_albedo = true
-	leaves.cull_mode = BaseMaterial3D.CULL_DISABLED
-	leaves.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	leaves.roughness = 0.87
-	leaves.metallic_specular = 0.18
-	# Discard empty pixels while retaining normal depth writes and object shadows.
-	leaves.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	leaves.alpha_scissor_threshold = 0.29 if kind == "pine" else 0.37
+	leaves.shader=preload("res://src/map/shaders/seasonal_crown.gdshader")
+	leaves.set_shader_parameter("leaf_surface",LEAF_SURFACE)
+	leaves.set_shader_parameter("cutoff",0.29 if kind=="pine" else 0.37)
+	leaves.set_shader_parameter("retention",1.0)
+	leaves.set_shader_parameter("snow_amount",0.0)
+
 	return {"bark":bark, "foliage":leaves}
 
 static func _find_bark(node: Node) -> StandardMaterial3D:
@@ -122,20 +119,21 @@ static func _append(node: Node,parent: Transform3D,target: ArrayMesh,shared_mate
 	for child in node.get_children():
 		_append(child,transform,target,shared_materials)
 
-static func apply_climate(library: Dictionary,tint: Color,leaf_loss: float) -> void:
-	var seen: Dictionary={}
-	for kind in library:
-		for mesh: ArrayMesh in library[kind]:
-			for surface in mesh.get_surface_count():
-				var material:=mesh.surface_get_material(surface) as StandardMaterial3D
-				if material==null or seen.has(material.get_instance_id()):
-					continue
-				seen[material.get_instance_id()]=true
-				if "_crown_" not in material.resource_name:
-					continue
-				var colour:=Color.WHITE.lerp(tint,0.2 if kind=="pine" else 0.8)
-				if kind=="oak":
-					var autumn := smoothstep(0.10,0.34,tint.r-tint.b)*smoothstep(0.03,0.12,tint.r-tint.g)
-					colour = colour.lerp(Color(1.16,0.74,0.38),autumn*0.68)
-					colour.a = 1.0 - smoothstep(0.34, 0.85, leaf_loss) * 0.69
-				material.albedo_color=colour
+static func apply_climate(library: Dictionary,tint: Color,leaf_loss: float,snow: float=0.0) -> void:
+	for kind in ["oak","pine"]:
+		if not library.has(kind):
+			continue
+		# The foliage material is shared by all LODs; update once, not per tree.
+		var mesh: ArrayMesh=library[kind][0]
+		var material:=mesh.surface_get_material(1) as ShaderMaterial
+		if material==null:
+			continue
+		var colour:=Color.WHITE.lerp(tint,0.2 if kind=="pine" else 0.8)
+		var retention:=1.0
+		if kind=="oak":
+			var autumn:=smoothstep(0.10,0.34,tint.r-tint.b)*smoothstep(0.03,0.12,tint.r-tint.g)
+			colour=colour.lerp(Color(1.16,0.74,0.38),autumn*0.68)
+			retention=1.0-smoothstep(0.18,0.92,leaf_loss)*0.76
+		material.set_shader_parameter("season_tint",colour)
+		material.set_shader_parameter("retention",retention)
+		material.set_shader_parameter("snow_amount",snow if kind=="pine" else snow*(1.0-leaf_loss)*0.42)
