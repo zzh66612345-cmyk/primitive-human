@@ -30,6 +30,7 @@ func _ready() -> void:
 	body.add_theme_constant_override("separation", 16)
 	stack.add_child(body)
 	var maps_scroll := ScrollContainer.new()
+	maps_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	maps_scroll.size_flags_horizontal = SIZE_EXPAND_FILL
 	body.add_child(maps_scroll)
 	var grid := GridContainer.new()
@@ -43,7 +44,7 @@ func _ready() -> void:
 		var card := Button.new()
 		card.toggle_mode = true
 		card.button_group = group
-		card.custom_minimum_size = Vector2(310, 270)
+		card.custom_minimum_size = Vector2(310, 320)
 		card.size_flags_horizontal = SIZE_EXPAND_FILL
 		card.add_theme_stylebox_override("pressed", Visual.box(Visual.BUTTON_PRESSED, Visual.GOLD, 8, 2))
 		card.tooltip_text = item.name
@@ -114,5 +115,5 @@ func select(id: String) -> void:
 	selected_id = id
 	cards[Catalog.MAPS.find(item)].set_pressed_no_signal(true)
 	heading.text = item.name
-	info.text = "面积  2 × 2 公里\n地形  %s\n气候  %s\n水源  %s\n森林  %s\n资源  %s\n建设空间  %s\n生存难度  %s" % [
+	info.text = "面积  4 × 4 公里\n地形  %s\n气候  %s\n水源  %s\n森林  %s\n资源  %s\n建设空间  %s\n生存难度  %s" % [
 		item.terrain, item.climate, item.water, item.forest, item.resources, item.building, item.difficulty]
