@@ -1,10 +1,10 @@
-name: V0.13 human model A preview
+name: V0.13 natural human model preview
 on:
   push:
     branches: [development-v013-people]
     paths:
       - 'src/people/**'
-      - 'tests/v013_human_model_preview.gd'
+      - 'tests/v013_human_natural_preview.gd'
       - '.github/workflows/v013-people-preview.yml'
   workflow_dispatch:
 permissions:
@@ -27,8 +27,8 @@ jobs:
           export XDG_DATA_HOME="$RUNNER_TEMP/godot-data"
           bash scripts/android/install-godot.sh
           mkdir -p "$RUNNER_TEMP/human-lab/src/people" "$RUNNER_TEMP/human-lab/tests" "$RUNNER_TEMP/people-preview"
-          cp src/people/human_model_a.gd "$RUNNER_TEMP/human-lab/src/people/"
-          cp tests/v013_human_model_preview.gd "$RUNNER_TEMP/human-lab/tests/"
+          cp src/people/human_model_natural.gd "$RUNNER_TEMP/human-lab/src/people/"
+          cp tests/v013_human_natural_preview.gd "$RUNNER_TEMP/human-lab/tests/"
           cat > "$RUNNER_TEMP/human-lab/project.godot" <<'EOF'
           config_version=5
           [application]
@@ -43,14 +43,14 @@ jobs:
           export PEOPLE_CAPTURE="$RUNNER_TEMP/people-preview"
           export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
           cd "$RUNNER_TEMP/human-lab"
-          timeout 240 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v013_human_model_preview.gd 2>&1 | tee "$PEOPLE_CAPTURE/render.log"
+          timeout 240 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v013_human_natural_preview.gd 2>&1 | tee "$PEOPLE_CAPTURE/render.log"
           if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$PEOPLE_CAPTURE/render.log"; then exit 1; fi
-          grep -F 'HUMAN_MODEL_A_RESULT failures=0' "$PEOPLE_CAPTURE/render.log"
+          grep -F 'HUMAN_MODEL_NATURAL_RESULT failures=0' "$PEOPLE_CAPTURE/render.log"
           test "$(find "$PEOPLE_CAPTURE" -name '*.glb' | wc -l)" -eq 6
-          test "$(find "$PEOPLE_CAPTURE" -name '*.png' | wc -l)" -eq 8
+          test "$(find "$PEOPLE_CAPTURE" -name '*.png' | wc -l)" -eq 12
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: human-model-A-preview
+          name: human-model-natural-preview
           path: ${{ runner.temp }}/people-preview/
           if-no-files-found: warn
