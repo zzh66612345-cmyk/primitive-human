@@ -21,8 +21,9 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -o Acquire::Retries=3
-          sudo apt-get install -y blender
+          sudo apt-get install -y blender python3-numpy python3-pil
           blender --version
+          blender -b --factory-startup --python-exit-code 1 --python-expr "import numpy; from io_scene_gltf2.blender.exp import gltf2_blender_export; print('GLB exporter dependencies OK', numpy.__version__)"
           python3 -m py_compile scripts/art/blender/boar_candidate.py
       - name: Build, bake, export and render actual boar model
         run: |
