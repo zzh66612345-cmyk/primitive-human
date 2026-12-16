@@ -24,7 +24,7 @@ func _run()->void:
 		var autumn: Dictionary=Eco.seasonal_visual(84.0,winter)
 		var early_winter: Dictionary=Eco.seasonal_visual(90.0,winter)
 		var deep_winter: Dictionary=Eco.seasonal_visual(90.0+winter*0.4,winter)
-		if not (spring.snow>0.2 and late_spring.snow==0.0 and summer.snow==0.0 and summer.leaf_loss==0.0 and autumn.leaf_loss>0.5 and early_winter.snow<0.2 and deep_winter.snow>0.65 and deep_winter.temperature<0.0):
+		if not (spring.snow>=0.0 and spring.snow<0.10 and spring.temperature>=8.0 and late_spring.snow==0.0 and summer.snow==0.0 and summer.leaf_loss==0.0 and autumn.leaf_loss>0.5 and early_winter.snow<0.2 and deep_winter.snow>0.65 and deep_winter.temperature<0.0):
 			failures+=1
 		print("V0126_SEASON_CURVE winter_days=",winter," thaw=",spring.snow," autumn_leaf_loss=",autumn.leaf_loss," winter_snow=",deep_winter.snow)
 	print("V0126_SEASON_RESULT failures=",failures)
