@@ -1,6 +1,6 @@
 extends RefCounted
 
-const SIDE := 1536
+const SIDE := 2048
 const FLORA := preload("res://src/map/flora_instances.gd")
 const QUALITY := preload("res://src/map/quality.gd")
 
