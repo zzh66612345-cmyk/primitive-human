@@ -112,7 +112,7 @@ static func _triangle_height(world: RefCounted,p: Vector2,a: Vector2,b: Vector2,
 	return world.visual_height(a.x,a.y)*(1.0-weight_b-weight_c)+world.visual_height(b.x,b.y)*weight_b+world.visual_height(c.x,c.y)*weight_c
 
 static func effective_step(world: RefCounted, chunk: Vector2i, step: int) -> int:
-	if step <= 10:
+	if step <= 5:
 		return step
 	var origin: Vector2 = world.chunk_origin(chunk)
 	var span: int = world.config.chunk_metres
@@ -121,7 +121,7 @@ static func effective_step(world: RefCounted, chunk: Vector2i, step: int) -> int
 		var branch: Dictionary = world.tributary(origin.y + z, reach)
 		for channel: Dictionary in [reach, branch]:
 			if not channel.is_empty() and channel.x + channel.right + 12.0 >= origin.x and channel.x - channel.left - 12.0 <= origin.x + span:
-				return 10
+				return 5
 	return step
 
 static func _vertex(world: RefCounted, origin: Vector2, point: Vector2, vertices: PackedVector3Array,
