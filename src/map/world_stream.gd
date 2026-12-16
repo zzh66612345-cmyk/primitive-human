@@ -422,13 +422,20 @@ func _blend_climate(weight: float, old: Dictionary, next: Dictionary) -> void:
 	_sun.light_color = c.solar_color
 	_environment.ambient_light_energy = c.ambient
 	_environment.fog_enabled = true
-	_environment.fog_density = c.fog
+	_environment.fog_density = c.fog * _view_fog_scale()
 	_environment.fog_sky_affect = 0.0
 	_environment.fog_light_color = c.fog_color
 	_sky_material.set_shader_parameter("zenith", c.zenith)
 	_sky_material.set_shader_parameter("horizon", c.horizon)
 	_sky_material.set_shader_parameter("cloud_cover", c.cloud)
 	_sky_material.set_shader_parameter("cloud_dark", c.cloud_dark)
+
+func _view_fog_scale() -> float:
+	if camera == null:
+		return 1.0
+	var altitude := maxf(0.0,camera.global_position.y-focus.y)
+	var overhead := smoothstep(0.38,0.88,absf(camera.global_basis.z.y))
+	return lerpf(1.0,0.24,smoothstep(700.0,3000.0,altitude)*overhead)
 
 func lightning(intensity: float) -> void:
 	if not _climate_values.is_empty():
@@ -464,6 +471,8 @@ func _add_occluder() -> void:
 	add_child(occluder)
 
 func _choose_visibility() -> void:
+	if not _climate_values.is_empty():
+		_environment.fog_density = _climate_values.fog * _view_fog_scale()
 	_visibility_queue.clear()
 	_terrain_updates.clear()
 	var span: float = world.config.chunk_metres
