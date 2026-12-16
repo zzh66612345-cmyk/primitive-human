@@ -183,6 +183,37 @@ func set_day(value: float) -> void:
 func _year_days() -> float:
 	return 3.0 * DAYS_PER_SEASON + world.config.winter_days
 
+## A continuous annual climate envelope. Keyframes describe actual growth
+## and snow cover, not calendar-boundary material swaps. The final key
+## matches the first, so winter-to-spring is continuous.
+static func seasonal_visual(absolute_day: float, winter_days: float = 30.0) -> Dictionary:
+	var length_m := 90.0+maxf(1.0,winter_days)
+	var d := fposmod(absolute_day,length_m)
+	if d>90.0:
+		d=90.0+(d-90.0)*30.0/maxf(1.0,winter_days)
+	var keys := [
+		[0.0,Color("#c8cfb5"),0.82,0.49,3.0],
+		[8.0,Color("#d9e7bf"),0.48,0.16,9.0],
+		[18.0,Color("#e7eed2"),0.10,0.0,15.0],
+		[30.0,Color("#f1f2de"),0.0,0.0,22.0],
+		[45.0,Color("#f1f2de"),0.0,0.0,26.0],
+		[60.0,Color("#e0e2b7"),0.04,0.0,19.0],
+		[74.0,Color("#c8aa69"),0.30,0.0,12.0],
+		[84.0,Color("#b99b6a"),0.72,0.015,6.0],
+		[90.0,Color("#b0b4a5"),0.88,0.12,0.0],
+		[102.0,Color("#b9c1b9"),0.97,0.74,-5.0],
+		[112.0,Color("#b9c1b9"),0.96,0.66,-3.0],
+		[120.0,Color("#c8cfb5"),0.82,0.49,3.0],
+	]
+	for i in range(keys.size()-1):
+		var a: Array=keys[i]
+		var b: Array=keys[i+1]
+		if d<=float(b[0]):
+			var t := smoothstep(float(a[0]),float(b[0]),d)
+			var tint: Color=a[1]
+			return {"tint":tint.lerp(b[1],t),"leaf_loss":lerpf(a[2],b[2],t),"snow":lerpf(a[3],b[3],t),"temperature":lerpf(a[4],b[4],t)}
+	return {"tint":Color("#c8cfb5"),"leaf_loss":0.82,"snow":0.49,"temperature":3.0}
+
 func next_season() -> void:
 	var year_days := _year_days()
 	var first := floorf(day / year_days) * year_days
@@ -221,7 +252,8 @@ func _refresh_climate(force := false) -> bool:
 	r.seed = int(world.map_seed) ^ (slot * 19349663) ^ 82671
 	var choices: Array = [[0,0,1,1,2,2,3,5], [0,0,0,1,2,5,5], [0,1,1,2,2,3,5], [0,1,1,3,4,4,4]][season]
 	weather = int(choices[r.randi_range(0, choices.size() - 1)])
-	temperature = int([13, 25, 10, -4][season]) + r.randi_range(-3, 4) + world.config.temperature_offset
+	var annual := seasonal_visual(day,float(world.config.winter_days))
+	temperature = roundi(float(annual.temperature)) + r.randi_range(-3, 4) + world.config.temperature_offset
 	if weather == 4:
 		temperature = mini(0, temperature)
 	if season_changed:
