@@ -236,7 +236,7 @@ floor=mat('Neutral ground',(.16,.19,.13),.93)
 bpy.ops.mesh.primitive_plane_add(size=200,location=(0,0,-.005))
 bpy.context.object.data.materials.append(floor)
 scene=bpy.context.scene; scene.render.engine='CYCLES'
-scene.cycles.samples=16; scene.cycles.use_denoising=True
+scene.cycles.samples=64; scene.cycles.use_denoising=False
 scene.render.resolution_x=960; scene.render.resolution_y=720; scene.render.resolution_percentage=100
 scene.world.color=(.22,.22,.22)
 def light(name,position,power,size):
