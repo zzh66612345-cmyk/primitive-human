@@ -474,7 +474,9 @@ func _choose_visibility() -> void:
 		var entry: Dictionary = chunks[i]
 		var center: Vector3 = entry.centre
 		var distance := Vector2(center.x - focus.x, center.z - focus.z).length()
-		var eye_distance := camera.global_position.distance_to(center)
+		var eye_delta := camera.global_position-center
+		var horizontal_edge := Vector2(maxf(0.0,absf(eye_delta.x)-span*0.5),maxf(0.0,absf(eye_delta.z)-span*0.5))
+		var eye_distance := Vector3(horizontal_edge.x,maxf(0.0,absf(eye_delta.y)-30.0),horizontal_edge.y).length()
 		var visible := true
 		for plane in frustum:
 			if plane.distance_to(center) > span * 0.93 + 60.0:
@@ -493,12 +495,12 @@ func _choose_visibility() -> void:
 		if entry.detail != step:
 			_terrain_updates.append(i)
 		var mode := -1
-		if visible and eye_distance < _profile.trees * reach + span * 0.45 + (52.0 if entry.flora_wanted >= 0 else 0.0):
+		if visible and eye_distance < _profile.trees * reach + (52.0 if entry.flora_wanted >= 0 else 0.0):
 			mode = 0
-			var middle_limit: float = minf(_profile.trees * 0.44, 245.0 if source_art_enabled else 690.0)
+			var middle_limit: float = minf(_profile.trees * 0.44, 125.0 if source_art_enabled else 490.0)
 			if eye_distance < middle_limit * reach + (42.0 if entry.flora_wanted >= 1 else 0.0):
 				mode = 1
-			var near_limit: float = minf(_profile.grass + span * 0.30, 165.0) if source_art_enabled else _profile.grass + span * 0.30
+			var near_limit: float = minf(_profile.grass, 100.0) if source_art_enabled else _profile.grass + span * 0.30
 			if eye_distance < near_limit * reach + (30.0 if entry.flora_wanted == 2 else 0.0):
 				mode = 2
 		entry.flora_wanted = mode
@@ -548,10 +550,10 @@ func _flora_key(index: int, mode: int) -> Vector3i:
 	if mode > 0:
 		var eye := _flora_near_eye()
 		var centre: Vector3 = chunks[index].centre
-		var edge: float = world.config.chunk_metres*0.5+Flora.MIDDLE_TREE_RADIUS
+		var edge: float = world.config.chunk_metres*0.5+maxf(Flora.MIDDLE_TREE_RADIUS,180.0)
 		if absf(eye.x-centre.x)<edge and absf(eye.z-centre.z)<edge:
 			var grid := Vector2i((Vector2(eye.x,eye.z)+Vector2.ONE*world.half)/FLORA_CELL_METRES)
-			sector = (grid.x+8)*128+grid.y+8+clampi(floori(eye.y/16.0)+32,0,256)*16384
+			sector = (grid.x+8)*256+grid.y+8+clampi(floori(eye.y/16.0)+32,0,256)*65536
 	return Vector3i(index, mode, chunks[index].detail+sector*64)
 
 func _flora_near_eye() -> Vector3:
