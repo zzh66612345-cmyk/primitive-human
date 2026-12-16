@@ -1,0 +1,10 @@
+{
+  "version": "V0.12.10",
+  "approval": "release-v01210-touch",
+  "scope": "touch-ui-only",
+  "mode": "pck",
+  "base": "V0.12",
+  "previous": "V0.12.9",
+  "reviewed_commit": "ad0f27430676b19e33be077660fe20ff750f295c",
+  "android_device_qa": "not_performed"
+}
