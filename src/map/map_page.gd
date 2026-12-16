@@ -272,6 +272,7 @@ func _toggle_people()->void:
 			var label:=Label3D.new()
 			label.text=("男" if sex_index==0 else "女")+"·"+names[stage_index]
 			label.position.y=actor.mesh.get_aabb().end.y+0.18
+			label.font=VisualTheme.shared().default_font
 			label.font_size=24
 			label.pixel_size=0.004
 			label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
