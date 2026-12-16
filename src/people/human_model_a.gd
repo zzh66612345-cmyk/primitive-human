@@ -35,7 +35,7 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 	var waist:=hip*0.78
 	var lean:=0.026 if old else 0.0
 	# Contiguous torso cross-sections, with a modest natural forward posture.
-	_rings(s,[Vector4(hip_y-0.04,hip*0.83,0.054,0),Vector4(hip_y+0.015,hip,0.068,0),Vector4(0.60,waist,0.056,0),Vector4(0.68,shoulder*0.87,0.073,lean*0.4),Vector4(shoulder_y-0.025,shoulder,0.064,lean),Vector4(shoulder_y,shoulder*0.80,0.047,lean)],skin,14)
+	_rings(s,[Vector4(hip_y-0.04,hip*0.83,0.054,0),Vector4(hip_y+0.015,hip,0.068,0),Vector4(0.60,waist,0.056,0),Vector4(0.68,shoulder*0.87,0.073,lean*0.4),Vector4(shoulder_y-0.025,shoulder,0.064,lean),Vector4(shoulder_y,shoulder*0.80,0.047,lean),Vector4(shoulder_y+0.018,0.034,0.032,lean)],skin,20)
 	_oval(s,Vector3(0,neck_y-0.025,lean),Vector3(0.035 if child else 0.031,0.052,0.033),skin,10,6)
 	# Feet are level at zero. Connected tapered leg and arm segments.
 	for side:float in [-1.0,1.0]:
@@ -52,7 +52,7 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 		var elbow:=Vector3(side*(shoulder+0.035),shoulder_y-0.148,lean+0.004)
 		var wrist:=Vector3(side*(shoulder+0.055),shoulder_y-0.263,lean+0.016)
 		var upper:=0.032 if not child and not old else 0.025
-		var arm: Array[Vector3]=[top-Vector3(side*0.012,-0.012,0),top.lerp(elbow,0.32),elbow,elbow.lerp(wrist,0.30),wrist,wrist+Vector3(0,-0.011,0)]
+		var arm: Array[Vector3]=[top-Vector3(side*0.025,-0.013,0),top.lerp(elbow,0.32),elbow,elbow.lerp(wrist,0.30),wrist,wrist+Vector3(0,-0.011,0)]
 		_swept(s,arm,[upper*0.88,upper,0.020,0.024 if not child else 0.019,0.013,0.014],skin,14)
 		_oval(s,wrist+Vector3(0,-0.024,0),Vector3(0.017,0.031,0.012),skin,12,8)
 		_oval(s,wrist+Vector3(-side*0.014,-0.018,0.011),Vector3(0.008,0.018,0.007),skin,8,4)
@@ -63,19 +63,18 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 	# One continuous garment, fitted to the body with an asymmetric shoulder line.
 	# Fur follows the cloth surface; no sphere attached to the chest.
 	_garment(s,hip,waist,shoulder,shoulder_y,lean,child,hide,fur)
-	_rings(s,[Vector4(0.582,waist*1.18,0.074,0),Vector4(0.596,waist*1.18,0.074,0)],cord,24)
+	_rings(s,[Vector4(0.582,waist*1.31,0.091,0),Vector4(0.596,waist*1.31,0.091,0)],cord,24)
 	if not child:
 		_oval(s,Vector3(hip*0.67,0.545,0.078),Vector3(0.038,0.042,0.018),hide.darkened(0.17),10,6)
 	# Face: shaped jaw, temples, cheeks, nose and ears, no exaggerated eyes.
 	var head:=Vector3(0,head_y,lean)
 	_head(s,head,Vector3(head_rx,head_ry,head_rz),skin,old,child)
-	_oval(s,head+Vector3(0,-0.006,head_rz*0.96),Vector3(head_rx*0.16,head_ry*0.22,head_rz*0.35),skin.lightened(0.07),10,6)
 	for side:float in [-1.0,1.0]:
 		_oval(s,head+Vector3(side*head_rx*0.94,-0.008,0),Vector3(0.012,0.022,0.012),skin.darkened(0.05),8,6)
 		var eye:=head+Vector3(side*head_rx*0.43,head_ry*0.11,head_rz*0.91)
-		_oval(s,eye,Vector3(head_rx*0.20,0.0065,0.005),Color("#c2b09b"),10,5)
-		_oval(s,eye+Vector3(0,0,0.0045),Vector3(0.0048,0.0050,0.0025),Color("#312a25"),8,4)
-		_oval(s,eye+Vector3(0,0.012,-0.001),Vector3(head_rx*0.22,0.004,0.006),hair,10,4)
+		_oval(s,eye,Vector3(head_rx*0.155,0.0040,0.0027),Color("#a79b88"),10,5)
+		_oval(s,eye+Vector3(0,0,0.0023),Vector3(0.0037,0.0038,0.0018),Color("#312a25"),8,4)
+		_oval(s,eye+Vector3(0,0.012,-0.001),Vector3(head_rx*0.18,0.0026,0.003),hair,10,4)
 	_oval(s,head+Vector3(0,-head_ry*0.39,head_rz*0.95),Vector3(head_rx*0.23,0.003,0.004),skin.darkened(0.30),10,4)
 	# Hair cap with irregular hairline, shallow sculpted locks and taper at the neck.
 	_hair_cap(s,head,Vector3(head_rx,head_ry,head_rz),hair,female,old)
@@ -176,25 +175,19 @@ static func _garment(s:SurfaceTool,hip:float,waist:float,shoulder:float,shoulder
 				if y>0.60:
 					rx=lerpf(waist*1.17,shoulder*0.99,smoothstep(0.60,shoulder_y-0.04,y))
 					rz=lerpf(0.074,0.084,smoothstep(0.60,0.72,y))
-				var fold:=0.006*sin(a*9.0+y*29.0)+0.003*cos(a*17.0-y*19.0)
+				var fold:=0.004*sin(a*9.0+y*29.0)+0.002*cos(a*17.0-y*19.0)
 				var p:=Vector3((rx+fold)*cos(a),y,(rz+fold)*sin(a)+lean*smoothstep(0.59,shoulder_y,y))
 				var tone:=hide.lightened(0.09*sin(a*9.0+y*29.0)+0.035*cos(a*17.0-y*19.0))
 				if t>0.88 or t<0.12:
 					tone=fur.darkened(0.07+0.08*cos(a*13.0))
 				_point(s,p,Vector3(cos(a),0.08,sin(a)),tone)
-	# A broad hide strap follows the covered shoulder across the torso.
-	for zsign:float in [-1.0,1.0]:
-		var path:Array[Vector3]=[Vector3(-shoulder*0.73,shoulder_y+0.010,lean),Vector3(-shoulder*0.56,shoulder_y-0.031,lean+zsign*0.063),Vector3(-shoulder*0.34,shoulder_y-0.081,lean+zsign*0.087),Vector3(-shoulder*0.10,shoulder_y-0.135,lean+zsign*0.086)]
-		for j in range(path.size()-1):
-			var a:Vector3=path[j]
-			var b:Vector3=path[j+1]
-			var side:=Vector3(0.025,0.016,0)
-			for p in [a-side,b-side,b+side,a-side,b+side,a+side]:
-				_point(s,p,Vector3(0,0.45,zsign),fur)
+	# Volumetric shoulder strap, rather than overlapping flat surfaces.
+	var strap: Array[Vector3]=[Vector3(-shoulder*0.40,shoulder_y-0.15,lean-0.092),Vector3(-shoulder*0.54,shoulder_y-0.060,lean-0.081),Vector3(-shoulder*0.55,shoulder_y+0.015,lean-0.032),Vector3(-shoulder*0.54,shoulder_y+0.018,lean+0.024),Vector3(-shoulder*0.43,shoulder_y-0.036,lean+0.079),Vector3(-shoulder*0.20,shoulder_y-0.15,lean+0.096)]
+	_swept(s,strap,[0.017,0.021,0.023,0.023,0.022,0.018],fur,12)
 
 static func _head(s:SurfaceTool,centre:Vector3,r:Vector3,c:Color,old:bool,child:bool)->void:
-	const sides:=24
-	const rows:=18
+	const sides:=48
+	const rows:=32
 	for j in rows:
 		for i in sides:
 			for q in [Vector2i(i,j),Vector2i(i,j+1),Vector2i(i+1,j+1),Vector2i(i,j),Vector2i(i+1,j+1),Vector2i(i+1,j)]:
@@ -205,7 +198,9 @@ static func _head(s:SurfaceTool,centre:Vector3,r:Vector3,c:Color,old:bool,child:
 				var jaw:=smoothstep(-1.0,-0.25,n.y)
 				p.x*=lerpf(0.76 if child else 0.87,1.0,jaw)
 				var front:=smoothstep(0.30,0.90,n.z)
-				p.z+=front*r.z*(0.08*sin(n.y*8.0)-0.07*exp(-pow((n.y-0.11)*7.0,2)))
+				var nose:=exp(-pow(n.x*8.0,2)-pow((n.y+0.06)*4.6,2))
+				var bridge:=exp(-pow(n.x*10.0,2)-pow((n.y-0.18)*4.1,2))
+				p.z+=front*r.z*(0.05*sin(n.y*8.0)-0.055*exp(-pow((n.y-0.11)*7.0,2))+0.27*nose+0.12*bridge)
 				if old:
 					p.x*=1.0-0.08*front*exp(-pow((n.y+0.28)*4.0,2))
 				_point(s,centre+p,n/r,c.darkened(front*0.045*absf(sin(n.y*13.0))))
@@ -228,13 +223,21 @@ static func _hair_cap(s:SurfaceTool,centre:Vector3,r:Vector3,c:Color,female:bool
 				_point(s,p,n/r,tone)
 
 static func _beard(s:SurfaceTool,centre:Vector3,r:Vector3,c:Color,old:bool)->void:
-	const sides:=18
-	for j in 5:
+	const sides:=36
+	const rows:=12
+	for j in rows:
 		for i in sides:
 			for q in [Vector2i(i,j),Vector2i(i,j+1),Vector2i(i+1,j+1),Vector2i(i,j),Vector2i(i+1,j+1),Vector2i(i+1,j)]:
-				var a:=lerpf(-1.35,1.35,float(q.x)/sides)
-				var t:=float(q.y)/5.0
-				var width:=r.x*0.90*(1.0-0.47*t)
-				var y:=centre.y-r.y*(0.28+0.78*t+(0.25*t if old else 0.0))
-				var p:=Vector3(centre.x+sin(a)*width,y,centre.z+cos(a)*r.z*(0.87-0.24*t)+0.012)
-				_point(s,p,Vector3(sin(a),-0.20,cos(a)),c.lightened(0.035*sin(a*17.0+t*4.0)))
+				var a:=lerpf(-1.52,1.52,float(q.x)/sides)
+				var t:=float(q.y)/rows
+				var start:=1.94-0.62*pow(absf(sin(a)),1.8)
+				var end:=2.94+0.13*cos(a)+(0.12 if old else 0.0)
+				var b:=lerpf(start,end,t)
+				var n:=Vector3(sin(a)*sin(b),cos(b),cos(a)*sin(b))
+				var spread:=1.055+0.025*sin(a*19.0+t*8.0)
+				var p:=centre+n*r*spread
+				p.y-=t*t*(0.023 if old else 0.005)*(0.75+0.25*cos(a*17.0))
+				p.z+=0.006*t
+				_point(s,p,n/r,c.lightened(0.065*sin(a*22.0+t*2.0)))
+	for side:float in [-1.0,1.0]:
+		_oval(s,centre+Vector3(side*r.x*0.19,-r.y*0.27,r.z*0.98),Vector3(r.x*0.18,0.006,0.005),c,12,6)
