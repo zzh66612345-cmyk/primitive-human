@@ -50,6 +50,23 @@ func _run()->void:
 			var bounds:=actor.mesh.get_aabb()
 			var name_id:String=sex+"_"+stage
 			var faces:=int(actor.mesh.get_faces().size()/3)
+			var arrays:Array=actor.mesh.surface_get_arrays(0)
+			var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+			var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+			var indices:PackedInt32Array=arrays[Mesh.ARRAY_INDEX]
+			var flipped:=0
+			for j in range(0,indices.size(),3):
+				var ia:=indices[j]
+				var ib:=indices[j+1]
+				var ic:=indices[j+2]
+				var cross_normal:Vector3=(vertices[ib]-vertices[ia]).cross(vertices[ic]-vertices[ia])
+				if cross_normal.dot(normals[ia]+normals[ib]+normals[ic])>0.000000001:
+					flipped+=1
+			if indices.is_empty() or flipped!=0:
+				failures+=1
+				push_error("FAIL outward winding "+name_id)
+			print("HUMAN_WINDING ",name_id," incorrect=",flipped)
+
 			var expected:float=Human.HEIGHTS[sex][index]
 			if absf(bounds.size.y-expected)>expected*0.12 or absf(bounds.position.y)>0.025 or faces<100:
 				failures+=1
