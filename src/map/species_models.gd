@@ -161,3 +161,96 @@ static func _oval(s:SurfaceTool,centre:Vector3,radius:Vector3,c:Color,sides:int=
 				s.set_normal((n/radius).normalized())
 				s.set_color(shade)
 				s.add_vertex(p)
+
+
+## Original metric plant models, species-specific heads, awns and leaf forms.
+static func plant(kind:String,phase:int)->ArrayMesh:
+	var s:=SurfaceTool.new()
+	s.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=8191+["wheat","barley","berries","strawberry"].find(kind)*213
+	var green:=Color("#75864b")
+	var dry:=Color("#a29160")
+	var hue:=green if phase==0 else Color("#89964e") if phase==1 else dry
+	if kind in ["wheat","barley"]:
+		var barley:=kind=="barley"
+		for i in 9:
+			var base:=Vector3(rng.randf_range(-0.20,0.20),0.0,rng.randf_range(-0.20,0.20))
+			var h:float=[0.38,0.86,0.70,0.13][phase]*rng.randf_range(0.77,1.12)
+			var bend:=Vector3(rng.randf_range(-0.07,0.07),0,rng.randf_range(-0.07,0.07))
+			var tip:=base+Vector3.UP*h+bend
+			_tube(s,[base,base.lerp(tip,0.55),tip],[0.006,0.004,0.002],hue,4)
+			if phase==3:
+				continue
+			for j in 3:
+				var angle:=float(i)*2.399963+j*2.1
+				var direction:=Vector3(cos(angle),0,sin(angle))
+				var p:=base.lerp(tip,0.18+0.19*j)
+				_leaf(s,p,p+direction*h*0.27+Vector3.UP*h*0.18,0.016 if barley else 0.022,hue)
+			if phase==0:
+				continue
+			var head_colour:=Color("#b7a36a") if phase==1 else Color("#927b4b")
+			for j in (8 if barley else 6):
+				var level:=float(j)/7.0
+				var p:=tip+Vector3.UP*level*0.13
+				for sign_f:float in [-1.0,1.0]:
+					var angle:=float(j)*1.15+float(i)
+					var radial:=Vector3(cos(angle),0,sin(angle))*sign_f
+					var grain:=p+radial*0.014
+					_oval(s,grain,Vector3(0.013,0.024,0.013),head_colour,4,3)
+					if barley:
+						_leaf(s,grain,grain+radial*0.045+Vector3.UP*0.12,0.0025,dry)
+	elif kind=="strawberry":
+		for i in 6:
+			var angle:=float(i)*TAU/6.0
+			var radial:=Vector3(cos(angle),0,sin(angle))
+			var top:=radial*0.10+Vector3.UP*(0.095 if phase==3 else 0.16)
+			_tube(s,[Vector3.ZERO,top],[0.003,0.002],hue,4)
+			for j in 3:
+				var a:=angle+(j-1)*0.8
+				var along:=Vector3(cos(a),0.16,sin(a))
+				_leaf(s,top,top+along*0.095,0.032,hue)
+			if phase==1 and i%2==0:
+				var fruit:=top+radial*0.055+Vector3.DOWN*0.035
+				_oval(s,fruit,Vector3(0.022,0.031,0.022),Color("#b84532"),7,5)
+			elif phase==0 and i%2==0:
+				_blossom(s,top+Vector3.UP*0.02,0.018)
+	else:
+		for i in 9:
+			var angle:=i*2.399963
+			var radial:=Vector3(cos(angle),0,sin(angle))
+			var tip:=radial*rng.randf_range(0.28,0.54)+Vector3.UP*rng.randf_range(0.52,0.96)
+			_tube(s,[Vector3.ZERO,tip*0.58,tip],[0.022,0.011,0.003],Color("#635444"),5)
+			if phase==3:
+				continue
+			for j in 6:
+				var a:=angle+float(j)*2.399963
+				var start:=tip*(0.4+0.10*j)
+				var end:=start+Vector3(cos(a),0.28,sin(a))*0.17
+				_leaf(s,start,end,0.048,hue)
+				if phase in [1,2] and j%2==0:
+					for k in 3:
+						var p:=start.lerp(end,0.6)+Vector3(float(k-1)*0.024,-0.04,0.0)
+						_oval(s,p,Vector3.ONE*0.018,Color("#4b426f"),5,3)
+	return s.commit()
+
+static func _leaf(s:SurfaceTool,a:Vector3,b:Vector3,width:float,c:Color)->void:
+	var axis:Vector3=(b-a).normalized()
+	var side:=axis.cross(Vector3.UP).normalized()
+	if side.length_squared()<0.1:
+		side=Vector3.RIGHT
+	var mid:=a.lerp(b,0.49)
+	var ridge:=mid+Vector3.UP*width*0.18
+	var l:=mid+side*width
+	var r:=mid-side*width
+	Nature._tri(s,a,l,ridge,c)
+	Nature._tri(s,l,b,ridge,c)
+	Nature._tri(s,a,ridge,r,c.darkened(0.08))
+	Nature._tri(s,ridge,b,r,c.darkened(0.08))
+
+static func _blossom(s:SurfaceTool,p:Vector3,radius:float)->void:
+	for i in 5:
+		var a:=float(i)*TAU/5.0
+		var offset:=Vector3(cos(a),0,sin(a))*radius
+		_oval(s,p+offset,Vector3(radius,0.004,radius),Color("#f1e5d5"),5,3)
+	_oval(s,p+Vector3.UP*0.003,Vector3.ONE*radius*0.55,Color("#cfb55e"),5,3)
