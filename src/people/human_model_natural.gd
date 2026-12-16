@@ -36,7 +36,7 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 		shoulder*=0.94
 	var hip:=0.095 if child else (0.110 if female else 0.105)
 	var waist:=hip*(0.89 if child else 0.87)
-	var lean:=0.042 if old else 0.0
+	var lean:=0.017 if old else 0.0
 	# Contiguous torso cross-sections, with a modest natural forward posture.
 	_rings(s,[Vector4(hip_y-0.04,hip*0.83,0.054,0),Vector4(hip_y+0.015,hip,0.068,0),Vector4(0.60,waist,0.056,0),Vector4(0.68,shoulder*0.87,0.073,lean*0.4),Vector4(shoulder_y-0.025,shoulder,0.064,lean),Vector4(shoulder_y,shoulder*0.80,0.047,lean),Vector4(shoulder_y+0.018,0.044,0.039,lean)],skin,20)
 	# A continuous neck with a sloping trapezius and broad connection to the jaw.
@@ -44,7 +44,7 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 	# Feet are level at zero. Connected tapered leg and arm segments.
 	for side:float in [-1.0,1.0]:
 		var x:=side*hip*0.48
-		var knee:=Vector3(x*1.03,0.265,0.015)
+		var knee:=Vector3(x*1.03,0.265,0.024 if old else 0.012)
 		var ankle:=Vector3(x*1.07,0.040,-0.004)
 		var thigh:=0.040 if child else (0.045 if female else 0.044)
 		if old:
@@ -53,8 +53,8 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 		_swept(s,leg,[thigh,thigh*0.93,thigh*0.74,0.026,0.030 if not old else 0.026,0.027,0.020,0.017],skin,20)
 		_foot(s,ankle,side,skin,child)
 		var top:=Vector3(side*(shoulder-0.010),shoulder_y-0.030,lean)
-		var elbow:=Vector3(side*(shoulder+0.026),shoulder_y-0.145,lean+0.006)
-		var wrist:=Vector3(side*(shoulder+0.036),shoulder_y-0.263,lean+0.024)
+		var elbow:=Vector3(side*(shoulder+0.022),shoulder_y-0.145,lean+0.015)
+		var wrist:=Vector3(side*(shoulder+0.029),shoulder_y-0.263,lean+(0.045 if old else 0.028))
 		var upper:=0.027 if not child and not old else 0.023
 		var arm: Array[Vector3]=[top-Vector3(side*0.026,-0.009,0),top,top.lerp(elbow,0.32),elbow,elbow.lerp(wrist,0.30),wrist,wrist+Vector3(0,-0.011,0)]
 		_swept(s,arm,[upper*0.86,upper*1.04,upper*0.94,0.020,0.024 if not child else 0.019,0.013,0.014],skin,20)
@@ -69,9 +69,9 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 	# One continuous garment, fitted to the body with an asymmetric shoulder line.
 	# Fur follows the cloth surface; no sphere attached to the chest.
 	_garment(s,hip,waist,shoulder,shoulder_y,lean,child,hide,fur)
-	_belt(s,waist*1.34,0.094,cord)
+	_belt(s,waist*1.195,0.079,cord)
 	# Knotted cord, tied ends and a modest bone pendant.
-	var knot:=Vector3(waist*0.57,0.59,0.092)
+	var knot:=Vector3(waist*0.57,0.59,0.071)
 	_oval(s,knot,Vector3(0.014,0.011,0.012),cord,12,8)
 	_swept(s,[knot,knot+Vector3(0.006,-0.029,0.006),knot+Vector3(0.003,-0.056,0.009)],[0.0048,0.004,0.003],cord,8)
 	var pendant_path:Array[Vector3]=[]
@@ -84,7 +84,7 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 	_swept(s,pendant_path,pendant_radii,cord,6)
 	_oval(s,Vector3(0,neck_y-0.073,lean+0.078),Vector3(0.006,0.012,0.004),Color("#c1af8d"),10,7)
 	if not child:
-		_oval(s,Vector3(hip*0.67,0.545,0.078),Vector3(0.038,0.042,0.018),hide.darkened(0.17),16,10,1)
+		_oval(s,Vector3(hip*0.68,0.551,0.069),Vector3(0.031,0.038,0.017),hide.darkened(0.17),16,10,1)
 	# Face: shaped jaw, temples, cheeks, nose and ears, no exaggerated eyes.
 	var head:=Vector3(0,head_y,lean)
 	var head_r:=Vector3(head_rx,head_ry,head_rz)
@@ -92,6 +92,7 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 	_face_details(s,head,head_r,skin,hair,old,child)
 	# Hair cap with irregular hairline, shallow sculpted locks and taper at the neck.
 	_hair_cap(s,head,Vector3(head_rx,head_ry,head_rz),hair,female,old)
+	_hair_locks(s,head,head_r,hair,female,old,child)
 	if female:
 		var length:=0.13 if child else 0.22
 		_braid(s,head+Vector3(-head_rx*0.52,-0.030,-head_rz*0.66),length,0.013 if child else 0.017,hair,cord)
@@ -103,9 +104,19 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 	var raw:=s.commit()
 	var arrays:=raw.surface_get_arrays(0)
 	var points:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+	var pose_normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
 	for i in points.size():
-		points[i]*=height
+		var p:Vector3=points[i]
+		# Continuous forward flexion above the pelvis, applied equally to
+		# clothes, hair and skin. Feet stay planted; normals follow the bend.
+		if old:
+			var u:=maxf(0.0,p.y-0.50)
+			var derivative:=0.48*u
+			p.z+=0.24*u*u
+			pose_normals[i]=Vector3(pose_normals[i].x,pose_normals[i].y-derivative*pose_normals[i].z,pose_normals[i].z).normalized()
+		points[i]=p*height
 	arrays[Mesh.ARRAY_VERTEX]=points
+	arrays[Mesh.ARRAY_NORMAL]=pose_normals
 	# Godot uses clockwise front faces. Several parametric ring surfaces were
 	# wound oppositely, so double-sided lighting inverted their outward normals.
 	# Repair the winding without changing the positions or the UV attributes.
@@ -200,7 +211,7 @@ static func _garment(s:SurfaceTool,hip:float,waist:float,shoulder:float,shoulder
 			for q in [Vector2i(i,j),Vector2i(i,j+1),Vector2i(i+1,j+1),Vector2i(i,j),Vector2i(i+1,j+1),Vector2i(i+1,j)]:
 				var a:=TAU*float(q.x)/sides
 				var t:=float(q.y)/rows
-				var low:= (0.37 if child else 0.34)+0.009*sin(a*7.0)+0.010*sin(a*3.0+0.9)+0.006*sin(a*17.0)
+				var low:= (0.37 if child else 0.34)+0.009*sin(a*7.0)+0.017*sin(a*3.0+0.9)+0.004*sin(a*17.0)
 				var high:=shoulder_y-0.070-0.048*cos(a)
 				var y:=lerpf(low,high,t)
 				var rx:=hip*1.16
@@ -211,7 +222,8 @@ static func _garment(s:SurfaceTool,hip:float,waist:float,shoulder:float,shoulder
 				if y>0.60:
 					rx=lerpf(waist*1.17,shoulder*0.99,smoothstep(0.60,shoulder_y-0.04,y))
 					rz=lerpf(0.074,0.084,smoothstep(0.60,0.72,y))
-				var fold:=0.003*sin(a*7.0+y*21.0)+0.0017*cos(a*19.0-y*13.0)
+				var gather:=1.0-smoothstep(0.48,0.59,y)
+				var fold:=0.003*sin(a*7.0+y*21.0)+0.0017*cos(a*19.0-y*13.0)+0.006*gather*sin(a*6.0+0.6)
 				var p:=Vector3((rx+fold)*cos(a),y,(rz+fold)*sin(a)+lean*smoothstep(0.59,shoulder_y,y))
 				var grain:=sin(a*49.0+y*131.0)*sin(a*23.0-y*197.0)
 				var tone:=hide.lightened(0.06*sin(a*7.0+y*21.0)+0.10*grain+0.04*cos(a*17.0-y*19.0))
@@ -230,7 +242,7 @@ static func _garment(s:SurfaceTool,hip:float,waist:float,shoulder:float,shoulder
 				p.x+=t*(0.032+0.006*sin(float(q.y)))+edge
 				p.y+=t*0.011
 				p+=n*(0.004+0.002*cos(t*PI*3.0))
-				var tone:=fur.darkened(0.18+0.10*sin(t*17.0+float(q.y)*3.5))
+				var tone:=fur.darkened(0.25+0.08*sin(t*17.0+float(q.y)*3.5))
 				_point(s,p,n,tone,1)
 
 # Unified facial volume, with local orbital recesses, nose, cheeks and chin.
@@ -353,7 +365,7 @@ static func _hair_cap(s:SurfaceTool,centre:Vector3,r:Vector3,c:Color,female:bool
 				var b:=edge*float(q.y)/rows
 				var n:=Vector3(sin(b)*cos(a),cos(b),sin(b)*sin(a))
 				var wave:=1.065+0.045*sin(a*7.0+b*4.6)*sin(b)+0.022*sin(a*17.0-b*9.0)*sin(b)
-				var p:=centre+n*r*wave+Vector3.UP*0.005
+				var p:=centre+n*r*wave+Vector3.UP*0.004
 				var tone:=c.lightened(0.10*sin(a*19.0+b*7.8)+0.04*sin(a*41.0-b*15.0))
 				_point(s,p,n/r,tone,2)
 
@@ -365,7 +377,7 @@ static func _beard(s:SurfaceTool,centre:Vector3,r:Vector3,c:Color,old:bool)->voi
 			for q in [Vector2i(i,j),Vector2i(i,j+1),Vector2i(i+1,j+1),Vector2i(i,j),Vector2i(i+1,j+1),Vector2i(i+1,j)]:
 				var a:=lerpf(-1.52,1.52,float(q.x)/sides)
 				var t:=float(q.y)/rows
-				var start:=(1.96 if old else 2.20)-0.64*pow(absf(sin(a)),1.8)+0.075*sin(a*13.0)+0.025*cos(a*31.0)
+				var start:=(2.02 if old else 2.31)-0.55*pow(absf(sin(a)),1.8)+0.075*sin(a*13.0)+0.025*cos(a*31.0)
 				var end:=2.88+0.13*cos(a)+(0.12 if old else 0.0)
 				var b:=lerpf(start,end,t)
 				var n:=Vector3(sin(a)*sin(b),cos(b),cos(a)*sin(b))
@@ -467,3 +479,27 @@ static func _surface_atlas()->Texture2D:
 	img.generate_mipmaps()
 	_atlas_cache=ImageTexture.create_from_image(img)
 	return _atlas_cache
+
+# Short tapering sculpted locks follow the scalp with asymmetric sweep.
+# They are actual meshes rather than alpha cards; keep the underlying cap.
+static func _hair_locks(s:SurfaceTool,centre:Vector3,r:Vector3,hair:Color,female:bool,old:bool,child:bool)->void:
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=1200+int(female)*137+int(old)*53+int(child)*81
+	for i in 34:
+		var a:=TAU*float(i)/34.0+rng.randf_range(-0.11,0.11)
+		var front:=sin(a)
+		var edge:=lerpf(2.06 if female else 1.80,1.04,smoothstep(-0.35,0.95,front))
+		var start_b:=rng.randf_range(0.18,0.66)
+		var end_b:=edge+rng.randf_range(-0.13,0.13)
+		var sweep:=rng.randf_range(0.10,0.35)*(1.0 if i%4!=0 else -1.0)
+		var path:Array[Vector3]=[]
+		var widths:Array=[]
+		for j in 11:
+			var t:=float(j)/10.0
+			var aa:=a+sweep*sin(t*PI*0.6)
+			var b:=lerpf(start_b,end_b,t)
+			var n:=_sphere_dir(aa,b)
+			var lift:=0.004+0.005*sin(PI*t)
+			path.append(centre+n*r*1.055+n*lift+Vector3.UP*0.004)
+			widths.append(lerpf(0.0045,0.0010,t)*maxf(0.48,sin(b)))
+		_swept(s,path,widths,hair.lightened(rng.randf_range(-0.055,0.06)),7,2)
