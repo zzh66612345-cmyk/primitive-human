@@ -350,15 +350,14 @@ static func _model(kind: String, phase: int) -> ArrayMesh:
 					continue
 				# Individual groups of tapered leaves use geometry and vertex
 				# colour, retaining the existing shared ecosystem material.
-				for k in 9:
+				for k in 22:
 					var az: float=rng.randf_range(0.0,TAU)
 					var along:=Vector3(cos(az),rng.randf_range(-0.45,0.55),sin(az)).normalized()
 					var side:=along.cross(Vector3.UP).normalized()
-					var p:=twig+Vector3(rng.randf_range(-0.48,0.48),rng.randf_range(-0.25,0.35),rng.randf_range(-0.48,0.48))
-					var length: float=rng.randf_range(0.20,0.43)
+					var p:=twig+Vector3(rng.randf_range(-0.42,0.42),rng.randf_range(-0.22,0.37),rng.randf_range(-0.42,0.42))
+					var length: float=rng.randf_range(0.18,0.35)
 					var tone: Color=leaf.lightened(rng.randf_range(0.0,0.14)).darkened(rng.randf_range(0.0,0.20))
-					Nature._tri(s,p,p+along*length*0.53+side*length*0.32,p+along*length,tone)
-					Nature._tri(s,p,p+along*length,p+along*length*0.53-side*length*0.32,tone.darkened(0.10))
+					SpeciesModels._leaf(s,p,p+along*length,length*0.29,tone)
 				if phase==0 or phase==2:
 					var fruit:=twig+Vector3.DOWN*0.17
 					var radius: float=0.07 if phase==0 else 0.11
