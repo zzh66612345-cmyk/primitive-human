@@ -68,3 +68,6 @@ runs:
         done
         grep -F 'V011_INTEGRATED_RESULT failures=0' "$RUNNER_TEMP/v0125-evidence/v011_integrated_art/render.log"
         grep -F 'V0124_FOREST_RENDER failures=0' "$RUNNER_TEMP/v0125-evidence/v0124_forest_render/render.log"
+    - name: Build and mount actual differential resources
+      shell: bash
+      run: bash scripts/update/build_v0125_valley_delta.sh
