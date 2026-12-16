@@ -62,7 +62,7 @@ func update(delta: float, viewport_height: float) -> void:
 	var coord := _limit(centre + horizontal, 2.5)
 	var ground: float = world.height_at(coord.x, coord.y)
 	var desired_elevation := focus.y + distance * sin(pitch)
-	var clearance: float = world.camera_clearance(coord.x, coord.y) if desired_elevation < ground + 31.0 else ground + 8.0
+	var clearance: float = world.camera_clearance(coord.x, coord.y) if desired_elevation < ground + 45.0 else ground + 8.0
 	var elevation := maxf(desired_elevation, clearance)
 	# Raise the camera above intervening terrain along the view ray, including ridges.
 	for i in range(1, 11):
@@ -70,6 +70,8 @@ func update(delta: float, viewport_height: float) -> void:
 		var sample := centre.lerp(coord, t)
 		var obstacle: float = world.height_at(sample.x, sample.y) + 0.95
 		elevation = maxf(elevation, focus.y + (obstacle - focus.y) / t)
+	# Keep depth precision at strategic zoom without cutting off nearby geometry.
+	camera.near=clampf(distance*0.006,0.30,5.0)
 	camera.position = Vector3(coord.x, elevation, coord.y)
 	camera.look_at(focus, Vector3.UP)
 	_pose_applied = true
