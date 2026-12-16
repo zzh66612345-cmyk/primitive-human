@@ -61,31 +61,38 @@ void fragment() {
 	float bank_width = mix(31.0, 57.0, patch.g);
 	float bank = 1.0 - smoothstep(bank_width * 0.48, bank_width, bank_distance);
 	float shore_wet = 1.0 - smoothstep(3.0, bank_width * 0.78, bank_distance);
-	float green = smoothstep(0.22, 0.73, UV.y * 0.68 + patch.g * 0.42) * (1.0 - bank);
+	// Meadow tufts and exposed soil form world-anchored, irregular patches.
+	float meadow_patch = texture(variation_map,p/8.7+vec2(0.64,0.13)).r;
+	float bare = smoothstep(0.58,0.84,0.67*meadow_patch+0.33*micro_patch);
+	float green = smoothstep(0.22,0.73,UV.y*0.68+patch.g*0.42)*(1.0-bank);
+	green *= 1.0-bare*0.42;
 	vec3 turf = mix(vec3(0.145, 0.205, 0.115), vec3(0.34, 0.39, 0.24), patch.r);
 	vec3 earth = mix(vec3(0.27, 0.215, 0.147), vec3(0.32, 0.25, 0.17), bank);
 	vec3 damp_silt = mix(vec3(0.15, 0.115, 0.083), vec3(0.25, 0.195, 0.139), patch.r);
 	vec3 mineral = mix(vec3(0.25, 0.255, 0.23), vec3(0.46, 0.445, 0.405), patch.g);
-	if (use_surface_maps && distance_m < 310.0) {
-		float bias = 0.35;
+	if (use_surface_maps && ground_fade > 0.0) {
+		float bias = mix(-0.10,0.55,smoothstep(22.0,180.0,distance_m));
 		// Rock samples only where mineral cover is visible; grass and soil remain planar.
 		turf = mix(turf, texture(grass_albedo, p / 7.8, bias).rgb * 0.83, ground_fade * 0.65);
 		earth = mix(earth, texture(soil_albedo, p / 7.1, bias).rgb * mix(0.63, 0.69, bank), ground_fade * 0.68);
-		if (stone > 0.04) {
-			mineral = mix(mineral, rock_triplanar(land_position, smooth_normal, bias) * 0.83, ground_fade * 0.75);
-		}
-		if (detail > 0.64 && distance_m < 115.0) {
-			vec2 bump = texture(grass_normal, p / 5.8, 1.0).rg * 2.0 - 1.0;
-			vec3 n = normalize(land_normal + vec3(bump.x, 0.0, -bump.y) * 0.13 * green * ground_fade);
-			NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+		// Normal detail fades continuously and mixes soil with grass.
+		float bump_weight=smoothstep(0.48,0.8,detail)*(1.0-smoothstep(28.0,135.0,distance_m));
+		if (bump_weight>0.0) {
+			vec2 grassy=texture(grass_normal,p/3.1,0.30).rg*2.0-1.0;
+			vec2 earthy=texture(soil_normal,p/3.4,0.45).rg*2.0-1.0;
+			vec2 bump=mix(earthy,grassy,green);
+			vec3 n=normalize(smooth_normal+vec3(bump.x,0.0,-bump.y)*0.24*bump_weight*(1.0-stone*0.7));
+			NORMAL=normalize((VIEW_MATRIX*vec4(n,0.0)).xyz);
 		}
 	}
 	// Distant exposed ridges retain coarse strata without expensive normal sampling.
-	if (use_surface_maps && stone > 0.16 && distance_m >= 310.0) {
-		float ridge = texture(variation_map, p / 67.0 + vec2(land_position.y / 83.0, 0.17)).r;
-		mineral = mix(mineral, rock_triplanar(land_position, smooth_normal, 1.6) * 0.90, 0.46);
-		float strata = texture(rock_albedo, p / 43.0, 0.5).r;
-		mineral *= mix(0.73, 1.20, ridge) * mix(0.75,1.25,strata);
+	if (use_surface_maps && stone>0.04) {
+		float far_mix=smoothstep(90.0,420.0,distance_m);
+		float ridge=texture(variation_map,p/67.0+vec2(land_position.y/83.0,0.17)).r;
+		vec3 rock_tex=rock_triplanar(land_position,smooth_normal,mix(0.20,1.6,far_mix));
+		float strata=texture(rock_albedo,p/43.0,0.5).r;
+		mineral=mix(mineral,rock_tex*mix(0.83,0.90,far_mix),mix(0.75,0.46,far_mix)*smoothstep(0.04,0.16,stone));
+		mineral*=mix(1.0,mix(0.82,1.15,ridge)*mix(0.85,1.15,strata),far_mix);
 	}
 	// Geological layers follow height and lateral folds, rather than a flat
 	// grey mountain tint. Broad bands remain readable at strategic zoom.
@@ -93,10 +100,11 @@ void fragment() {
 	float bands=sin(folded_height*0.29+sin(p.y*0.027)*0.72);
 	float seam=smoothstep(0.67,0.98,bands);
 	float rock_exposure=stone*smoothstep(0.08,0.29,slope);
-	mineral*=mix(1.0,0.74+0.20*(1.0-seam)+0.13*patch.g,rock_exposure*0.68);
+	mineral*=mix(1.0,0.74+0.20*(1.0-seam)+0.13*patch.g,rock_exposure*0.34);
 	// Keep the existing soil texture visible under the semi-realistic wet tint.
 	earth = mix(earth, mix(damp_silt, earth * vec3(0.68, 0.63, 0.58), 0.42), shore_wet * 0.88);
 	vec3 land = mix(earth, turf * season_tint.rgb, green);
+	land *= 1.0-0.12*bare*(1.0-bank)*(1.0-stone);
 	land = mix(land, COLOR.rgb * 0.66, (1.0 - ground_fade) * 0.38 * (1.0 - bank * 0.88));
 	land = mix(land, mineral, stone * (1.0 - bank));
 	if (use_forest_floor && max(abs(p.x), abs(p.y)) < map_half) {
