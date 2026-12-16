@@ -29,6 +29,7 @@ func _init(model: RefCounted, view: Camera3D) -> void:
 	world = model
 	camera = view
 	maximum_zoom = world.half * 2.85
+	camera.far = world.half * 5.8
 	var stream: Dictionary = world.river(80.0)
 	centre = Vector2(stream.x - 65.0, 80.0)
 	desired_centre = centre
