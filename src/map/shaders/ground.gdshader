@@ -113,9 +113,18 @@ void fragment() {
 		}
 	}
 	land *= 1.0 - wetness * 0.18;
-	float snow_cover = smoothstep(0.05, 0.85, snow * (0.72 + patch.r * 0.53 + land_position.y * 0.0011) - slope * 1.38);
-	snow_cover *= smoothstep(-1.0, 20.0, bank_distance);
-	land = mix(land, mix(vec3(0.56, 0.65, 0.72), vec3(0.81, 0.85, 0.87), patch.g), snow_cover);
+	// Stable world-space thaw patches; snow depth follows elevation, exposure,
+	// wind-scoured rock and wet banks rather than a uniform white overlay.
+	float drift = texture(variation_map,p / 19.0 + vec2(0.17,0.41)).r;
+	float shade_slope = max(0.0,smooth_normal.z) * 0.16;
+	float elevation = clamp((land_position.y-35.0)/240.0,0.0,1.0);
+	float accumulation = snow*(0.70+0.43*patch.r+0.40*drift+0.36*elevation+shade_slope);
+	float threshold = 0.18+0.49*slope+0.23*micro_patch;
+	float snow_cover = smoothstep(threshold-0.07,threshold+0.22,accumulation)*smoothstep(0.0,0.16,snow);
+	snow_cover *= smoothstep(-1.0, 24.0, bank_distance);
+	snow_cover *= 1.0-stone*0.35*smoothstep(0.13,0.40,slope);
+	vec3 snow_tone = mix(vec3(0.58,0.65,0.71),vec3(0.88,0.89,0.89),mix(patch.g,drift,0.38));
+	land = mix(land, snow_tone, snow_cover);
 	float apron = smoothstep(0.0, 550.0, exterior);
 	ALBEDO = mix(land, vec3(0.30, 0.36, 0.32), apron * 0.82);
 	float damp = max(shore_wet * 0.76, wetness) * (1.0 - snow_cover);
