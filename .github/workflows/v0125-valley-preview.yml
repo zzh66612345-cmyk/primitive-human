@@ -1,0 +1,29 @@
+name: V0.12.5 expanded valley preview
+on:
+  push:
+    branches: [development-v0125]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v0125-preview
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/v0125-check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0125-valley-evidence
+          path: |
+            ${{ runner.temp }}/v0125-evidence/**/*.png
+            ${{ runner.temp }}/v0125-evidence/**/*.json
+            ${{ runner.temp }}/v0125-evidence/**/*.log
+          if-no-files-found: warn
