@@ -2,6 +2,7 @@ name: V0.12.7 map and ecology preview
 on:
   push:
     branches: [development-v0127]
+    paths-ignore: ['.github/release-requests/V0.12.7.json']
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,6 +19,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/v0127-check
+      - name: Verify signed candidate startup and rollback
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash scripts/update/verify_v0127_signed_candidate.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -26,4 +34,8 @@ jobs:
             ${{ runner.temp }}/v0127-evidence/**/*.png
             ${{ runner.temp }}/v0127-evidence/**/*.json
             ${{ runner.temp }}/v0127-evidence/**/*.log
+            ${{ runner.temp }}/v0127-evidence/sizes.txt
+            ${{ runner.temp }}/resources.pck
+            ${{ runner.temp }}/incremental.pck
+            ${{ runner.temp }}/resource-index.json
           if-no-files-found: warn
