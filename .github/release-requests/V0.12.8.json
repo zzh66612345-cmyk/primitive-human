@@ -5,7 +5,7 @@
   "mode": "pck",
   "base": "V0.12",
   "previous": "V0.12.7",
-  "reviewed_commit": "7d06792a3afc34474916423aa5967eea14a2cf71",
+  "reviewed_commit": "820483f8a6c2a91cca5f9e192f616790a2238fba",
   "model_preview_run": 49781474443,
   "android_device_qa": "not_performed",
   "final_art_approval": false
