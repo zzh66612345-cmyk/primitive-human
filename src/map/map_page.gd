@@ -11,8 +11,14 @@ const Policy := preload("res://src/map/performance_policy.gd")
 const FrameStats := preload("res://src/map/frame_stats.gd")
 const VisualTheme := preload("res://src/ui/theme.gd")
 const Modal := preload("res://src/ui/modal.gd")
+const MapSave := preload("res://src/map/map_save.gd")
 
 var seed_value := 0
+var resume_data: Dictionary = {}
+var pause_overlay: ColorRect
+var pause_stack: VBoxContainer
+var settings_stack: VBoxContainer
+var _menu_open := false
 var map_id := ""
 var map_settings: Resource
 var quality_index := 1
@@ -72,6 +78,7 @@ func _ready() -> void:
 		_particles.append(Vector3(rng.randf(), rng.randf(), rng.randf_range(0.50, 1.35)))
 	_make_hud()
 	_make_loading()
+	_make_pause_menu()
 	stream.generation_progress.connect(_progress)
 	stream.ready_to_explore.connect(_world_ready)
 	stream.generation_failed.connect(_generation_error)
@@ -126,7 +133,7 @@ func _make_hud() -> void:
 	hud.mouse_filter = MOUSE_FILTER_IGNORE
 	hud.add_theme_constant_override("separation", 9)
 	top.add_child(hud)
-	_button(hud, "返回主菜单", _return)
+	_button(hud, "菜单", _open_pause)
 	climate_label = Label.new()
 	climate_label.text = "正在初始化环境"
 	climate_label.add_theme_font_size_override("font_size", 15)
@@ -232,6 +239,144 @@ func _make_loading() -> void:
 	dialog = Modal.new()
 	add_child(dialog)
 
+func _make_pause_menu() -> void:
+	pause_overlay=ColorRect.new()
+	pause_overlay.color=Color("#100b078c")
+	pause_overlay.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	pause_overlay.mouse_filter=MOUSE_FILTER_STOP
+	pause_overlay.z_index=20
+	add_child(pause_overlay)
+	var center:=CenterContainer.new()
+	center.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	pause_overlay.add_child(center)
+	var panel:=PanelContainer.new()
+	panel.add_theme_stylebox_override("panel",VisualTheme.box(VisualTheme.INNER,VisualTheme.BORDER,13,2,18))
+	center.add_child(panel)
+	pause_stack=VBoxContainer.new()
+	pause_stack.custom_minimum_size.x=280
+	pause_stack.add_theme_constant_override("separation",10)
+	panel.add_child(pause_stack)
+	_menu_label(pause_stack,"游戏菜单",24)
+	_button(pause_stack,"继续游玩",_close_pause)
+	_button(pause_stack,"保存游戏",_save_game)
+	_button(pause_stack,"设置",func():
+		pause_stack.hide()
+		settings_stack.show()
+	)
+	_button(pause_stack,"返回主界面",func():
+		dialog.show_message("返回主界面","未保存的游戏进度将丢失。确定返回？","确认返回",_return,"继续游玩")
+	)
+	settings_stack=VBoxContainer.new()
+	settings_stack.custom_minimum_size.x=320
+	settings_stack.add_theme_constant_override("separation",5)
+	panel.add_child(settings_stack)
+	_menu_label(settings_stack,"设置",24)
+	for pair in [["背景音乐","music_volume"],["游戏音效","sfx_volume"]]:
+		var key: String=pair[1]
+		var caption: String=pair[0]
+		var label:=_menu_label(settings_stack,"%s %d%%"%[caption,GameRuntime.settings.values[key]],16)
+		var slider:=HSlider.new()
+		slider.min_value=0
+		slider.max_value=100
+		slider.step=1
+		slider.value=GameRuntime.settings.values[key]
+		slider.custom_minimum_size.y=30
+		settings_stack.add_child(slider)
+		slider.value_changed.connect(func(v:float):
+			GameRuntime.settings.values[key]=int(v)
+			label.text="%s %d%%"%[caption,int(v)]
+			GameRuntime.adjust_audio()
+			GameRuntime.settings.save()
+		)
+	_menu_label(settings_stack,"画质：地图渲染分辨率",16)
+	var resolution:=OptionButton.new()
+	for label in DisplayPrefs.SCALE_NAMES:
+		resolution.add_item(label)
+	resolution.select(display_prefs.scale)
+	settings_stack.add_child(resolution)
+	resolution.item_selected.connect(func(i:int):
+		display_prefs.scale=i
+		_apply_display_prefs()
+	)
+	_menu_label(settings_stack,"帧率上限",16)
+	var fps:=OptionButton.new()
+	for value in DisplayPrefs.FPS:
+		fps.add_item("%d FPS"%value)
+	fps.select(DisplayPrefs.FPS.find(display_prefs.fps))
+	settings_stack.add_child(fps)
+	fps.item_selected.connect(func(i:int):
+		display_prefs.fps=DisplayPrefs.FPS[i]
+		display_prefs.mode=i
+		_apply_display_prefs()
+	)
+	_button(settings_stack,"返回菜单",func():
+		settings_stack.hide()
+		pause_stack.show()
+	)
+	settings_stack.hide()
+	pause_overlay.hide()
+
+func _menu_label(parent:Control,caption:String,points:int)->Label:
+	var label:=Label.new()
+	label.text=caption
+	label.add_theme_font_size_override("font_size",points)
+	parent.add_child(label)
+	return label
+
+func _apply_display_prefs()->void:
+	DisplayPrefs.save(display_prefs)
+	_policy.update(display_prefs,-1.0)
+	_policy.apply_cap()
+	stream.set_workload(_policy.workload)
+	_view_size()
+
+func _open_pause()->void:
+	if controller==null or _menu_open:
+		return
+	_menu_open=true
+	controller.cancel_touch()
+	_blocked_touches.clear()
+	stream.set_suspended(true)
+	GameRuntime.audio.suspend_world_audio(true)
+	pause_stack.show()
+	settings_stack.hide()
+	pause_overlay.show()
+
+func _close_pause()->void:
+	_menu_open=false
+	pause_overlay.hide()
+	stream.set_suspended(_suspended)
+	GameRuntime.audio.suspend_world_audio(_suspended)
+	controller.cancel_touch()
+	_blocked_touches.clear()
+	frame_stats.reset_clock()
+
+func _save_game()->void:
+	if controller==null or stream.ecosystem==null:
+		return
+	var eco: Node3D=stream.ecosystem
+	var data: Dictionary={"format":1,"map":map_id,"seed":seed_value,"day":float(eco.day),"speed":float(eco.speed),"centre":controller.centre,"distance":float(controller.distance),"yaw":float(controller.yaw),"pitch":float(controller.pitch),"records":eco.records}
+	var result:=MapSave.write(data)
+	dialog.show_message("保存游戏","游戏进度已保存。" if result==OK else "保存失败，错误代码：%d"%result,"确定")
+
+func _restore_game()->void:
+	if resume_data.is_empty():
+		return
+	var eco: Node3D=stream.ecosystem
+	for kind in eco.records:
+		if not resume_data.records.has(kind) or resume_data.records[kind].size()!=eco.records[kind].size():
+			dialog.show_message("读取存档","存档生态数据与当前地图不匹配，已保留原存档。","确定")
+			return
+	eco.records=resume_data.records.duplicate(true)
+	eco.set_day(float(resume_data.day))
+	eco.speed=float(resume_data.speed)
+	controller.set_pose(resume_data.centre,resume_data.distance,resume_data.yaw,resume_data.pitch)
+	controller.update(10.0,size.y)
+	stream.focus=Vector3(controller.centre.x,controller.ground_elevation,controller.centre.y)
+	eco.advance(0.0,stream.focus,quality_index)
+	eco._render()
+	stream._apply_climate()
+
 func _button(parent: Control, label: String, action: Callable) -> Button:
 	var button := Button.new()
 	button.text = label
@@ -266,6 +411,7 @@ func _world_ready(_elapsed: int) -> void:
 	controller = CameraInput.new(stream.world, camera)
 	world_view.render_target_update_mode = SubViewport.UPDATE_DISABLED if _suspended else SubViewport.UPDATE_ALWAYS
 	stream.camera = camera
+	_restore_game()
 	load_screen.hide()
 	if not map_id.is_empty() and Catalog.remember(map_id) != OK:
 		GameRuntime.log_event("WARN", "存档", "无法保存继续游戏的地图标记")
@@ -296,7 +442,7 @@ func _set_suspended(value: bool) -> void:
 		GameRuntime.audio.suspend_world_audio(value)
 	if not is_instance_valid(stream):
 		return
-	stream.set_suspended(value)
+	stream.set_suspended(value or _menu_open)
 	world_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if controller != null and not value else SubViewport.UPDATE_DISABLED
 	if controller != null:
 		controller.cancel_touch()
@@ -306,7 +452,7 @@ func _set_suspended(value: bool) -> void:
 		_thermal_age = 0.0
 
 func _process(delta: float) -> void:
-	if _suspended:
+	if _suspended or _menu_open:
 		return
 	var keys: Array[String] = []
 	if controller == null:
@@ -502,7 +648,7 @@ func _input(event: InputEvent) -> void:
 		controller.mouse(event)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _suspended or controller == null or dialog.visible or not _blocked_touches.is_empty():
+	if _suspended or _menu_open or controller == null or dialog.visible or not _blocked_touches.is_empty():
 		return
 	var handled := false
 	if event is InputEventScreenTouch and event.pressed:
