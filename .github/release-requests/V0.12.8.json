@@ -1,0 +1,12 @@
+{
+  "version": "V0.12.8",
+  "approval": "release-v0128",
+  "scope": "static-model-preview",
+  "mode": "pck",
+  "base": "V0.12",
+  "previous": "V0.12.7",
+  "reviewed_commit": "7d06792a3afc34474916423aa5967eea14a2cf71",
+  "model_preview_run": 49781474443,
+  "android_device_qa": "not_performed",
+  "final_art_approval": false
+}
