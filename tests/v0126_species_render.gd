@@ -76,10 +76,12 @@ func _run()->void:
 		var mesh: ArrayMesh=Eco._model(kind,1)
 		var bundle:=MultiMesh.new()
 		bundle.transform_format=MultiMesh.TRANSFORM_3D
+		bundle.use_colors=true
 		bundle.use_custom_data=true
 		bundle.mesh=mesh
 		bundle.instance_count=1
 		bundle.set_instance_transform(0,Transform3D.IDENTITY)
+		bundle.set_instance_color(0,Color.WHITE)
 		bundle.set_instance_custom_data(0,Color(0.0,0.8,0.0,1.0))
 		motion_node.multimesh=bundle
 		motion_node.position=Vector3.UP*(0.4 if kind=="fish" else 0.0)
@@ -91,6 +93,12 @@ func _run()->void:
 		camera.size=size*1.62
 		camera.position=centre+Vector3(3.0,0.8,1.0).normalized()*maxf(2.0,size*3.0)
 		camera.look_at(centre)
+		motion_node.visible=false
+		for i in 3:
+			await process_frame
+		await RenderingServer.frame_post_draw
+		var background: Image=root.get_texture().get_image()
+		motion_node.visible=true
 		var first: PackedByteArray
 		for pose in 2:
 			mat.set_shader_parameter("preview_clock",0.0 if pose==0 else 0.17)
@@ -101,6 +109,20 @@ func _run()->void:
 			if img==null or img.is_empty() or img.save_png(output.path_join("%s-motion-%d.png"%[kind,pose]))!=OK:
 				failures+=1
 				continue
+			var foreground:=0
+			var black:=0
+			for y in range(0,img.get_height(),3):
+				for x in range(0,img.get_width(),3):
+					var pixel:=img.get_pixel(x,y)
+					var bg:=background.get_pixel(x,y)
+					if absf(pixel.r-bg.r)+absf(pixel.g-bg.g)+absf(pixel.b-bg.b)>0.13:
+						foreground+=1
+						if maxf(pixel.r,maxf(pixel.g,pixel.b))<0.09:
+							black+=1
+			if foreground<30 or black>foreground*0.35:
+				failures+=1
+				push_error("FAIL missing or black animated animal "+kind)
+			print("V0126_MOTION_COLOR ",kind," foreground=",foreground," black=",black)
 			if pose==0:
 				first=img.get_data()
 			elif first==img.get_data():
