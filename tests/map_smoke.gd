@@ -50,6 +50,7 @@ func _run() -> void:
 	var eco: Node3D = page.stream.ecosystem
 	expect(eco != null and eco.records.size() == 12, "twelve natural species")
 	if eco != null:
+		expect(eco.season==0 and eco.day<1.0,"new map starts on spring day one")
 		for kind in eco.records:
 			expect(eco.records[kind].size() > 0, "species present " + kind)
 			var correct_habitat := true
@@ -57,6 +58,11 @@ func _run() -> void:
 				var p: Vector3 = individual.position
 				correct_habitat = correct_habitat and (world.water_info(p.x,p.z).wet == (kind == "fish"))
 			expect(correct_habitat, "land or water placement " + kind)
+			if kind!="fish" and not eco.records[kind].is_empty():
+				var p: Vector3=eco.records[kind][0].position
+				var rendered: Vector3=eco.display_position(kind,p)
+				var floor_y: float=page.stream.ground_at_rendered(p.x,p.z)
+				expect(absf(rendered.y-floor_y-0.018)<0.002,"species follows current rendered ground "+kind)
 		var original_count: int = eco.total_count()
 		for kind in eco.records:
 			var target: Vector3 = eco.nearest(kind, Vector2.ZERO)
