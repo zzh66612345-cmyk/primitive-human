@@ -1,0 +1,76 @@
+name: V0.12.8 tested human model automatic release
+on:
+  push:
+    branches: [development-v013-people]
+    paths: ['.github/release-requests/V0.12.8.json']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: primitive-human-android-release
+  cancel-in-progress: false
+jobs:
+  verify-and-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require authorized preview scope and unchanged reviewed model
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          approval=.github/release-requests/V0.12.8.json
+          jq -e '.version=="V0.12.8" and .approval=="release-v0128" and .scope=="static-model-preview" and .android_device_qa=="not_performed"' "$approval"
+          commit=$(jq -er '.reviewed_commit|select(test("^[0-9a-f]{40}$"))' "$approval")
+          [[ "$(git diff --name-only "$commit" "$GITHUB_SHA")" == "$approval" ]]
+          git merge-base --is-ancestor "$commit" "$GITHUB_SHA"
+          gh run view 49781474443 --json conclusion,headSha,headBranch | jq -e '.conclusion=="success" and .headSha=="1df3ca36e36118a9ee7c086410b3f359b8fa96a7" and .headBranch=="development-v013-people"'
+          git diff --quiet 1df3ca36e36118a9ee7c086410b3f359b8fa96a7 "$GITHUB_SHA" -- src/people/human_model_natural.gd
+      - uses: ./.github/actions/v0128-check
+      - name: Verify signed candidate startup and rollback
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash scripts/update/verify_v0128_signed_candidate.sh
+      - name: Publish verified incremental preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION: V0.12.8
+          VERSION_CODE: '12'
+          RESOURCE_VERSION_CODE: '12'
+          RELEASE_TAG: V0.12.8
+          BASE_VERSION: V0.12
+          BASE_APK_RELEASE: V0.12
+          UPDATE_KIND: pck
+          TITLE: 原始人(V0.12.8)
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          baseline=718c992a0396a9efb417ce2954f0ac56f1c00300
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/development-v013-people" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$baseline" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == V0.12.7 ]]
+          git merge-base --is-ancestor "$baseline" "$GITHUB_SHA"
+          bash scripts/update/distribute.sh
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e '.tag_name=="V0.12.8" and .draft==false and ([.assets[].name]|sort)==["resource-index.json","resources-from-V0.12.7.pck","resources.pck","update.json"]'
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$GITHUB_SHA" -F force=false --jq .object.sha | grep -Fx "$GITHUB_SHA"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0128-people-release-evidence
+          path: |
+            ${{ runner.temp }}/v0128-evidence/**/*.png
+            ${{ runner.temp }}/v0128-evidence/**/*.json
+            ${{ runner.temp }}/v0128-evidence/**/*.log
+            ${{ runner.temp }}/v0128-evidence/sizes.txt
+          if-no-files-found: warn
