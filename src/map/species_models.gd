@@ -13,9 +13,7 @@ static func animal(kind: String) -> ArrayMesh:
 	match kind:
 		"cow":
 			fur=Color("#634735")
-			_oval(s,Vector3(0,1.28,0),Vector3(0.43,0.48,0.91),fur)
-			_oval(s,Vector3(0,1.39,0.55),Vector3(0.48,0.47,0.46),fur.darkened(0.12))
-			_oval(s,Vector3(0,1.23,-0.61),Vector3(0.40,0.43,0.43),fur)
+			_torso(s,[Vector4(-1.04,1.23,0.02,0.035),Vector4(-0.89,1.23,0.29,0.30),Vector4(-0.60,1.26,0.41,0.43),Vector4(-0.12,1.28,0.43,0.48),Vector4(0.34,1.36,0.45,0.47),Vector4(0.59,1.39,0.48,0.47),Vector4(0.84,1.39,0.30,0.33),Vector4(1.03,1.43,0.16,0.19)],fur)
 			_limb(s,Vector3(0,1.38,0.55),Vector3(0,1.48,1.04),0.31,0.22,fur)
 			_oval(s,Vector3(0,1.48,1.04),Vector3(0.24,0.31,0.33),fur)
 			_oval(s,Vector3(0,1.34,1.30),Vector3(0.20,0.16,0.20),dark)
@@ -29,8 +27,7 @@ static func animal(kind: String) -> ArrayMesh:
 			_oval(s,Vector3(0.13,0.57,-1.04),Vector3(0.056,0.11,0.049),dark,6,4)
 		"sheep":
 			fur=Color("#a79b7f")
-			_oval(s,Vector3(0,0.64,-0.03),Vector3(0.28,0.30,0.57),fur)
-			_oval(s,Vector3(0,0.72,0.32),Vector3(0.24,0.27,0.30),fur.darkened(0.08))
+			_torso(s,[Vector4(-0.60,0.64,0.02,0.02),Vector4(-0.48,0.64,0.20,0.22),Vector4(-0.22,0.64,0.28,0.30),Vector4(0.12,0.67,0.26,0.29),Vector4(0.35,0.72,0.24,0.27),Vector4(0.58,0.78,0.10,0.13)],fur)
 			_oval(s,Vector3(0,0.84,0.57),Vector3(0.13,0.19,0.22),dark)
 			_oval(s,Vector3(0,0.76,0.73),Vector3(0.10,0.11,0.14),dark)
 			for side: float in [-1.0,1.0]:
@@ -49,8 +46,7 @@ static func animal(kind: String) -> ArrayMesh:
 			_oval(s,Vector3(0,0.63,-0.59),Vector3(0.055,0.075,0.10),fur,6,4)
 		"pig":
 			fur=Color("#554438")
-			_oval(s,Vector3(0,0.59,-0.05),Vector3(0.30,0.34,0.63),fur)
-			_oval(s,Vector3(0,0.69,0.36),Vector3(0.32,0.34,0.34),fur.darkened(0.14))
+			_torso(s,[Vector4(-0.68,0.59,0.02,0.03),Vector4(-0.53,0.59,0.21,0.23),Vector4(-0.25,0.59,0.29,0.31),Vector4(0.10,0.64,0.31,0.34),Vector4(0.38,0.69,0.32,0.34),Vector4(0.68,0.58,0.15,0.19)],fur)
 			_oval(s,Vector3(0,0.55,0.63),Vector3(0.19,0.23,0.30),fur)
 			_limb(s,Vector3(0,0.55,0.65),Vector3(0,0.43,1.00),0.145,0.10,fur.darkened(0.07))
 			_oval(s,Vector3(0,0.43,1.04),Vector3(0.11,0.093,0.052),Color("#8b6e61"))
@@ -97,8 +93,10 @@ static func animal(kind: String) -> ArrayMesh:
 	return s.commit()
 
 static func _canid(s: SurfaceTool,wolf: bool,k: float,fur: Color)->void:
-	_oval(s,Vector3(0,0.60,0)*k,Vector3(0.17,0.22,0.46)*k,fur)
-	_oval(s,Vector3(0,0.67,0.28)*k,Vector3(0.20,0.24,0.27)*k,fur.darkened(0.09))
+	var shape:Array[Vector4]=[Vector4(-0.47,0.60,0.04,0.06),Vector4(-0.35,0.60,0.15,0.18),Vector4(-0.10,0.62,0.14,0.18),Vector4(0.12,0.65,0.18,0.22),Vector4(0.30,0.67,0.20,0.24),Vector4(0.49,0.72,0.105,0.13)]
+	for i in shape.size():
+		shape[i]*=k
+	_torso(s,shape,fur)
 	_limb(s,Vector3(0,0.63,0.30)*k,Vector3(0,0.82,0.57)*k,0.14*k,0.10*k,fur)
 	_oval(s,Vector3(0,0.82,0.57)*k,Vector3(0.12,0.145,0.17)*k,fur)
 	_limb(s,Vector3(0,0.79,0.64)*k,Vector3(0,0.72,0.88 if wolf else 0.79)*k,0.093*k,0.053*k,fur.darkened(0.11))
@@ -254,3 +252,25 @@ static func _blossom(s:SurfaceTool,p:Vector3,radius:float)->void:
 		var offset:=Vector3(cos(a),0,sin(a))*radius
 		_oval(s,p+offset,Vector3(radius,0.004,radius),Color("#f1e5d5"),5,3)
 	_oval(s,p+Vector3.UP*0.003,Vector3.ONE*radius*0.55,Color("#cfb55e"),5,3)
+
+## A continuous anatomical torso: no intersecting spherical shoulder and rump
+## seams. Ring radii and spine height are specific to each animal.
+static func _torso(s: SurfaceTool, profile: Array, c: Color)->void:
+	const sides:=14
+	for i in range(profile.size()-1):
+		for j in sides:
+			for coord in [Vector2i(i,j),Vector2i(i+1,j),Vector2i(i+1,j+1),Vector2i(i,j),Vector2i(i+1,j+1),Vector2i(i,j+1)]:
+				var row:Vector4=profile[coord.x]
+				var a:=TAU*float(coord.y)/sides
+				var p:=Vector3(cos(a)*row.z,row.y+sin(a)*row.w,row.x)
+				var before:Vector4=profile[maxi(0,coord.x-1)]
+				var after:Vector4=profile[mini(profile.size()-1,coord.x+1)]
+				var dz:=maxf(0.01,after.x-before.x)
+				var slope:=((after.z-before.z)*cos(a)*cos(a)+(after.w-before.w)*sin(a)*sin(a)+(after.y-before.y)*sin(a))/dz
+				var n:=Vector3(cos(a)/maxf(row.z,0.02),sin(a)/maxf(row.w,0.02),-slope/maxf(row.z,row.w)).normalized()
+				var belly:=smoothstep(-0.9,-0.1,sin(a))
+				var spine:=smoothstep(0.55,1.0,sin(a))
+				var tone:=c.lightened((1.0-belly)*0.11).darkened(spine*0.13)
+				s.set_color(tone)
+				s.set_normal(n)
+				s.add_vertex(p)
