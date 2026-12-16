@@ -16,6 +16,23 @@ const Human := preload("res://src/people/human_model_natural.gd")
 
 var seed_value := 0
 var resume_data: Dictionary = {}
+var debug_panel: PanelContainer
+var debug_scroll: ScrollContainer
+var pause_center: CenterContainer
+var pause_scroll: ScrollContainer
+var assist_panel: PanelContainer
+var assist_grid: GridContainer
+var assist_toggle: Button
+var touch_prefs: Dictionary
+var _assist_hold: Callable
+var _assist_elapsed:=0.0
+var _assist_repeat:=0.0
+var _touch_sliders: Dictionary={}
+var _assist_checkbox: CheckButton
+var _tap_started:=0
+var _last_ground_tap:=-1000
+var _last_ground_point:=Vector2.ZERO
+var _tracked_touches: Dictionary={}
 var pause_overlay: ColorRect
 var pause_stack: VBoxContainer
 var settings_stack: VBoxContainer
@@ -80,6 +97,7 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	quality_index = Quality.FIXED
 	display_prefs = DisplayPrefs.read()
+	touch_prefs = CameraInput.read_preferences()
 	_policy.poll_native()
 	_policy.update(display_prefs, -1.0)
 	_policy.apply_cap()
@@ -91,11 +109,14 @@ func _ready() -> void:
 		_particles.append(Vector3(rng.randf(), rng.randf(), rng.randf_range(0.50, 1.35)))
 	_make_hud()
 	_make_individual_panel()
+	_make_assist()
 	_make_loading()
 	_make_pause_menu()
 	# Modal must be the last Control sibling for GUI input, not just drawing.
 	# CanvasItem.z_index does not change Control hit-test order.
 	move_child(dialog, get_child_count() - 1)
+	top.resized.connect(_layout_ui.call_deferred)
+	_layout_ui.call_deferred()
 	stream.generation_progress.connect(_progress)
 	stream.ready_to_explore.connect(_world_ready)
 	stream.generation_failed.connect(_generation_error)
@@ -181,16 +202,22 @@ func _make_hud() -> void:
 	show_info.text = "测试信息"
 	show_info.custom_minimum_size = Vector2(117, 44)
 	hud.add_child(show_info)
-	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", VisualTheme.box(Color("#211a14df"), VisualTheme.BORDER, 8, 1, 12))
-	panel.position = Vector2(15, 69)
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(panel)
+	debug_panel = PanelContainer.new()
+	debug_panel.add_theme_stylebox_override("panel", VisualTheme.box(Color("#211a14df"), VisualTheme.BORDER, 8, 1, 12))
+	debug_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	debug_panel.clip_contents=true
+	add_child(debug_panel)
+	debug_scroll=ScrollContainer.new()
+	debug_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	debug_scroll.scroll_deadzone=12
+	debug_panel.add_child(debug_scroll)
 	diagnostics = Label.new()
 	diagnostics.add_theme_font_size_override("font_size", 15)
 	diagnostics.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	diagnostics.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var debug_stack := VBoxContainer.new()
-	panel.add_child(debug_stack)
+	debug_stack.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	debug_scroll.add_child(debug_stack)
 	debug_stack.add_child(diagnostics)
 	var details_mode := OptionButton.new()
 	details_mode.add_item("地图与生态")
@@ -202,7 +229,7 @@ func _make_hud() -> void:
 	)
 	debug_stack.add_child(details_mode)
 	species_info = Label.new()
-	species_info.custom_minimum_size.x = 300
+	species_info.custom_minimum_size.x = 0
 	species_info.add_theme_font_size_override("font_size", 13)
 	species_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	debug_stack.add_child(species_info)
@@ -224,8 +251,13 @@ func _make_hud() -> void:
 			stream.advance_weather_for_test()
 	)
 	people_button=_button(debug_stack,"人物模型预览",_toggle_people)
-	panel.hide()
-	show_info.toggled.connect(func(on: bool): panel.visible = on)
+	debug_panel.hide()
+	show_info.toggled.connect(func(on: bool):
+		debug_panel.visible=on
+		if on:
+			_layout_ui()
+			_hud_age=0.0
+	)
 
 # Optional model laboratory in the real valley, not a simulated population.
 func _toggle_people()->void:
@@ -292,6 +324,138 @@ func _update_people_ground()->void:
 		var p:=actor.position
 		p.y=stream.ground_at_rendered(p.x,p.z)-actor.mesh.get_aabb().position.y
 		actor.position=p
+
+# Work in logical viewport units, not physical Android pixels.
+func _safe_rect()->Rect2:
+	var result:=Rect2(Vector2.ZERO,size)
+	if OS.get_name()=="Android":
+		var physical:=Vector2(DisplayServer.window_get_size())
+		var safe:=DisplayServer.get_display_safe_area()
+		if physical.x>0.0 and physical.y>0.0 and safe.size.x>0 and safe.size.y>0:
+			var ratio:=size/physical
+			var origin:=Vector2(safe.position-DisplayServer.window_get_position())*ratio
+			result=result.intersection(Rect2(origin,Vector2(safe.size)*ratio))
+	if result.size.x<300.0 or result.size.y<200.0:
+		return Rect2(Vector2.ZERO,size)
+	return result
+
+func _layout_ui()->void:
+	if not is_instance_valid(assist_panel) or not is_instance_valid(pause_scroll):
+		return
+	var safe:=_safe_rect()
+	top.offset_left=safe.position.x
+	top.offset_right=safe.end.x-size.x
+	top.offset_top=safe.position.y
+	var upper:=maxf(safe.position.y+72.0,top.position.y+top.size.y+8.0)
+	var bottom:=safe.end.y-12.0
+	debug_panel.position=Vector2(safe.position.x+12.0,upper)
+	debug_panel.size=Vector2(minf(390.0,safe.size.x*0.40),maxf(80.0,bottom-upper))
+	assist_panel.position=Vector2(safe.end.x-assist_panel.size.x-12.0,upper)
+	individual_panel.offset_right=safe.end.x-size.x-(assist_panel.size.x+24.0 if assist_panel.visible else 12.0)
+	individual_panel.offset_left=individual_panel.offset_right-270.0
+	individual_panel.offset_bottom=safe.end.y-size.y-12.0
+	individual_panel.offset_top=individual_panel.offset_bottom-166.0
+	pause_center.offset_left=safe.position.x+12.0
+	pause_center.offset_top=safe.position.y+12.0
+	pause_center.offset_right=safe.end.x-size.x-12.0
+	pause_center.offset_bottom=safe.end.y-size.y-12.0
+	pause_scroll.custom_minimum_size=Vector2(minf(360.0,safe.size.x-80.0),minf(410.0,maxf(120.0,safe.size.y-70.0)))
+
+func _make_assist()->void:
+	assist_panel=PanelContainer.new()
+	assist_panel.add_theme_stylebox_override("panel",VisualTheme.box(Color("#211a14df"),VisualTheme.BORDER,8,1,5))
+	assist_panel.mouse_filter=MOUSE_FILTER_STOP
+	add_child(assist_panel)
+	var stack:=VBoxContainer.new()
+	stack.add_theme_constant_override("separation",4)
+	assist_panel.add_child(stack)
+	assist_toggle=_button(stack,"镜头 ▾",func():
+		assist_grid.visible=not assist_grid.visible
+		assist_toggle.text="镜头 ▴" if assist_grid.visible else "镜头 ▾"
+		_assist_hold=Callable()
+		assist_panel.reset_size()
+		_layout_ui.call_deferred()
+	)
+	assist_grid=GridContainer.new()
+	assist_grid.columns=2
+	assist_grid.add_theme_constant_override("h_separation",4)
+	assist_grid.add_theme_constant_override("v_separation",4)
+	stack.add_child(assist_grid)
+	_assist_button("+",func(): controller.zoom(0.90),true)
+	_assist_button("−",func(): controller.zoom(1.11),true)
+	_assist_button("左转",func(): controller.rotate(-0.09),true)
+	_assist_button("右转",func(): controller.rotate(0.09),true)
+	_assist_button("俯视",func(): controller.tilt(0.08),true)
+	_assist_button("平视",func(): controller.tilt(-0.08),true)
+	_assist_button("正北",func(): controller.desired_yaw=0.0,false)
+	_assist_button("复位",func(): controller.reset_view(),false)
+	assist_grid.hide()
+	assist_panel.visible=bool(touch_prefs.assist)
+	assist_panel.resized.connect(_layout_ui.call_deferred)
+
+func _assist_button(caption:String,action:Callable,repeats:bool)->void:
+	var button:=Button.new()
+	button.text=caption
+	button.custom_minimum_size=Vector2(48,44)
+	assist_grid.add_child(button)
+	button.button_down.connect(func():
+		if controller==null or _menu_open or dialog.visible:
+			return
+		action.call()
+		if repeats:
+			_assist_hold=action
+			_assist_elapsed=0.0
+			_assist_repeat=0.32
+	)
+	button.button_up.connect(func(): _assist_hold=Callable())
+
+func _tick_assist(delta:float)->void:
+	if not _assist_hold.is_valid():
+		return
+	if controller==null or not assist_panel.visible or not assist_grid.visible or dialog.visible or _menu_open or _suspended:
+		_assist_hold=Callable()
+		return
+	_assist_elapsed+=delta
+	if _assist_elapsed>=_assist_repeat:
+		_assist_elapsed=0.0
+		_assist_repeat=0.10
+		_assist_hold.call()
+
+func _make_touch_settings(parent:Control)->void:
+	_menu_label(parent,"触屏操作",20)
+	for pair in [["pan","移动灵敏度"],["zoom","缩放灵敏度"],["turn","旋转灵敏度"],["tilt","俯仰灵敏度"]]:
+		var key:String=pair[0]
+		var title:String=pair[1]
+		var label:=_menu_label(parent,"%s %d%%"%[title,roundi(float(touch_prefs[key])*100.0)],16)
+		var slider:=HSlider.new()
+		slider.min_value=0.5
+		slider.max_value=2.0
+		slider.step=0.05
+		slider.value=touch_prefs[key]
+		slider.custom_minimum_size.y=36
+		parent.add_child(slider)
+		_touch_sliders[key]=slider
+		slider.value_changed.connect(func(value:float):
+			touch_prefs[key]=value
+			label.text="%s %d%%"%[title,roundi(value*100.0)]
+			CameraInput.save_preferences(touch_prefs)
+		)
+	_assist_checkbox=CheckButton.new()
+	_assist_checkbox.text="显示镜头辅助按钮"
+	_assist_checkbox.button_pressed=touch_prefs.assist
+	parent.add_child(_assist_checkbox)
+	_assist_checkbox.toggled.connect(func(enabled:bool):
+		touch_prefs.assist=enabled
+		assist_panel.visible=enabled
+		_layout_ui()
+		CameraInput.save_preferences(touch_prefs)
+	)
+	_button(parent,"恢复默认触屏设置",func():
+		for key in _touch_sliders:
+			_touch_sliders[key].value=CameraInput.DEFAULT_TOUCH[key]
+		_assist_checkbox.button_pressed=true
+		CameraInput.save_preferences(touch_prefs)
+	)
 
 func _make_individual_panel()->void:
 	individual_panel=PanelContainer.new()
@@ -417,22 +581,30 @@ func _make_pause_menu() -> void:
 	pause_overlay.mouse_filter=MOUSE_FILTER_STOP
 	pause_overlay.z_index=20
 	add_child(pause_overlay)
-	var center:=CenterContainer.new()
-	center.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	pause_overlay.add_child(center)
+	pause_center=CenterContainer.new()
+	pause_center.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	pause_overlay.add_child(pause_center)
 	var panel:=PanelContainer.new()
 	panel.add_theme_stylebox_override("panel",VisualTheme.box(VisualTheme.INNER,VisualTheme.BORDER,13,2,18))
-	center.add_child(panel)
+	pause_center.add_child(panel)
+	pause_scroll=ScrollContainer.new()
+	pause_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	pause_scroll.scroll_deadzone=12
+	panel.add_child(pause_scroll)
+	var pages:=VBoxContainer.new()
+	pages.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	pause_scroll.add_child(pages)
 	pause_stack=VBoxContainer.new()
 	pause_stack.custom_minimum_size.x=280
 	pause_stack.add_theme_constant_override("separation",10)
-	panel.add_child(pause_stack)
+	pages.add_child(pause_stack)
 	_menu_label(pause_stack,"游戏菜单",24)
 	_button(pause_stack,"继续游玩",_close_pause)
 	_button(pause_stack,"保存游戏",_save_game)
 	_button(pause_stack,"设置",func():
 		pause_stack.hide()
 		settings_stack.show()
+		pause_scroll.scroll_vertical=0
 	)
 	_button(pause_stack,"返回主界面",func():
 		dialog.show_message("返回主界面","未保存的游戏进度将丢失。确定返回？","确认返回",_return,"继续游玩")
@@ -440,7 +612,7 @@ func _make_pause_menu() -> void:
 	settings_stack=VBoxContainer.new()
 	settings_stack.custom_minimum_size.x=320
 	settings_stack.add_theme_constant_override("separation",5)
-	panel.add_child(settings_stack)
+	pages.add_child(settings_stack)
 	_menu_label(settings_stack,"设置",24)
 	for pair in [["背景音乐","music_volume"],["游戏音效","sfx_volume"]]:
 		var key: String=pair[1]
@@ -480,9 +652,11 @@ func _make_pause_menu() -> void:
 		display_prefs.mode=i
 		_apply_display_prefs()
 	)
+	_make_touch_settings(settings_stack)
 	_button(settings_stack,"返回菜单",func():
 		settings_stack.hide()
 		pause_stack.show()
+		pause_scroll.scroll_vertical=0
 	)
 	settings_stack.hide()
 	pause_overlay.hide()
@@ -514,6 +688,9 @@ func _open_pause()->void:
 	pause_stack.show()
 	settings_stack.hide()
 	pause_overlay.show()
+	pause_scroll.scroll_vertical=0
+	_assist_hold=Callable()
+	_layout_ui()
 
 func _close_pause()->void:
 	_menu_open=false
@@ -569,6 +746,10 @@ func _select_quality(_index: int, _persist := true) -> void:
 	_view_size()
 
 func _view_size() -> void:
+	if controller!=null:
+		controller.viewport_size=size
+	if is_instance_valid(assist_panel):
+		_layout_ui()
 	var pixels := DisplayPrefs.window_pixels(Vector2i(size))
 	var render_size := DisplayPrefs.render_pixels(pixels, _policy.scale_index)
 	if world_view.size != render_size:
@@ -582,6 +763,8 @@ func _world_ready(_elapsed: int) -> void:
 	GameRuntime.audio.start_world_audio()
 	GameRuntime.audio.suspend_world_audio(_suspended)
 	controller = CameraInput.new(stream.world, camera)
+	controller.preferences=touch_prefs
+	controller.viewport_size=size
 	world_view.render_target_update_mode = SubViewport.UPDATE_DISABLED if _suspended else SubViewport.UPDATE_ALWAYS
 	stream.camera = camera
 	_restore_game()
@@ -627,6 +810,7 @@ func _set_suspended(value: bool) -> void:
 func _process(delta: float) -> void:
 	if _suspended or _menu_open:
 		return
+	_tick_assist(delta)
 	var keys: Array[String] = []
 	if controller == null:
 		keys.append("阶段/加载")
