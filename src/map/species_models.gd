@@ -119,9 +119,16 @@ static func _leg(s: SurfaceTool,x:float,z:float,h:float,thigh:float,foot:float,c
 	var top:=Vector3(x,h,z)
 	var knee:=Vector3(x,h*0.48,z+(0.07 if z<0.0 else -0.025))
 	var bottom:=Vector3(x,foot*0.72,z)
-	_limb(s,top,knee,thigh,foot*0.72,c)
-	_limb(s,knee,bottom,foot*0.72,foot*0.52,c.darkened(0.08))
-	_oval(s,Vector3(x,foot*0.52,z+foot*0.20),Vector3(foot*0.69,foot*0.52,foot),Color("#39342e") if hoof else c.darkened(0.2),6,4)
+	# Alpha stores a gait group only; the animal shader renders opaque.
+	var leg_colour:=c
+	leg_colour.a=0.20 if x*z>0.0 else 0.40
+	var lower:=c.darkened(0.08)
+	lower.a=leg_colour.a
+	var toes:=Color("#39342e") if hoof else c.darkened(0.2)
+	toes.a=leg_colour.a
+	_limb(s,top,knee,thigh,foot*0.72,leg_colour)
+	_limb(s,knee,bottom,foot*0.72,foot*0.52,lower)
+	_oval(s,Vector3(x,foot*0.52,z+foot*0.20),Vector3(foot*0.69,foot*0.52,foot),toes,6,4)
 
 static func _limb(s: SurfaceTool,a:Vector3,b:Vector3,r1:float,r2:float,c:Color)->void:
 	_tube(s,[a,b],[r1,r2],c,7)
