@@ -570,7 +570,8 @@ func _process(delta: float) -> void:
 		keys.append("天气/"+str(stream.ecosystem.WEATHERS[stream.ecosystem.weather]))
 	frame_stats.record(Time.get_ticks_usec(),keys)
 	_step_policy(delta, true)
-	controller.update(delta,size.y)
+	# A delayed frame must not consume a whole camera interpolation at once.
+	controller.update(minf(delta,0.05),size.y)
 	if stream.ecosystem != null:
 		_status_age -= delta
 		_overlay_age -= delta
