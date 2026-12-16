@@ -154,7 +154,7 @@ func begin(seed_value: int, quality_value: int, settings: Resource = null) -> vo
 		terrain_casts_shadows=false
 	_add_environment()
 	apply_quality(quality_value)
-	GameRuntime.log_event("INFO", "地图生成", "开始生成 2×2 公里地形，生成器版本 %d" % Config.GENERATOR_VERSION)
+	GameRuntime.log_event("INFO", "地图生成", "开始生成 4×4 公里地形，生成器版本 %d" % Config.GENERATOR_VERSION)
 	if _thread.start(_prepare) != OK:
 		generation_failed.emit("无法启动地图生成线程。")
 
@@ -183,7 +183,7 @@ func apply_quality(value: int) -> void:
 	quality_index = Quality.FIXED
 	_profile = Quality.get_profile(quality_index)
 	_water_material.set_shader_parameter("quality", _profile.water)
-	_terrain_material.set_shader_parameter("detail", _profile.water)
+	_terrain_material.set_shader_parameter("detail", 0.76)
 	if _sun != null:
 		_sun.directional_shadow_max_distance = _profile.shadow
 		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
