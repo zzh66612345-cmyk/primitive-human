@@ -13,6 +13,10 @@ const VisualTheme := preload("res://src/ui/theme.gd")
 const Modal := preload("res://src/ui/modal.gd")
 const MapSave := preload("res://src/map/map_save.gd")
 const Human := preload("res://src/people/human_model_natural.gd")
+const HumanRig := preload("res://src/people/human_rig_prototype.gd")
+const HumanMotion := preload("res://src/people/human_motion_prototype.gd")
+const PEOPLE_TEST_CLIPS := ["idle","walk","run","crouch"]
+const PEOPLE_TEST_NAMES := {"idle":"站立","walk":"行走","run":"奔跑","crouch":"蹲起"}
 
 var seed_value := 0
 var resume_data: Dictionary = {}
@@ -41,6 +45,8 @@ var _menu_open := false
 var people_preview: Node3D
 var people_button: Button
 var people_centre:=Vector2.ZERO
+var _people_time:=0.0
+var _people_tick:=0.0
 var map_id := ""
 var map_settings: Resource
 var quality_index := 1
@@ -301,30 +307,65 @@ func _toggle_people()->void:
 	var names:=["幼年","成年","老年"]
 	for sex_index in 2:
 		for stage_index in 3:
-			var actor:=Human.build(Human.SEXES[sex_index],Human.STAGES[stage_index])
+			var actor:=HumanRig.build(Human.SEXES[sex_index],Human.STAGES[stage_index])
+			var body:MeshInstance3D=actor.get_node("Body")
+			var player:=HumanMotion.attach(actor)
+			player.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+			actor.set_meta("test_index",sex_index*3+stage_index)
 			people_preview.add_child(actor)
 			var point:=people_centre+Vector2((float(stage_index)-1.0)*1.45,(float(sex_index)-0.5)*2.0)
 			actor.position=Vector3(point.x,0,point.y)
 			var label:=Label3D.new()
 			label.text=("男" if sex_index==0 else "女")+"·"+names[stage_index]
-			label.position.y=actor.mesh.get_aabb().end.y+0.18
+			label.name="TestLabel"
+			label.position.y=body.mesh.get_aabb().end.y+0.18
 			label.font=VisualTheme.shared().default_font
 			label.font_size=24
 			label.pixel_size=0.004
 			label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 			label.outline_size=6
 			actor.add_child(label)
+	_people_time=0.0
+	_people_tick=0.0
 	_update_people_ground()
 	controller.set_pose(people_centre,18.0,0.0,deg_to_rad(66.0))
+	_update_people_motion(0.05,true)
 	people_button.text="隐藏人物模型"
 
 func _update_people_ground()->void:
 	if not is_instance_valid(people_preview):
 		return
-	for actor:MeshInstance3D in people_preview.get_children():
+	for actor:Node3D in people_preview.get_children():
+		var body:MeshInstance3D=actor.get_node("Body")
 		var p:=actor.position
-		p.y=stream.ground_at_rendered(p.x,p.z)-actor.mesh.get_aabb().position.y
+		p.y=stream.ground_at_rendered(p.x,p.z)-body.mesh.get_aabb().position.y
 		actor.position=p
+
+# Six optional test actors only. Manual sampling stops when the map is paused.
+# Far-away actors are hidden instead of continuously skinning invisible geometry.
+func _update_people_motion(delta:float,force:bool=false)->void:
+	if not is_instance_valid(people_preview) or controller==null:
+		return
+	_people_time+=delta
+	_people_tick+=delta
+	if not force and _people_tick<0.05:
+		return
+	_people_tick=0.0
+	var near:bool=controller.distance<85.0 and controller.centre.distance_to(people_centre)<90.0
+	people_preview.visible=near or force
+	if not people_preview.visible:
+		return
+	for actor:Node3D in people_preview.get_children():
+		var player:AnimationPlayer=actor.get_node("MotionPlayer")
+		var index:int=actor.get_meta("test_index")
+		var clip:String=PEOPLE_TEST_CLIPS[(floori(_people_time/4.0)+index)%PEOPLE_TEST_CLIPS.size()]
+		var local_time:=fposmod(_people_time+float(index)*0.17,float(HumanMotion.CLIPS[clip]))
+		if player.current_animation!=clip:
+			player.play(clip)
+			player.advance(0.0)
+		player.seek(local_time,true)
+		var label:Label3D=actor.get_node("TestLabel")
+		label.text=("男" if index<3 else "女")+"·"+["幼年","成年","老年"][index%3]+"\n"+str(PEOPLE_TEST_NAMES[clip])
 
 # Work in logical viewport units, not physical Android pixels.
 func _safe_rect()->Rect2:
@@ -873,6 +914,7 @@ func _process(delta: float) -> void:
 				species_marker.queue_redraw()
 	stream.focus = Vector3(controller.centre.x, controller.ground_elevation, controller.centre.y)
 	_update_people_ground()
+	_update_people_motion(delta)
 	_hud_age -= delta
 	if diagnostics.is_visible_in_tree() and _hud_age <= 0.0:
 		_hud_age = 0.5
