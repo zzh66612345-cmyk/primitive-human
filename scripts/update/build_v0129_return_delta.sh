@@ -26,10 +26,18 @@ printf '%s  %s\n' "$(jq -er .sha256 "$work/prior-record")" "$work/prior-resource
 printf '%s  %s\n' "$(jq -er .index_sha256 "$work/prior-record")" "$work/prior-resource-index.json" | sha256sum -c
 [[ "$(stat -c %s "$work/prior-resources.pck")" == "$(jq -er .size "$work/prior-record")" ]]
 
-[[ "$(git rev-parse 'V0.12.8^{commit}')" == 5ab9964a8bdfff07182afa35118bc874f7e1925d ]]
-git diff --quiet V0.12.8 -- project.godot export_presets.cfg android_bridge src/update updates/public-key.pem
-git diff --quiet V0.12.8 -- src/ui
-[[ "$(git diff --name-only V0.12.8 -- src assets android_bridge)" == src/map/map_page.gd ]]
+# Compare committed source, not regenerated local art inputs from CI.
+baseline="$(git rev-parse 'V0.12.8^{commit}')"
+printf 'Prior tag commit: %s\n' "$baseline"
+[[ "$baseline" == 5ab9964a8bdfff07182afa35118bc874f7e1925d ]]
+git diff --exit-code "$baseline" HEAD -- project.godot export_presets.cfg android_bridge src/update updates/public-key.pem src/ui
+printf 'Committed runtime changes:\n'
+git diff --name-only "$baseline" HEAD -- src assets android_bridge
+[[ "$(git diff --name-only "$baseline" HEAD -- src assets android_bridge)" == src/map/map_page.gd ]]
+printf 'Generated working tree changes (not included in narrow patch):\n'
+git status --short
+# Protected runtime scripts and update key must also remain unchanged on disk.
+git diff --exit-code HEAD -- project.godot export_presets.cfg android_bridge src/update updates/public-key.pem src/ui src/map/map_page.gd
 godot --headless --export-pack Android "$work/target.zip"
 python3 scripts/update/return_menu_delta.py "$work/base.apk" "$work/target.zip" "$work/prior-resources.pck" \
   "$work/prior-resource-index.json" "$work/changed.zip" "$work/incremental.zip" "$work/resource-index.json" | tee "$evidence/changed.json"
