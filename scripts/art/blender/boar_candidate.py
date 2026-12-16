@@ -176,8 +176,8 @@ image.filepath_raw=str(OUT/'boar-albedo.png'); image.file_format='PNG'; image.sa
 image.pack()
 links.new(tex.outputs['Color'],bs.inputs['Base Color'])
 links.new(bs.outputs[0],output.inputs['Surface'])
-# Avoid double multiplying the baked colour during GLB export.
-body.data.color_attributes.remove(attr)
+# Preserve sculpt colour on the source mesh; do not export it on the baked material.
+# Disable vertex colour at the GLB exporter instead of removing a bake-required attribute.
 # Facial details and ears, tusks, hooves, tail, restrained short ridge.
 oval('Snout disk',(0,-.993,.435),(.092,.043,.064),hide)
 for side in [-1,1]:
@@ -206,7 +206,7 @@ def export(name,obs):
     bpy.ops.object.select_all(action='DESELECT')
     for o in obs: o.select_set(True)
     bpy.context.view_layer.objects.active=obs[0]
-    bpy.ops.export_scene.gltf(filepath=str(OUT/name),export_format='GLB',use_selection=True,export_yup=True)
+    bpy.ops.export_scene.gltf(filepath=str(OUT/name),export_format='GLB',use_selection=True,export_yup=True,export_colors=False)
     assert (OUT/name).stat().st_size>1000
     return sum(triangles(o) for o in obs)
 
