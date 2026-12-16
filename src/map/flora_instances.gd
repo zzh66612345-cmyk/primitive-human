@@ -56,16 +56,16 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 			selected_looks.append(look)
 			if kind!="grass" or mode!=2:
 				continue
-			for j in 2:
+			for j in 3:
 				var angle: float=look.x+2.399963*float(j+1)
-				var distance: float=1.8+float(j)*1.2
+				var distance: float=0.95+float(j)*0.88
 				var x: float=centre.x+cos(angle)*distance
 				var z: float=centre.z+sin(angle)*distance
 				if x<origin.x+0.3 or z<origin.y+0.3 or x>origin.x+world.config.chunk_metres-0.3 or z>origin.y+world.config.chunk_metres-0.3:
 					continue
 				if _near_root(x,z,roots) or world.bank_distance(x,z)<1.0 or world.normal_at(x,z).y<0.77 or Vector2(x-world.cave.x,z-world.cave.z).length_squared()<625.0:
 					continue
-				selected.append(Vector4(x,world.height_at(x,z)-0.12,z,centre.w*(0.72+0.14*j)))
+				selected.append(Vector4(x,world.height_at(x,z)-0.12,z,centre.w*(0.67+0.12*j)))
 				selected_looks.append(Vector2(angle,clampf(look.y+0.05*(j-1),0.78,1.16)))
 		var data := PackedFloat32Array()
 		data.resize(selected.size() * 16)
@@ -75,8 +75,8 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 			var scale_x := point.w
 			var scale_y := point.w
 			if kind == "grass":
-				scale_x *= 1.85
-				scale_y *= 1.04
+				scale_x *= 1.35
+				scale_y *= 1.10
 			elif kind in TREES:
 				scale_x *= 1.0 + sin(appearance.x*2.7)*0.10
 				scale_y *= 1.0 + cos(appearance.x*1.8)*0.08
