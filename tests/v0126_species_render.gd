@@ -1,11 +1,15 @@
 extends SceneTree
-const Eco:=preload("res://src/map/ecosystem.gd")
 var failures:=0
 
 func _initialize()->void:
 	call_deferred("_run")
 
 func _run()->void:
+	var Eco: GDScript=load("res://src/map/ecosystem.gd")
+	if Eco==null or not Eco.can_instantiate():
+		push_error("FAIL ecology script did not load")
+		quit(1)
+		return
 	var output:=OS.get_environment("PRIMITIVE_MAP_CAPTURE")
 	if output.is_empty() or DisplayServer.get_name()=="headless":
 		quit(2)
@@ -48,7 +52,7 @@ func _run()->void:
 	for kind in Eco.SPECIES:
 		for phase in ([0,1,2,3] if kind not in Eco.ANIMALS else [1]):
 			specimen.mesh=Eco._model(kind,phase)
-			var bounds:=specimen.mesh.get_aabb()
+			var bounds: AABB=specimen.mesh.get_aabb()
 			var centre:=bounds.get_center()
 			specimen.position=Vector3.UP*(0.40 if kind=="fish" else 0.0)
 			centre+=specimen.position
