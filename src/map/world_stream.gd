@@ -331,6 +331,7 @@ func _finish_world() -> void:
 	_add_occluder()
 	ecosystem = Ecosystem.new()
 	add_child(ecosystem)
+	ecosystem.rendered_ground = ground_at_rendered
 	ecosystem.start(world)
 	_apply_climate()
 	elapsed_ms = Time.get_ticks_msec() - _clock
@@ -658,6 +659,17 @@ func _receive_mesh() -> void:
 		elif chunks[index].detail != chunks[index].detail_wanted:
 			_terrain_updates.push_front(index)
 		return
+
+# Ecosystem contact uses the exact current mesh rather than unsimplified heights.
+func ground_at_rendered(x: float,z: float) -> float:
+	var p:=Vector2(x,z)
+	var grid:=Vector2i((p+Vector2.ONE*world.half)/float(world.config.chunk_metres))
+	grid=grid.clamp(Vector2i.ZERO,Vector2i.ONE*(world.side-1))
+	var index: int=grid.y*world.side+grid.x
+	if index>=chunks.size():
+		return world.height_at(x,z)
+	var entry: Dictionary=chunks[index]
+	return Ground.ground_at(world,world.chunk_origin(grid),int(entry.detail),p)
 
 func _set_terrain_detail(index: int, mesh: Mesh, step: int) -> void:
 	var entry: Dictionary = chunks[index]
