@@ -497,10 +497,10 @@ func _choose_visibility() -> void:
 		var mode := -1
 		if visible and eye_distance < _profile.trees * reach + (52.0 if entry.flora_wanted >= 0 else 0.0):
 			mode = 0
-			var middle_limit: float = minf(_profile.trees * 0.44, 125.0 if source_art_enabled else 490.0)
+			var middle_limit: float = minf(_profile.trees * 0.44, 112.0 if source_art_enabled else 490.0)
 			if eye_distance < middle_limit * reach + (42.0 if entry.flora_wanted >= 1 else 0.0):
 				mode = 1
-			var near_limit: float = minf(_profile.grass, 100.0) if source_art_enabled else _profile.grass + span * 0.30
+			var near_limit: float = minf(_profile.grass, 86.0) if source_art_enabled else _profile.grass + span * 0.30
 			if eye_distance < near_limit * reach + (30.0 if entry.flora_wanted == 2 else 0.0):
 				mode = 2
 		entry.flora_wanted = mode
