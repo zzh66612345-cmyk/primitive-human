@@ -36,7 +36,7 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 	var lean:=0.042 if old else 0.0
 	# Contiguous torso cross-sections, with a modest natural forward posture.
 	_rings(s,[Vector4(hip_y-0.04,hip*0.83,0.054,0),Vector4(hip_y+0.015,hip,0.068,0),Vector4(0.60,waist,0.056,0),Vector4(0.68,shoulder*0.87,0.073,lean*0.4),Vector4(shoulder_y-0.025,shoulder,0.064,lean),Vector4(shoulder_y,shoulder*0.80,0.047,lean),Vector4(shoulder_y+0.018,0.034,0.032,lean)],skin,20)
-	_oval(s,Vector3(0,neck_y-0.025,lean),Vector3(0.035 if child else 0.031,0.052,0.033),skin,10,6)
+	_oval(s,Vector3(0,neck_y-0.028,lean),Vector3(0.032 if child else 0.030,0.043,0.034),skin,20,12)
 	# Feet are level at zero. Connected tapered leg and arm segments.
 	for side:float in [-1.0,1.0]:
 		var x:=side*hip*0.48
@@ -45,9 +45,9 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 		var thigh:=0.040 if child else (0.045 if female else 0.044)
 		if old:
 			thigh*=0.91
-		var leg: Array[Vector3]=[Vector3(x,hip_y+0.018,0),Vector3(x,0.40,0.004),knee,Vector3(x*1.06,0.193,-0.009),Vector3(x*1.07,0.105,-0.005),ankle]
-		_swept(s,leg,[thigh,thigh*0.86,0.026,0.030 if not old else 0.025,0.021,0.018],skin,14)
-		_oval(s,Vector3(ankle.x,0.026,0.023),Vector3(0.023,0.026,0.048),skin,18,10)
+		var leg: Array[Vector3]=[Vector3(x,hip_y+0.018,0),Vector3(x,0.43,0.004),Vector3(x,0.35,0.009),knee,Vector3(x*1.06,0.205,-0.006),Vector3(x*1.07,0.145,-0.009),Vector3(x*1.07,0.085,-0.005),ankle]
+		_swept(s,leg,[thigh,thigh*0.93,thigh*0.74,0.026,0.030 if not old else 0.026,0.027,0.020,0.017],skin,20)
+		_foot(s,ankle,side,skin,child)
 		var top:=Vector3(side*shoulder,shoulder_y-0.025,lean)
 		var elbow:=Vector3(side*(shoulder+0.026),shoulder_y-0.145,lean+0.006)
 		var wrist:=Vector3(side*(shoulder+0.036),shoulder_y-0.263,lean+0.024)
@@ -83,14 +83,9 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 		_oval(s,Vector3(hip*0.67,0.545,0.078),Vector3(0.038,0.042,0.018),hide.darkened(0.17),10,6)
 	# Face: shaped jaw, temples, cheeks, nose and ears, no exaggerated eyes.
 	var head:=Vector3(0,head_y,lean)
-	_head(s,head,Vector3(head_rx,head_ry,head_rz),skin,old,child)
-	for side:float in [-1.0,1.0]:
-		_oval(s,head+Vector3(side*head_rx*0.94,-0.008,0),Vector3(0.012,0.022,0.012),skin.darkened(0.05),8,6)
-		var eye:=head+Vector3(side*head_rx*0.43,head_ry*0.11,head_rz*0.91)
-		_oval(s,eye,Vector3(head_rx*0.155,0.0040,0.0027),Color("#a79b88"),10,5)
-		_oval(s,eye+Vector3(0,0,0.0023),Vector3(0.0037,0.0038,0.0018),Color("#312a25"),8,4)
-		_oval(s,eye+Vector3(0,0.012,-0.001),Vector3(head_rx*0.18,0.0026,0.003),hair,10,4)
-	_oval(s,head+Vector3(0,-head_ry*0.39,head_rz*0.95),Vector3(head_rx*0.23,0.003,0.004),skin.darkened(0.30),10,4)
+	var head_r:=Vector3(head_rx,head_ry,head_rz)
+	_head(s,head,head_r,skin,old,child)
+	_face_details(s,head,head_r,skin,hair,old,child)
 	# Hair cap with irregular hairline, shallow sculpted locks and taper at the neck.
 	_hair_cap(s,head,Vector3(head_rx,head_ry,head_rz),hair,female,old)
 	if female:
@@ -198,29 +193,127 @@ static func _garment(s:SurfaceTool,hip:float,waist:float,shoulder:float,shoulder
 				if t>0.92+0.025*sin(a*19.0) or t<0.10+0.025*sin(a*23.0):
 					tone=fur.darkened(0.09+0.10*cos(a*33.0+y*120.0)+0.05*grain)
 				_point(s,p,Vector3(cos(a),0.08,sin(a)),tone)
-	# Volumetric shoulder strap, rather than overlapping flat surfaces.
-	var strap: Array[Vector3]=[Vector3(-shoulder*0.40,shoulder_y-0.15,lean-0.092),Vector3(-shoulder*0.54,shoulder_y-0.060,lean-0.081),Vector3(-shoulder*0.55,shoulder_y+0.015,lean-0.032),Vector3(-shoulder*0.54,shoulder_y+0.018,lean+0.024),Vector3(-shoulder*0.43,shoulder_y-0.036,lean+0.079),Vector3(-shoulder*0.20,shoulder_y-0.15,lean+0.096)]
-	_swept(s,strap,[0.017,0.021,0.023,0.023,0.022,0.018],fur,12)
+	# Broad folded hide yoke, shaped across the shoulder rather than a rope.
+	var strap: Array[Vector3]=[Vector3(-shoulder*0.22,shoulder_y-0.135,lean-0.084),Vector3(-shoulder*0.49,shoulder_y-0.071,lean-0.077),Vector3(-shoulder*0.63,shoulder_y-0.017,lean-0.051),Vector3(-shoulder*0.63,shoulder_y+0.009,lean),Vector3(-shoulder*0.57,shoulder_y-0.011,lean+0.049),Vector3(-shoulder*0.40,shoulder_y-0.061,lean+0.077),Vector3(-shoulder*0.13,shoulder_y-0.135,lean+0.087)]
+	for j in range(strap.size()-1):
+		for i in 12:
+			for q in [Vector2i(i,j),Vector2i(i,j+1),Vector2i(i+1,j+1),Vector2i(i,j),Vector2i(i+1,j+1),Vector2i(i+1,j)]:
+				var t:=float(q.x)/12.0*2.0-1.0
+				var p:Vector3=strap[q.y]
+				var n:=Vector3(0.0,0.75 if q.y in [2,3,4] else 0.24,signf(p.z-lean)).normalized()
+				var edge:=0.002*sin(float(q.y)*8.1+t*11.0)
+				p.x+=t*(0.032+0.006*sin(float(q.y)))+edge
+				p.y+=t*0.011
+				p+=n*(0.004+0.002*cos(t*PI*3.0))
+				var tone:=fur.darkened(0.18+0.10*sin(t*17.0+float(q.y)*3.5))
+				_point(s,p,n,tone)
+
+# Unified facial volume, with local orbital recesses, nose, cheeks and chin.
+static func _face_surface(n:Vector3,r:Vector3,old:bool,child:bool)->Vector3:
+	var p:=n*r
+	var front:=smoothstep(0.12,0.88,n.z)
+	var x:=absf(n.x)
+	var y:=n.y
+	var jaw:=smoothstep(-0.99,-0.28,y)
+	p.x*=lerpf(0.79 if child else 0.88,1.0,jaw)
+	var orbital:=exp(-pow((x-0.39)*5.9,2)-pow((y-0.10)*8.0,2))
+	var cheek:=exp(-pow((x-0.55)*4.1,2)-pow((y+0.13)*5.1,2))
+	var brow:=exp(-pow((x-0.36)*4.7,2)-pow((y-0.25)*10.0,2))
+	var nose:=exp(-pow(n.x*9.1,2)-pow((y+0.10)*6.3,2))
+	var bridge:=exp(-pow(n.x*13.0,2)-pow((y-0.10)*4.8,2))
+	var alar:=exp(-pow((x-0.12)*13.0,2)-pow((y+0.16)*12.0,2))
+	var mouth:=exp(-pow(n.x*3.5,2)-pow((y+0.41)*7.5,2))
+	var chin:=exp(-pow(n.x*3.0,2)-pow((y+0.66)*8.0,2))
+	p.z+=front*r.z*(-0.13*orbital+0.105*cheek+0.06*brow+0.34*nose+0.15*bridge+0.10*alar+0.075*mouth+0.08*chin)
+	if old:
+		p.x*=1.0-0.07*front*exp(-pow((y+0.28)*4.0,2))
+		p.z-=0.024*r.z*front*exp(-pow((x-0.37)*4.5,2)-pow((y+0.33)*5.0,2))
+	return p
+
+static func _sphere_dir(a:float,b:float)->Vector3:
+	return Vector3(sin(b)*cos(a),cos(b),sin(b)*sin(a))
 
 static func _head(s:SurfaceTool,centre:Vector3,r:Vector3,c:Color,old:bool,child:bool)->void:
-	const sides:=48
-	const rows:=32
+	const sides:=80
+	const rows:=54
 	for j in rows:
 		for i in sides:
 			for q in [Vector2i(i,j),Vector2i(i,j+1),Vector2i(i+1,j+1),Vector2i(i,j),Vector2i(i+1,j+1),Vector2i(i+1,j)]:
 				var a:=TAU*float(q.x)/sides
 				var b:=PI*float(q.y)/rows
-				var n:=Vector3(sin(b)*cos(a),cos(b),sin(b)*sin(a))
-				var p:=n*r
-				var jaw:=smoothstep(-1.0,-0.25,n.y)
-				p.x*=lerpf(0.76 if child else 0.87,1.0,jaw)
+				var n:=_sphere_dir(a,b)
+				var p:=_face_surface(n,r,old,child)
+				var da:=_face_surface(_sphere_dir(a+0.003,b),r,old,child)-_face_surface(_sphere_dir(a-0.003,b),r,old,child)
+				var db:=_face_surface(_sphere_dir(a,b+0.003),r,old,child)-_face_surface(_sphere_dir(a,b-0.003),r,old,child)
+				var normal:=da.cross(db).normalized()
+				if normal.dot(n)<0.0:
+					normal=-normal
+				if normal.length_squared()<0.01:
+					normal=(n/r).normalized()
 				var front:=smoothstep(0.30,0.90,n.z)
-				var nose:=exp(-pow(n.x*8.0,2)-pow((n.y+0.06)*4.6,2))
-				var bridge:=exp(-pow(n.x*10.0,2)-pow((n.y-0.18)*4.1,2))
-				p.z+=front*r.z*(0.05*sin(n.y*8.0)-0.055*exp(-pow((n.y-0.11)*7.0,2))+0.27*nose+0.12*bridge)
-				if old:
-					p.x*=1.0-0.08*front*exp(-pow((n.y+0.28)*4.0,2))
-				_point(s,centre+p,n/r,c.darkened(front*0.045*absf(sin(n.y*13.0))))
+				var shadow:=exp(-pow((absf(n.x)-0.40)*5.2,2)-pow((n.y-0.11)*7.0,2))
+				var tone:=c.darkened(front*(0.085*shadow+0.018*absf(sin(n.y*13.0))))
+				_point(s,centre+p,normal,tone)
+
+static func _face_at(centre:Vector3,r:Vector3,x:float,y:float,old:bool,child:bool,lift:float=0.0005)->Vector3:
+	var n:=Vector3(x,y,sqrt(maxf(0.0001,1.0-x*x-y*y)))
+	return centre+_face_surface(n,r,old,child)+Vector3(0,0,lift)
+
+# Small sculpt-conforming eyes and lids, not free-floating white spheres.
+static func _face_details(s:SurfaceTool,centre:Vector3,r:Vector3,skin:Color,hair:Color,old:bool,child:bool)->void:
+	for side:float in [-1.0,1.0]:
+		_oval(s,centre+Vector3(side*r.x*0.92,-0.006,-0.003),Vector3(0.008,0.017,0.009),skin.darkened(0.04),14,10)
+		_oval(s,centre+Vector3(side*r.x*1.005,-0.005,0.002),Vector3(0.0025,0.009,0.005),skin.darkened(0.21),10,8)
+		var xc:=side*0.38
+		var yc:=0.115
+		for i in 20:
+			for q in [Vector2i(i,0),Vector2i(i,1),Vector2i(i+1,1),Vector2i(i,0),Vector2i(i+1,1),Vector2i(i+1,0)]:
+				var t:=float(q.x)/20.0*2.0-1.0
+				var arch:=sqrt(maxf(0.0,1.0-t*t))
+				var xx:=xc+t*0.158
+				var yy:=yc+arch*(0.040 if q.y==1 else -0.027)+side*t*0.008
+				var p:=_face_at(centre,r,xx,yy,old,child,0.0015)
+				var color:=Color("#b6a999")
+				var d:=Vector2((xx-xc)/0.052,(yy-yc)/0.049).length()
+				if d<1.0:
+					color=Color("#514136") if d>0.47 else Color("#251e19")
+				_point(s,p,Vector3(0,0.03,1),color)
+		for lid in 2:
+			var path:Array[Vector3]=[]
+			var radii:Array=[]
+			for i in 17:
+				var t:=float(i)/16.0*2.0-1.0
+				var y:=yc+sqrt(maxf(0.0,1.0-t*t))*(0.043 if lid==0 else -0.031)+side*t*0.008
+				path.append(_face_at(centre,r,xc+t*0.16,y,old,child,0.0016))
+				radii.append(0.0011 if lid==0 else 0.00085)
+			_swept(s,path,radii,skin.darkened(0.30 if lid==0 else 0.15),7)
+		var eyebrow:Array[Vector3]=[]
+		var widths:Array=[]
+		for i in 13:
+			var t:=float(i)/12.0
+			eyebrow.append(_face_at(centre,r,side*lerpf(0.20,0.59,t),0.247+0.027*sin(t*PI),old,child,0.001))
+			widths.append(0.0012+0.0014*sin(t*PI))
+		_swept(s,eyebrow,widths,hair.darkened(0.08),7)
+		var nostril:=_face_at(centre,r,side*0.115,-0.205,old,child,0.0008)
+		_oval(s,nostril,Vector3(0.0025,0.0015,0.0009),skin.darkened(0.52),10,5)
+	# Mouth follows the curved muzzle with softly coloured lips and fine seam.
+	for band in 2:
+		for i in 24:
+			for q in [Vector2i(i,0),Vector2i(i,1),Vector2i(i+1,1),Vector2i(i,0),Vector2i(i+1,1),Vector2i(i+1,0)]:
+				var t:=float(q.x)/24.0*2.0-1.0
+				var edge:=sqrt(maxf(0.0,1.0-t*t))
+				var y:float=-0.415+0.008*cos(t*PI)+float(q.y)*edge*(0.033 if band==0 else -0.038)
+				_point(s,_face_at(centre,r,t*0.245,y,old,child,0.0012),Vector3(0,0,1),skin.darkened(0.17 if q.y==1 else 0.37))
+	if old:
+		for side:float in [-1.0,1.0]:
+			for fold in 2:
+				var path:Array[Vector3]=[]
+				var widths:Array=[]
+				for i in 11:
+					var t:=float(i)/10.0
+					path.append(_face_at(centre,r,side*(0.18+0.16*t+0.025*fold),-0.23-0.25*t,old,child,0.00045))
+					widths.append(0.00065*sin(t*PI)+0.00015)
+				_swept(s,path,widths,skin.darkened(0.15),6)
 
 static func _hair_cap(s:SurfaceTool,centre:Vector3,r:Vector3,c:Color,female:bool,old:bool)->void:
 	const sides:=32
@@ -247,17 +340,23 @@ static func _beard(s:SurfaceTool,centre:Vector3,r:Vector3,c:Color,old:bool)->voi
 			for q in [Vector2i(i,j),Vector2i(i,j+1),Vector2i(i+1,j+1),Vector2i(i,j),Vector2i(i+1,j+1),Vector2i(i+1,j)]:
 				var a:=lerpf(-1.52,1.52,float(q.x)/sides)
 				var t:=float(q.y)/rows
-				var start:=1.94-0.62*pow(absf(sin(a)),1.8)
+				var start:=2.03-0.51*pow(absf(sin(a)),1.8)+0.045*sin(a*13.0)
 				var end:=2.94+0.13*cos(a)+(0.12 if old else 0.0)
 				var b:=lerpf(start,end,t)
 				var n:=Vector3(sin(a)*sin(b),cos(b),cos(a)*sin(b))
 				var spread:=1.055+0.025*sin(a*19.0+t*8.0)
-				var p:=centre+n*r*spread
-				p.y-=t*t*(0.023 if old else 0.005)*(0.75+0.25*cos(a*17.0))
+				var p:=centre+_face_surface(n,r,old,false)*spread
+				p.y-=t*t*(0.018 if old else 0.003)*(0.75+0.25*cos(a*17.0))
 				p.z+=0.006*t
 				_point(s,p,n/r,c.lightened(0.065*sin(a*22.0+t*2.0)))
 	for side:float in [-1.0,1.0]:
-		_oval(s,centre+Vector3(side*r.x*0.19,-r.y*0.27,r.z*0.98),Vector3(r.x*0.18,0.006,0.005),c,12,6)
+		var path:Array[Vector3]=[]
+		var widths:Array=[]
+		for i in 13:
+			var t:=float(i)/12.0
+			path.append(_face_at(centre,r,side*lerpf(0.035,0.30,t),-0.305-0.065*t,old,false,0.002))
+			widths.append(0.0020+0.0012*sin(t*PI))
+		_swept(s,path,widths,c,9)
 
 static func _hand(s:SurfaceTool,wrist:Vector3,side:float,skin:Color,child:bool)->void:
 	var k:=0.84 if child else 1.0
@@ -297,3 +396,21 @@ static func _braid(s:SurfaceTool,start:Vector3,length:float,width:float,hair:Col
 			radii.append(w*0.64)
 		_swept(s,path,radii,hair.lightened(0.028*strand),8)
 	_oval(s,start+Vector3(0,-length*0.92,0.004),Vector3(width*0.55,0.006,width*0.55),cord,12,5)
+
+# Flattened sole, tapered heel, wider forefoot and differentiated toe silhouette.
+static func _foot(s:SurfaceTool,ankle:Vector3,side:float,skin:Color,child:bool)->void:
+	var scale_f:=0.91 if child else 1.0
+	var sections: Array[Vector4]=[Vector4(-0.026,0.019,0.023,0.0),Vector4(-0.006,0.021,0.038,0.0),Vector4(0.016,0.022,0.031,0.0),Vector4(0.039,0.026,0.019,-side*0.002),Vector4(0.058,0.025,0.012,-side*0.004),Vector4(0.066,0.013,0.008,-side*0.006)]
+	for j in range(sections.size()-1):
+		for i in 20:
+			for q in [Vector2i(i,j),Vector2i(i,j+1),Vector2i(i+1,j+1),Vector2i(i,j),Vector2i(i+1,j+1),Vector2i(i+1,j)]:
+				var row:Vector4=sections[q.y]
+				var a:=TAU*float(q.x)/20.0
+				var y:=0.002+row.z*(0.5+0.5*sin(a))*scale_f
+				var p:=Vector3(ankle.x+(row.w+row.y*cos(a))*scale_f,y,ankle.z+row.x*scale_f)
+				_point(s,p,Vector3(cos(a),sin(a),0.13),skin)
+	for i in 5:
+		var x:=float(i-2)*0.0089*side*scale_f
+		var z:=0.059-float(i)*0.0038
+		var w:float=(0.007 if i==0 else 0.0055)*scale_f
+		_oval(s,Vector3(ankle.x+x,0.010*scale_f,ankle.z+z*scale_f),Vector3(w,0.008*scale_f,0.012*scale_f),skin,10,7)
