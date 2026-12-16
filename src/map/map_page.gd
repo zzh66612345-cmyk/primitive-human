@@ -30,6 +30,7 @@ var _assist_repeat:=0.0
 var _touch_sliders: Dictionary={}
 var _assist_checkbox: CheckButton
 var _tap_started:=0
+var _hold_selected:=false
 var _last_ground_tap:=-1000
 var _last_ground_point:=Vector2.ZERO
 var _tracked_touches: Dictionary={}
@@ -115,7 +116,7 @@ func _ready() -> void:
 	# Modal must be the last Control sibling for GUI input, not just drawing.
 	# CanvasItem.z_index does not change Control hit-test order.
 	move_child(dialog, get_child_count() - 1)
-	top.resized.connect(_layout_ui.call_deferred)
+	top.resized.connect(func(): _layout_ui.call_deferred())
 	_layout_ui.call_deferred()
 	stream.generation_progress.connect(_progress)
 	stream.ready_to_explore.connect(_world_ready)
@@ -354,7 +355,12 @@ func _layout_ui()->void:
 	individual_panel.offset_right=safe.end.x-size.x-(assist_panel.size.x+24.0 if assist_panel.visible else 12.0)
 	individual_panel.offset_left=individual_panel.offset_right-270.0
 	individual_panel.offset_bottom=safe.end.y-size.y-12.0
-	individual_panel.offset_top=individual_panel.offset_bottom-166.0
+	individual_panel.offset_top=individual_panel.offset_bottom-maxf(166.0,individual_panel.get_combined_minimum_size().y)
+	if is_instance_valid(dialog):
+		dialog._padding.offset_left=safe.position.x
+		dialog._padding.offset_top=safe.position.y
+		dialog._padding.offset_right=safe.end.x-size.x
+		dialog._padding.offset_bottom=safe.end.y-size.y
 	pause_center.offset_left=safe.position.x+12.0
 	pause_center.offset_top=safe.position.y+12.0
 	pause_center.offset_right=safe.end.x-size.x-12.0
@@ -391,7 +397,7 @@ func _make_assist()->void:
 	_assist_button("复位",func(): controller.reset_view(),false)
 	assist_grid.hide()
 	assist_panel.visible=bool(touch_prefs.assist)
-	assist_panel.resized.connect(_layout_ui.call_deferred)
+	assist_panel.resized.connect(func(): _layout_ui.call_deferred())
 
 func _assist_button(caption:String,action:Callable,repeats:bool)->void:
 	var button:=Button.new()
@@ -501,7 +507,9 @@ func _refresh_individual()->void:
 	individual_health.visible=info.animal
 	individual_health.max_value=info.max_health
 	individual_health.value=info.health
-	individual_panel.show()
+	if not individual_panel.visible:
+		individual_panel.show()
+		_layout_ui.call_deferred()
 
 # Test the actual visible instances, using their projected model bounds rather
 # than arbitrary species labels. A single short tap selects; dragging never does.
@@ -699,6 +707,9 @@ func _close_pause()->void:
 	GameRuntime.audio.suspend_world_audio(_suspended)
 	controller.cancel_touch()
 	_blocked_touches.clear()
+	_tracked_touches.clear()
+	_tap_index=-1
+	_assist_hold=Callable()
 	frame_stats.reset_clock()
 
 func _save_game()->void:
@@ -811,6 +822,7 @@ func _process(delta: float) -> void:
 	if _suspended or _menu_open:
 		return
 	_tick_assist(delta)
+	_check_hold()
 	var keys: Array[String] = []
 	if controller == null:
 		keys.append("阶段/加载")
@@ -994,22 +1006,71 @@ func _draw_precipitation() -> void:
 			weather_overlay.draw_line(Vector2(x, y), Vector2(x - 4.0 * particle.z, y + 15.0 * particle.z),
 				Color(0.69, 0.79, 0.87, 0.33 * alpha * particle.z), 1.0, true)
 
+func _ui_hit(point:Vector2)->bool:
+	for panel:Control in [top,debug_panel,individual_panel,assist_panel,pause_overlay,dialog,load_screen]:
+		if is_instance_valid(panel) and panel.is_visible_in_tree() and panel.get_global_rect().has_point(point):
+			return true
+	return false
+
+func _reset_tap()->void:
+	_tap_index=-1
+	_hold_selected=false
+	_last_ground_tap=-1000
+
+func _check_hold()->void:
+	if controller==null or _tap_index<0 or _hold_selected or _menu_open or dialog.visible or not _blocked_touches.is_empty():
+		return
+	if Time.get_ticks_msec()-_tap_started>=500:
+		_hold_selected=true
+		_last_ground_tap=-1000
+		_pick_individual(_tap_start)
+
+func _finish_tap(point:Vector2)->void:
+	_pick_individual(point)
+	var now:=Time.get_ticks_msec()
+	if _picked_index<0:
+		if now-_last_ground_tap<=300 and point.distance_to(_last_ground_point)<28.0:
+			controller.focus_at(point)
+			_last_ground_tap=-1000
+		else:
+			_last_ground_tap=now
+			_last_ground_point=point
+	else:
+		_last_ground_tap=-1000
+
 func _input(event: InputEvent) -> void:
 	if controller == null:
 		return
 	if event is InputEventScreenTouch:
-		if not event.pressed:
-			if _tap_index==event.index and not _menu_open and not _suspended and not dialog.visible and event.position.distance_to(_tap_start)<12.0:
-				_pick_individual(event.position)
-			_tap_index=-1
+		if event.pressed:
+			_tracked_touches[event.index]=true
+			if _ui_hit(event.position) or _menu_open or _suspended or not _blocked_touches.is_empty():
+				_blocked_touches[event.index]=true
+				controller.cancel_touch()
+				_reset_tap()
+			elif _tracked_touches.size()>1:
+				_reset_tap()
+		else:
+			var map_owned:bool=controller._touch.has(event.index)
+			if _tap_index==event.index and map_owned and not _hold_selected and not _menu_open and not _suspended and not dialog.visible and event.position.distance_to(_tap_start)<12.0 and not _ui_hit(event.position):
+				_finish_tap(event.position)
+			if _tap_index==event.index:
+				_tap_index=-1
+				_hold_selected=false
 			controller.touch_end(event.index)
 			_blocked_touches.erase(event.index)
-		elif Rect2(Vector2.ZERO, Vector2(size.x, maxf(60.0,top.size.y))).has_point(event.position):
-			_blocked_touches[event.index] = true
-			controller.cancel_touch()
+			_tracked_touches.erase(event.index)
+	elif event is InputEventScreenDrag:
+		# A drag beginning on the map stays owned by the map across UI edges.
+		# A drag beginning on a panel remains with that panel until release.
+		if not _menu_open and not _suspended and not dialog.visible and _blocked_touches.is_empty() and controller._touch.has(event.index):
+			if event.position.distance_to(_tap_start)>=12.0:
+				_reset_tap()
+			controller.touch_drag(event.index,event.position)
+			get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION and not event.pressed:
-		if _mouse_pick and event.button_index==MOUSE_BUTTON_LEFT and not _menu_open and not dialog.visible and event.position.distance_to(_tap_start)<12.0:
-			_pick_individual(event.position)
+		if _mouse_pick and event.button_index==MOUSE_BUTTON_LEFT and not _menu_open and not dialog.visible and event.position.distance_to(_tap_start)<12.0 and not _ui_hit(event.position):
+			_finish_tap(event.position)
 		_mouse_pick=false
 		controller.mouse(event)
 
@@ -1018,23 +1079,22 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var handled := false
 	if event is InputEventScreenTouch and event.pressed:
-		if controller._touch.is_empty():
+		if controller._touch.is_empty() and _tracked_touches.size()==1:
 			_tap_index=event.index
 			_tap_start=event.position
+			_tap_started=Time.get_ticks_msec()
+			_hold_selected=false
 		else:
-			_tap_index=-1
+			_reset_tap()
 		controller.touch_start(event.index, event.position)
 		handled = true
-	elif event is InputEventScreenDrag:
-		if event.position.distance_to(_tap_start)>=12.0:
-			_tap_index=-1
-		handled = controller.touch_drag(event.index, event.position)
 	elif event is InputEventMouse and event.device != InputEvent.DEVICE_ID_EMULATION:
 		if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
 			_mouse_pick=true
 			_tap_start=event.position
 		elif event is InputEventMouseMotion and event.position.distance_to(_tap_start)>=12.0:
 			_mouse_pick=false
+			_last_ground_tap=-1000
 		handled = controller.mouse(event)
 	if handled:
 		get_viewport().set_input_as_handled()
