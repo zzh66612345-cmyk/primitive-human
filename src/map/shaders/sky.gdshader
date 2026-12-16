@@ -19,12 +19,14 @@ float noise2(vec2 p) {
 void sky() {
 	float height = max(EYEDIR.y,0.0);
 	vec3 colour = mix(horizon.rgb,zenith.rgb,pow(height,0.60));
-	vec2 p = EYEDIR.xz / max(0.18,height+0.21) * 2.8;
-	float clouds = noise2(p)*0.58 + noise2(p*2.2+vec2(6.4))*0.29 + noise2(p*4.6-vec2(3.1))*0.13;
+	vec2 p = EYEDIR.xz / max(0.13,height+0.14) * 3.4;
+	float clouds = noise2(p)*0.50 + noise2(p*2.2+vec2(6.4))*0.28 + noise2(p*4.6-vec2(3.1))*0.15 + noise2(p*9.2+vec2(8.1))*0.07;
 	float edge = mix(0.77,0.26,cloud_cover);
 	float mask = smoothstep(edge-0.08,edge+0.12,clouds) * smoothstep(0.015,0.16,height);
 	vec3 cloud = mix(vec3(0.91,0.92,0.91),vec3(0.30,0.35,0.42),cloud_dark);
-	cloud *= 0.77+clouds*0.27;
+	float cloud_light = noise2(p+vec2(0.13,0.09));
+	cloud *= mix(0.77,1.12,smoothstep(0.26,0.68,cloud_light));
+	cloud = mix(cloud, horizon.rgb, (1.0-smoothstep(0.025,0.25,height))*0.55);
 	colour = mix(colour,cloud,mask);
 	if (LIGHT0_ENABLED) {
 		float sun = max(0.0,dot(EYEDIR,LIGHT0_DIRECTION));
