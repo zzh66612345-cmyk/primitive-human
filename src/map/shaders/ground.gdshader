@@ -46,7 +46,12 @@ void fragment() {
 	// A second world-space scale breaks up the uniform green carpet without extra geometry.
 	float micro_patch = texture(variation_map, p / 43.0 + vec2(0.31, 0.67)).g;
 	patch.r = mix(patch.r, micro_patch, 0.34);
-	vec3 smooth_normal = normalize(land_normal);
+	float exterior = max(0.0,max(abs(p.x),abs(p.y))-map_half);
+	float outer_blend = smoothstep(0.0,220.0,exterior);
+	vec3 smooth_normal = normalize(mix(land_normal,vec3(0.0,1.0,0.0),outer_blend*0.92));
+	if (exterior > 0.0) {
+		NORMAL = normalize((VIEW_MATRIX * vec4(smooth_normal,0.0)).xyz);
+	}
 	float slope = 1.0 - clamp(smooth_normal.y, 0.0, 1.0);
 	float distance_m = length(VERTEX);
 	float ground_fade = 1.0 - smoothstep(85.0, 310.0, distance_m);
@@ -79,7 +84,8 @@ void fragment() {
 	if (use_surface_maps && stone > 0.16 && distance_m >= 310.0) {
 		float ridge = texture(variation_map, p / 67.0 + vec2(land_position.y / 83.0, 0.17)).r;
 		mineral = mix(mineral, rock_triplanar(land_position, smooth_normal, 1.6) * 0.90, 0.46);
-		mineral *= mix(0.78, 1.16, ridge);
+		float strata = texture(rock_albedo, p / 43.0, 0.5).r;
+		mineral *= mix(0.73, 1.20, ridge) * mix(0.75,1.25,strata);
 	}
 	// Keep the existing soil texture visible under the semi-realistic wet tint.
 	earth = mix(earth, mix(damp_silt, earth * vec3(0.68, 0.63, 0.58), 0.42), shore_wet * 0.88);
@@ -99,14 +105,18 @@ void fragment() {
 			land = mix(land, humus, cover * mix(0.48, 0.74, nearby) * (0.83 + micro_patch * 0.17));
 			land *= 1.0 - woodland.g * cover * 0.22 * nearby;
 			vec3 canopy_tone = mix(vec3(0.13,0.21,0.11),vec3(0.24,0.30,0.15),micro_patch);
-			land = mix(land,canopy_tone,cover*(1.0-smoothstep(0.0,1.0,ground_fade))*0.68*(1.0-snow));
+			// Distant crowns remain legible from the same deterministic forest mask.
+			float far_canopy = smoothstep(550.0,1650.0,distance_m);
+			float canopy_mask = clamp(cover*2.5,0.0,1.0);
+			land = mix(land,canopy_tone,canopy_mask*far_canopy*0.92*(1.0-snow));
+			land *= 1.0 - woodland.g * far_canopy * 0.23 * (1.0-snow);
 		}
 	}
 	land *= 1.0 - wetness * 0.18;
 	float snow_cover = smoothstep(0.05, 0.85, snow * (0.72 + patch.r * 0.53 + land_position.y * 0.0011) - slope * 1.38);
 	snow_cover *= smoothstep(-1.0, 20.0, bank_distance);
 	land = mix(land, mix(vec3(0.56, 0.65, 0.72), vec3(0.81, 0.85, 0.87), patch.g), snow_cover);
-	float apron = smoothstep(map_half, map_half + 1100.0, max(abs(p.x), abs(p.y)));
+	float apron = smoothstep(0.0, 550.0, exterior);
 	ALBEDO = mix(land, vec3(0.30, 0.36, 0.32), apron * 0.82);
 	float damp = max(shore_wet * 0.76, wetness) * (1.0 - snow_cover);
 	ROUGHNESS = mix(0.96, 0.64, damp);
