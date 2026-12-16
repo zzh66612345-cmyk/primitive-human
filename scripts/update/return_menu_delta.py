@@ -73,8 +73,8 @@ def make_delta(base, target, prior_pck, prior_index, cumulative, incremental, in
             if checksum(source) != prior_hashes.get(path):
                 changed[path] = source
         expected_changes = {"src/map/map_page.gdc", "updates/content.json"}
-        if expected_changes - changed.keys():
-            raise ValueError("Missing changed return menu resources " + str(sorted(expected_changes - changed.keys())))
+        if set(changed) != expected_changes:
+            raise ValueError("Unexpected return menu patch inventory: " + str(sorted(changed)))
         effective = dict(prior_hashes)
         effective.update({p: checksum(contents) for p, contents in changed.items()})
         combined = carry | changed
