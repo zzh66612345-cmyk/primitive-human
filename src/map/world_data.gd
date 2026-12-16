@@ -176,7 +176,10 @@ func _shape(x: float, z: float) -> float:
 	var land := lerpf(shallow, maxf(stream.level + 5.0, high), smoothstep(31.0, 218.0, outside))
 	# Broad dry terraces leave room for later construction without imposing a grid.
 	var terrace := exp(-pow((nx + 0.35) / 0.25, 2.0) - pow((nz - 0.58) / 0.32, 2.0))
-	return lerpf(land, stream.level + 15.0 + 1.7 * wave + fine, terrace * smoothstep(55.0, 125.0, outside) * 0.88)
+	var base:=lerpf(land, stream.level + 15.0 + 1.7 * wave + fine, terrace * smoothstep(55.0, 125.0, outside) * 0.88)
+	# Low rolling meadow hummocks, tapering out before the wet shore and construction terraces.
+	var micro:=_fine.get_noise_2d(x*2.1+79.0,z*2.1-37.0)*0.85+sin(x*0.093+sin(z*0.063))*sin(z*0.071)*0.38
+	return base+micro*smoothstep(70.0,145.0,outside)*(1.0-terrace*0.82)
 
 func _place_cave() -> void:
 	var point := Vector2(-half * 0.58, -half * 0.21)
@@ -258,8 +261,8 @@ func woodland_strength(x: float,z: float) -> float:
 	var distance := minf(first.length(),second.length())
 	# Additional stands in the expanded north and south, leaving the central meadow intact.
 	if half>=1800.0:
-		for stand in [Vector2(-440,-1160),Vector2(460,-1160),Vector2(-490,1120),Vector2(490,1250),Vector2(-420,650),Vector2(490,-610)]:
-			var local := Vector2((x-stand.x)/270.0,(z-stand.y)/340.0)
+		for stand in [Vector2(-440,-1160),Vector2(460,-1160),Vector2(-490,1120),Vector2(490,1250),Vector2(-420,650),Vector2(490,-610),Vector2(-770,-440),Vector2(820,350),Vector2(-650,1530),Vector2(680,-1510)]:
+			var local := Vector2((x-stand.x)/315.0,(z-stand.y)/375.0)
 			distance=minf(distance,local.length())
 	var irregularity := _fine.get_noise_2d(x*0.68+19.0,z*0.68-41.0)*0.32
 	var main_canopy := 1.0-smoothstep(0.38,1.20,distance+irregularity)
@@ -297,11 +300,11 @@ func _add_woodland(index: Vector2i,kinds: Dictionary) -> void:
 		# Retain broad meadows between stands while keeping the core dense.
 		if woodland_strength(origin.x+x,origin.y+z)<0.05:
 			continue
-		if added>=215:
+		if added>=295:
 			return
 		var p := origin+Vector2(x+rng.randf_range(-3.1,3.1),z+rng.randf_range(-3.1,3.1))
 		var strength := woodland_strength(p.x,p.y)
-		if strength<0.08 or rng.randf()>pow(strength,1.40)*0.92:
+		if strength<0.08 or rng.randf()>pow(strength,1.22)*0.96:
 			continue
 		if bank_distance(p.x,p.y)<19.0 or normal_at(p.x,p.y).y<0.75 or p.distance_squared_to(Vector2(cave.x,cave.z))<900.0:
 			continue
@@ -317,7 +320,7 @@ func _add_woodland(index: Vector2i,kinds: Dictionary) -> void:
 		var size := lerpf(0.36,0.73,age/0.24) if age<0.24 else lerpf(0.83,1.58,(age-0.24)/0.76)
 		_woodland_plant(kinds,kind,p,height,size,rng)
 		_occupy_woodland(occupied,p)
-		if strength > 0.38 and rng.randf()<0.32:
+		if strength > 0.38 and rng.randf()<0.46:
 			var shrub := p+Vector2.from_angle(rng.randf_range(0.0,TAU))*rng.randf_range(2.6,5.4)
 			if Rect2(origin+Vector2.ONE,Vector2.ONE*(span-2.0)).has_point(shrub) and bank_distance(shrub.x,shrub.y)>21.0:
 				_woodland_plant(kinds,"shrub",shrub,height_at(shrub.x,shrub.y),rng.randf_range(0.57,1.30),rng)
