@@ -69,3 +69,6 @@ runs:
         grep -F 'V011_INTEGRATED_RESULT failures=0' "$RUNNER_TEMP/v0127-evidence/v011_integrated_art/render.log"
         grep -F 'V0124_FOREST_RENDER failures=0' "$RUNNER_TEMP/v0127-evidence/v0124_forest_render/render.log"
         grep -F 'V0126_SPECIES_RENDER failures=0' "$RUNNER_TEMP/v0127-evidence/v0126_species_render/render.log"
+    - name: Build and mount actual differential resources
+      shell: bash
+      run: bash scripts/update/build_v0127_map_delta.sh
