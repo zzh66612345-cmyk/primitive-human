@@ -218,7 +218,7 @@ func _make_loading() -> void:
 	stack.add_theme_constant_override("separation", 14)
 	panel.add_child(stack)
 	var title := Label.new()
-	title.text = "正在创建自然地图"
+	title.text = "正在加载地图"
 	title.add_theme_font_size_override("font_size", 25)
 	title.add_theme_color_override("font_color", VisualTheme.GOLD)
 	stack.add_child(title)
