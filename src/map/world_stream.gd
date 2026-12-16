@@ -372,10 +372,16 @@ func _apply_climate() -> void:
 		return
 	var season: int = ecosystem.season
 	var weather: int = ecosystem.weather
+	var annual: Dictionary=ecosystem.seasonal_visual(ecosystem.day,float(world.config.winter_days))
+	var snow_cover: float=annual.snow
+	# Brief snowfall changes the envelope gently; a weather toggle must not
+	# instantaneously paint an entire green valley white.
+	if weather==4:
+		snow_cover=minf(0.88,snow_cover+0.075)
 	var next := {
-		"tint": [Color("#e7eed2"), Color("#f1f2de"), Color("#bc985f"), Color("#b0b4a5")][season],
-		"leaf_loss": [0.30, 0.0, 0.42, 0.94][season],
-		"snow": maxf(0.72 if season == 3 else 0.0, 0.52 if weather == 4 else 0.0),
+		"tint": annual.tint,
+		"leaf_loss": annual.leaf_loss,
+		"snow": snow_cover,
 		"wet": [0.0, 0.04, 0.82, 0.17, 0.14, 0.94][weather],
 		"storm": [0.0, 0.11, 0.58, 0.05, 0.12, 0.92][weather],
 		"water": Color("#80a4b8") if weather <= 1 else Color("#687d88"),
