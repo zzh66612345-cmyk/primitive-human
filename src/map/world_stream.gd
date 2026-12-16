@@ -422,7 +422,7 @@ func _blend_climate(weight: float, old: Dictionary, next: Dictionary) -> void:
 		elif type != "rock":
 			mat.albedo_color = tint
 	if source_art_enabled:
-		SourceArt.apply_climate(source_art,c.tint,c.leaf_loss)
+		SourceArt.apply_climate(source_art,c.tint,c.leaf_loss,c.snow)
 	_sun.light_energy = c.sun
 	_sun.shadow_opacity = c.shadow_opacity
 	_sun.light_color = c.solar_color
