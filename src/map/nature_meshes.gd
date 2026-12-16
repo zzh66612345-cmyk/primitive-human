@@ -5,7 +5,7 @@ const PALETTES := {
 	"pine": [Color("#4f6944"), Color("#344b31"), Color("#71825a")],
 	"shrub": [Color("#656f43"), Color("#75794b"), Color("#888354")],
 	"rock": [Color("#7c7b71"), Color("#66685e"), Color("#92907f")],
-	"grass": [Color("#708742"), Color("#98a65b"), Color("#4c6735")],
+	"grass": [Color("#546d35"), Color("#84924f"), Color("#3b542f")],
 	"herb": [Color("#65784c"), Color("#9b955d"), Color("#556647")],
 	"reed": [Color("#73794d"), Color("#a59461"), Color("#62633b")],
 }
@@ -24,7 +24,7 @@ static func prototype(kind: String, detail: bool) -> ArrayMesh:
 			if detail:
 				_blob(mesh, Vector3(0.68, 0.30, 0.33), Vector3(0.64, 0.43, 0.63), 6, 3, shades, rng, true)
 		_:
-			_blades(mesh, kind, 19 if detail else 5, shades, rng)
+			_blades(mesh, kind, (26 if detail else 8) if kind=="grass" else (19 if detail else 5), shades, rng)
 	return mesh.commit()
 
 static func forest_lod(kind: String, mode: int) -> ArrayMesh:
@@ -331,9 +331,9 @@ static func _blades(surface: SurfaceTool, kind: String, count: int, shades: Arra
 		var lateral := Vector3(-along.z, 0, along.x)
 		var base := along * rng.randf_range(0.02, 0.54)
 		var tall := height * rng.randf_range(0.58, 1.24)
-		var half_width := rng.randf_range(0.025, 0.075)
-		var midpoint := base + along * 0.11 + Vector3.UP * tall * 0.58
-		var tip := base + along * rng.randf_range(0.21, 0.48) + Vector3.UP * tall
+		var half_width := rng.randf_range(0.012,0.029) if kind=="grass" else rng.randf_range(0.025,0.060)
+		var midpoint := base + along * tall*0.23 + Vector3.UP * tall * 0.62
+		var tip := base + along * tall*rng.randf_range(0.40,0.92) + Vector3.UP * tall
 		_quad(surface, base - lateral * half_width, base + lateral * half_width,
 			midpoint + lateral * half_width * 0.68, midpoint - lateral * half_width * 0.68, shades[i % shades.size()])
 		_tri(surface, midpoint - lateral * half_width * 0.68, midpoint + lateral * half_width * 0.68, tip, shades[1])
