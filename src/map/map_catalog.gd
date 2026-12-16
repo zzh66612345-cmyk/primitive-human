@@ -2,8 +2,8 @@ extends RefCounted
 
 const Config := preload("res://src/map/map_config.gd")
 const MAPS := [
-	{"id":"valley", "name":"河谷平原", "seed":128304, "terrain":"开阔河谷与冲积台地", "climate":"温和，四季均衡", "water":"蜿蜒主河与浅湖", "forest":"两片自然密林与零散疏林", "resources":"草地植物与河鱼较多", "building":"宽裕", "difficulty":"容易",
-		"shape":[185.0, 32.0, 18.0, Vector2(166,210), 310, 0.0, 0.37, 0, 30]},
+	{"id":"valley", "name":"河谷平原", "seed":128304, "terrain":"开阔河谷与冲积台地", "climate":"温和，四季均衡", "water":"蜿蜒主河与浅湖", "forest":"连片密林、河岸林与开阔草甸", "resources":"草地植物与河鱼较多", "building":"宽裕", "difficulty":"容易",
+		"shape":[265.0, 38.0, 32.0, Vector2(250,340), 310, 0.0, 0.37, 0, 30]},
 
 ]
 const SESSION := "user://map-session.json"
