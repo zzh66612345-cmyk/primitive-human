@@ -4,12 +4,14 @@ uniform int gait = 0; // quadruped, rabbit, fish
 uniform float leg_height = 0.65;
 uniform float stride = 0.75;
 uniform float coat = 1.0;
+uniform float preview_clock = -1.0;
 varying vec3 local_surface;
 void vertex(){
     local_surface=VERTEX;
     float speed=max(0.0,INSTANCE_CUSTOM.y);
     float moving=smoothstep(0.015,0.16,speed);
-    float cycle=TIME*6.2831853*speed/max(stride,0.08)+INSTANCE_CUSTOM.x*6.2831853;
+    float clock=preview_clock<0.0?TIME:preview_clock;
+    float cycle=clock*6.2831853*speed/max(stride,0.08)+INSTANCE_CUSTOM.x*6.2831853;
     if(gait==0 && COLOR.a<0.7){
         float weight=1.0-smoothstep(0.0,leg_height,VERTEX.y);
         float p=cycle+(COLOR.a<0.3?0.0:3.14159265);
