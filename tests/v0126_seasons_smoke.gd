@@ -7,7 +7,7 @@ func _initialize()->void:
 func _run()->void:
 	var failures:=0
 	for winter in [20.0,30.0,45.0]:
-		var year:=90.0+winter
+		var year: float=90.0+float(winter)
 		var prev:=Eco.seasonal_visual(0.0,winter)
 		for i in range(1,ceili(year*8.0)+1):
 			var current:=Eco.seasonal_visual(float(i)/8.0,winter)
