@@ -1,6 +1,6 @@
 extends SceneTree
 # Real GUI and gesture regression, using installed game scene.
-const CameraInput=preload("res://src/map/strategy_camera.gd")
+var camera_script: GDScript
 var failures:=0
 
 func _initialize()->void:
@@ -54,6 +54,8 @@ func find_button(node:Node,title:String)->Button:
 	return null
 
 func _run()->void:
+	# Load only after SceneTree has registered project autoloads.
+	camera_script=load("res://src/map/strategy_camera.gd")
 	Input.set_emulate_mouse_from_touch(true)
 	Input.set_emulate_touch_from_mouse(false)
 	root.size=Vector2i(960,540)
@@ -131,9 +133,9 @@ func _run()->void:
 	cam.set_pose(Vector2.ZERO,180.0,0.0,deg_to_rad(55.0))
 	cam.focus_at(centre+Vector2(100,0))
 	expect(cam.desired_centre.length()>1.0,"off-centre ground focus")
-	var pref:=CameraInput.read_preferences()
+	var pref:Dictionary=camera_script.read_preferences()
 	pref.pan=1.35
-	expect(CameraInput.save_preferences(pref)==OK and is_equal_approx(float(CameraInput.read_preferences().pan),1.35),"persist sensitivity")
+	expect(camera_script.save_preferences(pref)==OK and is_equal_approx(float(camera_script.read_preferences().pan),1.35),"persist sensitivity")
 	await tap(find_button(page.hud,"菜单"))
 	expect(page.pause_overlay.visible,"pause opens via touch")
 	await tap(find_button(page.pause_stack,"设置"))
