@@ -25,8 +25,8 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 	s.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# Separate age-specific anatomy: head, torso length and limb proportions.
 	var hip_y:=0.49 if child else 0.51
-	var shoulder_y:=0.755 if child else 0.79
-	var neck_y:=0.815 if child else 0.835
+	var shoulder_y:=0.768 if child else 0.803
+	var neck_y:=0.823 if child else 0.843
 	var head_y:=0.905 if child else (0.909 if old else 0.916)
 	var head_rx:=0.066 if child else (0.055 if female else 0.058)
 	var head_ry:=0.091 if child else 0.080
@@ -38,7 +38,7 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 	var waist:=hip*(0.89 if child else 0.87)
 	var lean:=0.017 if old else 0.0
 	# Contiguous torso cross-sections, with a modest natural forward posture.
-	_rings(s,[Vector4(hip_y-0.04,hip*0.83,0.054,0),Vector4(hip_y+0.015,hip,0.068,0),Vector4(0.60,waist,0.056,0),Vector4(0.68,shoulder*0.87,0.073,lean*0.4),Vector4(shoulder_y-0.025,shoulder,0.064,lean),Vector4(shoulder_y,shoulder*0.80,0.047,lean),Vector4(shoulder_y+0.018,0.044,0.039,lean)],skin,20)
+	_rings(s,[Vector4(hip_y-0.04,hip*0.83,0.054,0),Vector4(hip_y+0.015,hip,0.068,0),Vector4(0.60,waist,0.056,0),Vector4(0.68,shoulder*0.87,0.073,lean*0.4),Vector4(shoulder_y-0.025,shoulder,0.064,lean),Vector4(shoulder_y,shoulder*0.79,0.047,lean),Vector4(shoulder_y+0.014,0.044,0.039,lean)],skin,20)
 	# A continuous neck with a sloping trapezius and broad connection to the jaw.
 	_rings(s,[Vector4(shoulder_y-0.020,0.067,0.048,lean),Vector4(shoulder_y+0.010,0.043,0.037,lean),Vector4(neck_y-0.013,0.029 if child else 0.028,0.030,lean),Vector4(head_y-head_ry*0.71,0.033,0.031,lean-0.003)],skin,24)
 	# Feet are level at zero. Connected tapered leg and arm segments.
@@ -68,7 +68,7 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 				_oval(s,ankle+Vector3.UP*(0.030+0.038*k),Vector3(0.026,0.006,0.025),fur,10,4)
 	# One continuous garment, fitted to the body with an asymmetric shoulder line.
 	# Fur follows the cloth surface; no sphere attached to the chest.
-	_garment(s,hip,waist,shoulder,shoulder_y,lean,child,hide,fur)
+	_garment(s,hip,waist,shoulder,shoulder_y,lean,child,hide,fur,female,old)
 	_belt(s,waist*1.195,0.079,cord)
 	# Knotted cord, tied ends and a modest bone pendant.
 	var knot:=Vector3(waist*0.57,0.59,0.071)
@@ -94,8 +94,8 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 	_hair_cap(s,head,Vector3(head_rx,head_ry,head_rz),hair,female,old)
 	_hair_locks(s,head,head_r,hair,female,old,child)
 	if female:
-		var length:=0.13 if child else 0.22
-		_braid(s,head+Vector3(-head_rx*0.52,-0.030,-head_rz*0.66),length,0.013 if child else 0.017,hair,cord)
+		var length:=0.145 if child else (0.23 if old else 0.205)
+		_braid(s,head+Vector3(-head_rx*0.52,-0.030,-head_rz*0.66),length,0.014 if child else 0.018,hair,cord)
 		if child:
 			_braid(s,head+Vector3(head_rx*0.52,-0.030,-head_rz*0.66),length,0.012,hair,cord)
 	elif not child:
@@ -203,7 +203,7 @@ static func _swept(s:SurfaceTool,path:Array[Vector3],radii:Array,c:Color,sides:i
 				var n:=side*cos(a)+up*sin(a)
 				_point(s,path[k]+n*float(radii[k]),n,c,zone)
 
-static func _garment(s:SurfaceTool,hip:float,waist:float,shoulder:float,shoulder_y:float,lean:float,child:bool,hide:Color,fur:Color)->void:
+static func _garment(s:SurfaceTool,hip:float,waist:float,shoulder:float,shoulder_y:float,lean:float,child:bool,hide:Color,fur:Color,female:bool,old:bool)->void:
 	const sides:=64
 	const rows:=20
 	for j in rows:
@@ -211,11 +211,11 @@ static func _garment(s:SurfaceTool,hip:float,waist:float,shoulder:float,shoulder
 			for q in [Vector2i(i,j),Vector2i(i,j+1),Vector2i(i+1,j+1),Vector2i(i,j),Vector2i(i+1,j+1),Vector2i(i+1,j)]:
 				var a:=TAU*float(q.x)/sides
 				var t:=float(q.y)/rows
-				var low:= (0.37 if child else 0.34)+0.009*sin(a*7.0)+0.017*sin(a*3.0+0.9)+0.004*sin(a*17.0)
-				var high:=shoulder_y-0.070-0.048*cos(a)
+				var low:= (0.37 if child else (0.315 if female or old else 0.36))+0.007*sin(a*7.0)+0.019*sin(a*3.0+0.9)+0.005*sin(a*17.0)
+				var high:=shoulder_y-0.074-0.048*cos(a)
 				var y:=lerpf(low,high,t)
-				var rx:=hip*1.16
-				var rz:=0.087
+				var rx:=hip*(1.23 if female else 1.16)
+				var rz:=0.088
 				if y>0.48:
 					rx=lerpf(hip*1.12,waist*1.17,smoothstep(0.48,0.60,y))
 					rz=lerpf(0.087,0.074,smoothstep(0.48,0.60,y))
@@ -230,20 +230,30 @@ static func _garment(s:SurfaceTool,hip:float,waist:float,shoulder:float,shoulder
 				if t>0.92+0.025*sin(a*19.0) or t<0.10+0.025*sin(a*23.0):
 					tone=fur.darkened(0.09+0.10*cos(a*33.0+y*120.0)+0.05*grain)
 				_point(s,p,Vector3(cos(a),0.08,sin(a)),tone,1)
-	# Broad folded hide yoke, shaped across the shoulder rather than a rope.
-	var strap: Array[Vector3]=[Vector3(-shoulder*0.22,shoulder_y-0.135,lean-0.084),Vector3(-shoulder*0.49,shoulder_y-0.071,lean-0.077),Vector3(-shoulder*0.63,shoulder_y-0.017,lean-0.051),Vector3(-shoulder*0.63,shoulder_y+0.009,lean),Vector3(-shoulder*0.57,shoulder_y-0.011,lean+0.049),Vector3(-shoulder*0.40,shoulder_y-0.061,lean+0.077),Vector3(-shoulder*0.13,shoulder_y-0.135,lean+0.087)]
-	for j in range(strap.size()-1):
-		for i in 12:
-			for q in [Vector2i(i,j),Vector2i(i,j+1),Vector2i(i+1,j+1),Vector2i(i,j),Vector2i(i+1,j+1),Vector2i(i+1,j)]:
-				var t:=float(q.x)/12.0*2.0-1.0
-				var p:Vector3=strap[q.y]
-				var n:=Vector3(0.0,0.75 if q.y in [2,3,4] else 0.24,signf(p.z-lean)).normalized()
-				var edge:=0.002*sin(float(q.y)*8.1+t*11.0)
-				p.x+=t*(0.032+0.006*sin(float(q.y)))+edge
-				p.y+=t*0.011
-				p+=n*(0.004+0.002*cos(t*PI*3.0))
-				var tone:=fur.darkened(0.25+0.08*sin(t*17.0+float(q.y)*3.5))
-				_point(s,p,n,tone,1)
+	# A separate fur pelt overlaps the dress from left shoulder to opposite
+	# waist. Sample the torso envelope instead of suspending a rigid strip.
+	for front:float in [-1.0,1.0]:
+		for j in 22:
+			for i in 18:
+				for q in [Vector2i(i,j),Vector2i(i,j+1),Vector2i(i+1,j+1),Vector2i(i,j),Vector2i(i+1,j+1),Vector2i(i+1,j)]:
+					var t:=float(q.y)/22.0
+					var u:=float(q.x)/18.0*2.0-1.0
+					var y:=lerpf(shoulder_y+0.010,0.605,t)
+					var cx:=lerpf(-shoulder*0.57,waist*0.69,t)
+					var width:=lerpf(0.024,0.040,sin(t*PI*0.83))
+					var x:=cx+width*u+0.002*sin(t*51.0+u*12.0)
+					var rx:=lerpf(waist*1.19,shoulder*0.96,smoothstep(0.60,shoulder_y-0.026,y))
+					var rz:=lerpf(0.076,0.087,smoothstep(0.60,0.72,y))
+					var envelope:=sqrt(maxf(0.10,1.0-pow(x/rx,2)))*rz
+					var fold:=0.003*sin(u*19.0+t*31.0)+0.0015*cos(t*63.0-u*13.0)
+					var z:=lean*smoothstep(0.59,shoulder_y,y)+front*(envelope+0.005+fold)
+					# Fold over the shoulder into the opposite side rather than
+					# presenting a detached, flat upper edge.
+					var over:=smoothstep(0.0,0.19,t)
+					z=lerpf(lean,z,over)
+					var normal:=Vector3(x/maxf(rx,0.001)*0.5,1.0-over,front*over).normalized()
+					var tone:=fur.darkened(0.19+0.10*sin(u*29.0+t*55.0)+0.06*cos(t*87.0-u*19.0))
+					_point(s,Vector3(x,y,z),normal,tone,1)
 
 # Unified facial volume, with local orbital recesses, nose, cheeks and chin.
 static func _face_surface(n:Vector3,r:Vector3,old:bool,child:bool)->Vector3:
@@ -289,7 +299,11 @@ static func _head(s:SurfaceTool,centre:Vector3,r:Vector3,c:Color,old:bool,child:
 					normal=(n/r).normalized()
 				var front:=smoothstep(0.30,0.90,n.z)
 				var shadow:=exp(-pow((absf(n.x)-0.40)*5.2,2)-pow((n.y-0.11)*7.0,2))
-				var tone:=c.darkened(front*(0.085*shadow+0.018*absf(sin(n.y*13.0))))
+				var weather:=0.025*sin(n.x*21.0+n.y*17.0)*sin(n.z*25.0-n.y*11.0)
+				var wrinkles:=0.0
+				if old:
+					wrinkles=0.045*exp(-pow((n.y-0.46)*4.0,2))*pow(maxf(0.0,sin(n.y*38.0+n.x*2.0)),5.0)
+				var tone:=c.darkened(front*(0.085*shadow+0.018*absf(sin(n.y*13.0))+wrinkles+weather))
 				_point(s,centre+p,normal,tone)
 
 static func _face_at(centre:Vector3,r:Vector3,x:float,y:float,old:bool,child:bool,lift:float=0.0005)->Vector3:
@@ -360,7 +374,7 @@ static func _hair_cap(s:SurfaceTool,centre:Vector3,r:Vector3,c:Color,female:bool
 			for q in [Vector2i(i,j),Vector2i(i,j+1),Vector2i(i+1,j+1),Vector2i(i,j),Vector2i(i+1,j+1),Vector2i(i+1,j)]:
 				var a:=TAU*float(q.x)/sides
 				var front:=sin(a)
-				var edge:=lerpf(2.08 if female else 1.83,1.10 if old else 1.05,smoothstep(-0.35,0.95,front))
+				var edge:=lerpf(2.26 if female else (1.99 if old else 1.79),1.16 if female else (1.06 if old else 0.99),smoothstep(-0.35,0.95,front))
 				edge+=0.045*sin(a*9.0)+0.030*cos(a*13.0)+0.055*sin(a*3.0+0.9)
 				var b:=edge*float(q.y)/rows
 				var n:=Vector3(sin(b)*cos(a),cos(b),sin(b)*sin(a))
@@ -488,10 +502,10 @@ static func _hair_locks(s:SurfaceTool,centre:Vector3,r:Vector3,hair:Color,female
 	for i in 34:
 		var a:=TAU*float(i)/34.0+rng.randf_range(-0.11,0.11)
 		var front:=sin(a)
-		var edge:=lerpf(2.06 if female else 1.80,1.04,smoothstep(-0.35,0.95,front))
+		var edge:=lerpf(2.24 if female else (1.97 if old else 1.77),1.14 if female else (1.04 if old else 0.97),smoothstep(-0.35,0.95,front))
 		var start_b:=rng.randf_range(0.18,0.66)
 		var end_b:=edge+rng.randf_range(-0.13,0.13)
-		var sweep:=rng.randf_range(0.10,0.35)*(1.0 if i%4!=0 else -1.0)
+		var sweep:=rng.randf_range(0.22,0.58)*(1.0 if i%5!=0 else -1.0)
 		var path:Array[Vector3]=[]
 		var widths:Array=[]
 		for j in 11:
@@ -499,7 +513,7 @@ static func _hair_locks(s:SurfaceTool,centre:Vector3,r:Vector3,hair:Color,female
 			var aa:=a+sweep*sin(t*PI*0.6)
 			var b:=lerpf(start_b,end_b,t)
 			var n:=_sphere_dir(aa,b)
-			var lift:=0.004+0.005*sin(PI*t)
+			var lift:=0.003+0.004*sin(PI*t)
 			path.append(centre+n*r*1.055+n*lift+Vector3.UP*0.004)
 			widths.append(lerpf(0.0045,0.0010,t)*maxf(0.48,sin(b)))
 		_swept(s,path,widths,hair.lightened(rng.randf_range(-0.055,0.06)),7,2)
