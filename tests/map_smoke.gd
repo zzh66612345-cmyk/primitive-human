@@ -48,6 +48,18 @@ func _run() -> void:
 		return
 	var world: RefCounted = page.stream.world
 	expect(world.config.size_metres == 4000 and page.stream.chunks.size() == 256, "4,000 × 4,000 m and 256 chunks")
+	page.people_button.pressed.emit()
+	expect(is_instance_valid(page.people_preview) and page.people_preview.get_child_count()==6,"six real human preview models in valley")
+	if is_instance_valid(page.people_preview):
+		var unique:Dictionary={}
+		for actor:MeshInstance3D in page.people_preview.get_children():
+			unique[str(actor.name)]=true
+			var at:=actor.position
+			expect(not world.water_info(at.x,at.z).wet and absf(at.y+actor.mesh.get_aabb().position.y-page.stream.ground_at_rendered(at.x,at.z))<0.01,"human feet follow rendered dry ground "+str(actor.name))
+		expect(unique.size()==6,"distinct male/female age models")
+		page.people_button.pressed.emit()
+		expect(page.people_preview==null,"hide model preview")
+		await process_frame
 	var eco: Node3D = page.stream.ecosystem
 	expect(eco != null and eco.records.size() == 12, "twelve natural species")
 	if eco != null:
