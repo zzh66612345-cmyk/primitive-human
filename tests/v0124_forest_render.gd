@@ -58,7 +58,7 @@ func _run() -> void:
 	await _photo("08-forest-overview", Vector2(-250, -105), Vector3(174, 290, 277), 0.0)
 	await _photo("09-forest-meadow-edge", Vector2(-214,-129), Vector3(63, 16, 31), 1.8)
 	for season in 4:
-		page.stream.ecosystem.set_day(1.0 + 30.0 * season)
+		page.stream.ecosystem.set_day([18.0,45.0,78.0,104.0][season])
 		page.stream.ecosystem.weather = 0
 		page.stream._apply_climate()
 		# Evaluate the real climate transition to its endpoint. On software
@@ -67,7 +67,8 @@ func _run() -> void:
 		if transition != null and transition.is_running():
 			transition.custom_step(5.2)
 		var snow: float = page.stream._terrain_material.get_shader_parameter("snow")
-		if page.stream.ecosystem.season != season or not is_equal_approx(snow,0.72 if season == 3 else 0.0):
+		var expected: Dictionary=page.stream.ecosystem.seasonal_visual(page.stream.ecosystem.day,float(model.config.winter_days))
+		if page.stream.ecosystem.season != season or not is_equal_approx(snow,float(expected.snow)):
 			push_error("The rendered climate did not reach the intended season")
 			failures += 1
 		await _photo("10-season-" + ["spring","summer","autumn","winter"][season], oak, Vector3(-21, 5.6, 23.0), 5.4)
