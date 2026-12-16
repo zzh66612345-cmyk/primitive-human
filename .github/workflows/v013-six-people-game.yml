@@ -2,7 +2,7 @@ name: V0.13 six people in-game Android test
 on:
   push:
     branches: [development-v013-rig-lab]
-    paths: ['src/map/map_page.gd', 'src/people/**', 'tests/v013_six_people_map.gd', '.github/workflows/v013-six-people-game.yml']
+    paths: ['src/map/map_page.gd', 'src/people/**', 'tests/v013_six_people_map.gd', 'tests/map_smoke.gd', '.github/workflows/v013-six-people-game.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -51,5 +51,7 @@ jobs:
         if: always()
         with:
           name: v013-six-people-game-evidence
-          path: ${{ runner.temp }}/six-people-evidence/
+          path: |
+            ${{ runner.temp }}/six-people-evidence/
+            ${{ runner.temp }}/v01210-touch-evidence/*.log
           if-no-files-found: warn
