@@ -36,7 +36,7 @@ func _run() -> void:
 		expect(false, "map loading screen created")
 		quit(errors)
 		return
-	var deadline := Time.get_ticks_msec() + 30000
+	var deadline := Time.get_ticks_msec() + 120000
 	var peak_progress := 0.0
 	while page.controller == null and Time.get_ticks_msec() < deadline:
 		await process_frame
@@ -46,7 +46,7 @@ func _run() -> void:
 		quit(1)
 		return
 	var world: RefCounted = page.stream.world
-	expect(world.config.size_metres == 2000 and page.stream.chunks.size() == 64, "2,000 × 2,000 m and 64 chunks")
+	expect(world.config.size_metres == 4000 and page.stream.chunks.size() == 256, "4,000 × 4,000 m and 256 chunks")
 	var eco: Node3D = page.stream.ecosystem
 	expect(eco != null and eco.records.size() == 12, "twelve natural species")
 	if eco != null:
@@ -89,7 +89,7 @@ func _run() -> void:
 	var last := INF
 	var flooded := true
 	var dry_shores := true
-	for zi in range(-995, 996, 10):
+	for zi in range(-1995, 1996, 10):
 		var water: Dictionary = world.river(float(zi))
 		last = minf(last, water.level)
 		flooded = flooded and is_equal_approx(last, water.level) and world.height_at(water.x, float(zi)) < water.level
