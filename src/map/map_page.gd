@@ -43,6 +43,15 @@ var species_select: OptionButton
 var species_marker: Control
 var species_info: Label
 var _selected_species := "cow"
+var _picked_kind := ""
+var _picked_index := -1
+var _tap_index := -1
+var _tap_start := Vector2.ZERO
+var _mouse_pick := false
+var individual_panel: PanelContainer
+var individual_name: Label
+var individual_details: Label
+var individual_health: ProgressBar
 var _show_species := true
 var species_toggle: CheckButton
 var display_prefs: Dictionary
@@ -77,6 +86,7 @@ func _ready() -> void:
 	for i in 112:
 		_particles.append(Vector3(rng.randf(), rng.randf(), rng.randf_range(0.50, 1.35)))
 	_make_hud()
+	_make_individual_panel()
 	_make_loading()
 	_make_pause_menu()
 	stream.generation_progress.connect(_progress)
@@ -209,6 +219,93 @@ func _make_hud() -> void:
 	panel.hide()
 	show_info.toggled.connect(func(on: bool): panel.visible = on)
 
+func _make_individual_panel()->void:
+	individual_panel=PanelContainer.new()
+	individual_panel.add_theme_stylebox_override("panel",VisualTheme.box(VisualTheme.INNER,VisualTheme.BORDER,9,1,12))
+	individual_panel.set_anchors_and_offsets_preset(PRESET_BOTTOM_RIGHT)
+	individual_panel.offset_left=-270
+	individual_panel.offset_top=-166
+	individual_panel.offset_right=-14
+	individual_panel.offset_bottom=-14
+	add_child(individual_panel)
+	var stack:=VBoxContainer.new()
+	individual_panel.add_child(stack)
+	var header:=HBoxContainer.new()
+	stack.add_child(header)
+	individual_name=_menu_label(header,"",19)
+	individual_name.size_flags_horizontal=SIZE_EXPAND_FILL
+	_button(header,"关闭",_clear_individual)
+	individual_details=_menu_label(stack,"",15)
+	individual_health=ProgressBar.new()
+	individual_health.custom_minimum_size.y=18
+	stack.add_child(individual_health)
+	individual_panel.hide()
+
+func _clear_individual()->void:
+	_picked_kind=""
+	_picked_index=-1
+	individual_panel.hide()
+
+func _select_individual(kind:String,index:int)->void:
+	_picked_kind=kind
+	_picked_index=index
+	_refresh_individual()
+
+func _refresh_individual()->void:
+	if _picked_index<0 or stream.ecosystem==null:
+		return
+	var info:Dictionary=stream.ecosystem.individual_info(_picked_kind,_picked_index)
+	if info.is_empty():
+		_clear_individual()
+		return
+	individual_name.text=info.name
+	individual_details.text="生长阶段：%s\n所属种群：%03d\n当前状态：%s\n生命值：%d / %d"%[info.stage,info.group,info.state,info.health,info.max_health] if info.animal else "生长状态：%s\n所属植物群：%03d"%[info.season_stage,info.group]
+	individual_health.visible=info.animal
+	individual_health.max_value=info.max_health
+	individual_health.value=info.health
+	individual_panel.show()
+
+# Test the actual visible instances, using their projected model bounds rather
+# than arbitrary species labels. A single short tap selects; dragging never does.
+func _pick_individual(screen:Vector2)->void:
+	if stream.ecosystem==null or world_view.size.x<=0 or size.x<=0:
+		return
+	var eco:Node3D=stream.ecosystem
+	var pixel:=screen*Vector2(world_view.size)/size
+	var ray_origin:=camera.project_ray_origin(pixel)
+	var ray_direction:=camera.project_ray_normal(pixel)
+	var best:=INF
+	var chosen_kind:=""
+	var chosen_index:=-1
+	for kind in eco.visible_ids:
+		var mesh:MultiMesh=eco.batches[kind]
+		var bounds:=mesh.mesh.get_aabb()
+		var ids:Array=eco.visible_ids[kind]
+		for n in ids.size():
+			var pose:=mesh.get_instance_transform(n)
+			var centre:Vector3=pose*bounds.get_center()
+			if camera.is_position_behind(centre):
+				continue
+			var t:=ray_direction.dot(centre-ray_origin)
+			if t<=0.0:
+				continue
+			var projected:=camera.unproject_position(centre)
+			var top_point:=pose*(bounds.position+bounds.size*Vector3(0.5,1.0,0.5))
+			var radius:=maxf(8.0,camera.unproject_position(top_point).distance_to(projected))
+			radius=minf(radius+5.0,60.0)
+			var d:=pixel.distance_to(projected)
+			if d>radius:
+				continue
+			var score:=d/radius+t*0.0002
+			if score<best:
+				best=score
+				chosen_kind=kind
+				chosen_index=int(ids[n])
+	if chosen_index>=0:
+		_select_individual(chosen_kind,chosen_index)
+	else:
+		_clear_individual()
+
 func _make_loading() -> void:
 	load_screen = ColorRect.new()
 	load_screen.color = Color("#18120d")
@@ -334,6 +431,8 @@ func _open_pause()->void:
 	if controller==null or _menu_open:
 		return
 	_menu_open=true
+	_tap_index=-1
+	_mouse_pick=false
 	controller.cancel_touch()
 	_blocked_touches.clear()
 	stream.set_suspended(true)
@@ -478,6 +577,7 @@ func _process(delta: float) -> void:
 		_precip_time += delta
 		if _status_age <= 0.0:
 			_status_age = 0.5
+			_refresh_individual()
 			var centre: Vector2=controller.centre
 			GameRuntime.audio.update_world_audio(stream.ecosystem.weather,maxf(0.0,stream.world.bank_distance(centre.x,centre.y)))
 			climate_label.text = stream.ecosystem.clock_text()+"\n"+stream.ecosystem.weather_text()+"\n%d FPS / %d" % [Engine.get_frames_per_second(),Engine.max_fps]
@@ -639,12 +739,18 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch:
 		if not event.pressed:
+			if _tap_index==event.index and not _menu_open and not _suspended and not dialog.visible and event.position.distance_to(_tap_start)<12.0:
+				_pick_individual(event.position)
+			_tap_index=-1
 			controller.touch_end(event.index)
 			_blocked_touches.erase(event.index)
 		elif Rect2(Vector2.ZERO, Vector2(size.x, maxf(60.0,top.size.y))).has_point(event.position):
 			_blocked_touches[event.index] = true
 			controller.cancel_touch()
 	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION and not event.pressed:
+		if _mouse_pick and event.button_index==MOUSE_BUTTON_LEFT and not _menu_open and not dialog.visible and event.position.distance_to(_tap_start)<12.0:
+			_pick_individual(event.position)
+		_mouse_pick=false
 		controller.mouse(event)
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -652,11 +758,23 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var handled := false
 	if event is InputEventScreenTouch and event.pressed:
+		if controller._touch.is_empty():
+			_tap_index=event.index
+			_tap_start=event.position
+		else:
+			_tap_index=-1
 		controller.touch_start(event.index, event.position)
 		handled = true
 	elif event is InputEventScreenDrag:
+		if event.position.distance_to(_tap_start)>=12.0:
+			_tap_index=-1
 		handled = controller.touch_drag(event.index, event.position)
 	elif event is InputEventMouse and event.device != InputEvent.DEVICE_ID_EMULATION:
+		if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+			_mouse_pick=true
+			_tap_start=event.position
+		elif event is InputEventMouseMotion and event.position.distance_to(_tap_start)>=12.0:
+			_mouse_pick=false
 		handled = controller.mouse(event)
 	if handled:
 		get_viewport().set_input_as_handled()
