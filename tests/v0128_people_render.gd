@@ -46,6 +46,31 @@ func _run()->void:
 			var p:=actor.position
 			if absf(p.y+actor.mesh.get_aabb().position.y-page.stream.ground_at_rendered(p.x,p.z))>0.015:
 				failures+=1
+		if view[3]=="front":
+			# Hide only the preview while keeping the same settled camera and
+			# paused ecosystem; check that its rendered pixels really change.
+			page._menu_open=true
+			page.stream.set_suspended(true)
+			page.people_preview.hide()
+			for i in 4:
+				await process_frame
+			await RenderingServer.frame_post_draw
+			var background:Image=page.world_view.get_texture().get_image()
+			var changed:=0
+			if image!=null and background!=null and image.get_size()==background.get_size():
+				for y in range(0,image.get_height(),2):
+					for x in range(0,image.get_width(),2):
+						var a:=image.get_pixel(x,y)
+						var b:=background.get_pixel(x,y)
+						if absf(a.r-b.r)+absf(a.g-b.g)+absf(a.b-b.b)>0.15:
+							changed+=1
+			if changed<30:
+				failures+=1
+				push_error("FAIL human preview produces no visible foreground")
+			page.people_preview.show()
+			page._menu_open=false
+			page.stream.set_suspended(false)
+			print("PEOPLE_FOREGROUND_PIXELS ",changed)
 		print("PEOPLE_MAP ",view[3]," actors=",page.people_preview.get_child_count()," draw_calls=",page.world_view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME))
 	page.people_button.pressed.emit()
 	if page.people_preview!=null:
