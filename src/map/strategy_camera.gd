@@ -1,6 +1,8 @@
 extends RefCounted
 
-enum Gesture { NONE, ZOOM, TURN, TILT }
+enum Gesture { NONE, TRANSFORM, TILT }
+const DEFAULT_TOUCH := {"pan":1.0,"zoom":1.0,"turn":1.0,"tilt":1.0,"assist":true}
+const TOUCH_PATH := "user://touch.cfg"
 
 var world: RefCounted
 var camera: Camera3D
@@ -19,6 +21,9 @@ var _gesture := Gesture.NONE
 var _start_pair := Vector2.ZERO
 var _start_midpoint := Vector2.ZERO
 var _viewport_height := 540.0
+var viewport_size := Vector2(960,540)
+var preferences := DEFAULT_TOUCH.duplicate()
+var initial_centre := Vector2.ZERO
 var _mouse_button := 0
 var _log_timer := 0.0
 var _input_dirty := false
@@ -33,6 +38,25 @@ func _init(model: RefCounted, view: Camera3D) -> void:
 	var stream: Dictionary = world.river(80.0)
 	centre = Vector2(stream.x - 65.0, 80.0)
 	desired_centre = centre
+	initial_centre = centre
+
+static func read_preferences()->Dictionary:
+	var result:=DEFAULT_TOUCH.duplicate()
+	var cfg:=ConfigFile.new()
+	if cfg.load(TOUCH_PATH)==OK:
+		for key in ["pan","zoom","turn","tilt"]:
+			result[key]=clampf(float(cfg.get_value("touch",key,1.0)),0.5,2.0)
+		result.assist=bool(cfg.get_value("touch","assist",true))
+	return result
+
+static func save_preferences(values:Dictionary)->Error:
+	var cfg:=ConfigFile.new()
+	for key in DEFAULT_TOUCH:
+		cfg.set_value("touch",key,values.get(key,DEFAULT_TOUCH[key]))
+	return cfg.save(TOUCH_PATH)
+
+func reset_view()->void:
+	set_pose(initial_centre,180.0,-0.60,deg_to_rad(55.0))
 
 func set_pose(target: Vector2, zoom: float, bearing: float, angle: float) -> void:
 	desired_centre = _limit(target)
@@ -47,7 +71,7 @@ func update(delta: float, viewport_height: float) -> void:
 			and absf(distance - desired_distance) <= 0.025 \
 			and absf(angle_difference(yaw, desired_yaw)) <= 0.0002 and absf(pitch - desired_pitch) <= 0.0002:
 		return
-	var ease := 1.0 - exp(-delta * 9.3)
+	var ease := 1.0 - exp(-delta * (18.0 if not _touch.is_empty() else 13.0))
 	centre = centre.lerp(desired_centre, ease)
 	distance = lerpf(distance, desired_distance, ease)
 	yaw = lerp_angle(yaw, desired_yaw, ease)
@@ -115,44 +139,61 @@ func touch_drag(index: int, position: Vector2) -> bool:
 	var separation := b1 - a1
 	var midpoint := (a1 + b1) * 0.5
 	if _gesture == Gesture.NONE:
-		var scale_score := absf(log(maxf(1.0, separation.length()) / maxf(1.0, _start_pair.length()))) / 0.055
-		var turn_score := absf(wrapf(separation.angle() - _start_pair.angle(), -PI, PI)) / 0.122
+		var scale_delta := absf(log(maxf(1.0, separation.length()) / maxf(1.0, _start_pair.length())))
+		var turn_delta := absf(wrapf(separation.angle() - _start_pair.angle(), -PI, PI))
 		var displacement := midpoint - _start_midpoint
-		var tilt_score := maxf(0.0, absf(displacement.y) - absf(displacement.x)) / 12.0
-		if maxf(scale_score, maxf(turn_score, tilt_score)) < 1.0:
-			return true
-		if scale_score >= turn_score and scale_score >= tilt_score:
-			_gesture = Gesture.ZOOM
-		elif turn_score >= tilt_score:
-			_gesture = Gesture.TURN
+		# Vertical parallel motion is tilt; pinch, rotation and translation
+		# share a transform so they can be combined without lifting fingers.
+		if absf(displacement.y)>12.0 and absf(displacement.y)>absf(displacement.x)*1.6 and scale_delta<0.075 and turn_delta<0.13:
+			_gesture=Gesture.TILT
+		elif scale_delta>0.055 or turn_delta>0.122 or absf(displacement.x)>10.0 or displacement.length()>24.0:
+			_gesture=Gesture.TRANSFORM
 		else:
-			_gesture = Gesture.TILT
+			return true
 	var old_pair := b0 - a0
-	match _gesture:
-		Gesture.ZOOM:
-			zoom(old_pair.length() / maxf(1.0, separation.length()))
-		Gesture.TURN:
-			rotate(wrapf(separation.angle() - old_pair.angle(), -PI, PI))
-		Gesture.TILT:
-			tilt((midpoint.y - (a0.y + b0.y) * 0.5) / _viewport_height * 2.1)
+	var old_mid := (a0+b0)*0.5
+	if _gesture==Gesture.TILT:
+		tilt((midpoint.y-old_mid.y)/_viewport_height*2.1)
+	else:
+		var anchor:=desired_centre+_ground_offset(old_mid)
+		zoom(old_pair.length()/maxf(1.0,separation.length()))
+		rotate(wrapf(separation.angle()-old_pair.angle(),-PI,PI))
+		var target:=anchor-_ground_offset(midpoint)
+		desired_centre=_limit(desired_centre+(target-desired_centre)*float(preferences.pan))
 	return true
+
+# Perspective projection onto the horizontal focus plane, using desired pose
+# rather than delayed rendered pose. Near the horizon bound the ray distance.
+func _ground_offset(point:Vector2)->Vector2:
+	var ndc:Vector2=(point/Vector2(maxf(1.0,viewport_size.x),maxf(1.0,viewport_size.y))-Vector2(0.5,0.5))*2.0
+	var half_fov:=tan(deg_to_rad(camera.fov*0.5))
+	var h:=Vector2(sin(desired_yaw),cos(desired_yaw))
+	var right:=Vector2(cos(desired_yaw),-sin(desired_yaw))
+	var down:=ndc.y*half_fov
+	var horizontal:=ndc.x*half_fov*viewport_size.x/maxf(1.0,viewport_size.y)
+	var t:=desired_distance*sin(desired_pitch)/maxf(0.18,sin(desired_pitch)+down*cos(desired_pitch))
+	return h*(desired_distance*cos(desired_pitch)+t*(-cos(desired_pitch)+down*sin(desired_pitch)))+right*t*horizontal
+
+func focus_at(point:Vector2)->void:
+	desired_centre=_limit(desired_centre+_ground_offset(point))
+	_input_dirty=true
 
 func pan(screen_delta: Vector2) -> void:
 	var amount := clampf(distance * 0.94 / _viewport_height, 0.016, 8.0)
 	var rotation := Vector2(screen_delta.x, screen_delta.y / maxf(0.41, sin(pitch))).rotated(-yaw)
-	desired_centre = _limit(desired_centre - rotation * amount)
+	desired_centre = _limit(desired_centre - rotation * amount * float(preferences.pan))
 	_input_dirty = true
 
 func zoom(ratio: float) -> void:
-	desired_distance = clampf(desired_distance * clampf(ratio, 0.80, 1.25), minimum_zoom, maximum_zoom)
+	desired_distance = clampf(desired_distance * pow(clampf(ratio, 0.80, 1.25),float(preferences.zoom)), minimum_zoom, maximum_zoom)
 	_input_dirty = true
 
 func rotate(radians: float) -> void:
-	desired_yaw = wrapf(desired_yaw + clampf(radians, -0.23, 0.23), -PI, PI)
+	desired_yaw = wrapf(desired_yaw + clampf(radians * float(preferences.turn), -0.23, 0.23), -PI, PI)
 	_input_dirty = true
 
 func tilt(radians: float) -> void:
-	desired_pitch = clampf(desired_pitch + radians, deg_to_rad(15.0), deg_to_rad(87.0))
+	desired_pitch = clampf(desired_pitch + radians * float(preferences.tilt), deg_to_rad(15.0), deg_to_rad(87.0))
 	_input_dirty = true
 
 func mouse(event: InputEvent) -> bool:
