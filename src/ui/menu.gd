@@ -15,6 +15,7 @@ var main_panel: VBoxContainer
 const SettingsView := preload("res://src/ui/settings_view.gd")
 const Runtime := preload("res://src/ui/services/runtime.gd")
 const DisplayPrefs := preload("res://src/ui/display_settings.gd")
+const MapSave := preload("res://src/map/map_save.gd")
 var _fps_caption: Label
 var _fps_age := 0.0
 var settings_panel: VBoxContainer
@@ -63,7 +64,7 @@ func _ready() -> void:
 	main_panel.add_theme_constant_override("separation", 12)
 	margins.add_child(main_panel)
 	continue_button = _button(main_panel, "继续游戏", _continue_game)
-	continue_button.disabled = not FileAccess.file_exists("user://savegame.json") and Catalog.resume_id().is_empty() and not Catalog.has_retired_session()
+	continue_button.disabled = MapSave.read().is_empty() and not FileAccess.file_exists("user://savegame.json") and Catalog.resume_id().is_empty() and not Catalog.has_retired_session()
 	var new_game := _button(main_panel, "新的游戏", _open_map_setup)
 	new_game.add_theme_color_override("font_color", GOLD)
 	_button(main_panel, "设置", _open_settings)
@@ -146,7 +147,7 @@ func _open_main() -> void:
 	settings_panel.show_categories()
 	settings_panel.hide()
 	main_panel.show()
-	continue_button.disabled = not FileAccess.file_exists("user://savegame.json") and Catalog.resume_id().is_empty() and not Catalog.has_retired_session()
+	continue_button.disabled = MapSave.read().is_empty() and not FileAccess.file_exists("user://savegame.json") and Catalog.resume_id().is_empty() and not Catalog.has_retired_session()
 	runtime.set_scene("主菜单")
 
 func _label_add(parent: Control, text: String, size: int) -> Label:
@@ -175,6 +176,10 @@ func build_update_page(detail: Control) -> void:
 	_refresh_update()
 
 func _continue_game() -> void:
+	var saved:=MapSave.read()
+	if not saved.is_empty():
+		_create_map(str(saved.map),saved)
+		return
 	var id := Catalog.resume_id()
 	if not id.is_empty():
 		_create_map(id)
@@ -271,13 +276,14 @@ func _open_map_setup() -> void:
 	map_setup.show()
 	GameRuntime.set_scene("选择地图")
 
-func _create_map(id: String) -> void:
+func _create_map(id: String, saved: Dictionary = {}) -> void:
 	var item := Catalog.find(id)
 	if item.is_empty():
 		return
 	var page := MapPage.new()
 	page.map_id = id
-	page.seed_value = item.seed
+	page.seed_value = int(saved.get("seed",item.seed))
+	page.resume_data = saved
 	page.map_settings = Catalog.settings(id)
 	page.returned.connect(func():
 		show()
