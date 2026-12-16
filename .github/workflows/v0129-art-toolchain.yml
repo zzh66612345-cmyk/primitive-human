@@ -1,0 +1,88 @@
+name: V0.12.9 professional art toolchain
+on:
+  push:
+    branches: [development-v0129-art-lab]
+    paths:
+      - '.github/workflows/v0129-art-toolchain.yml'
+      - 'scripts/art/lab/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: primitive-human-art-toolchain
+  cancel-in-progress: true
+jobs:
+  install-and-verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install Blender and native asset utilities
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+          sudo apt-get "${apt_sources[@]}" update
+          sudo apt-get "${apt_sources[@]}" install -y blender python3-venv git-lfs ffmpeg imagemagick xvfb xauth libgl1-mesa-dri
+          mkdir -p "$RUNNER_TEMP/art-lab"
+          python3 -m venv "$RUNNER_TEMP/art-python"
+          "$RUNNER_TEMP/art-python/bin/python" -m pip install numpy scipy pillow trimesh pygltflib
+          printf '%s\n' "ART_LAB_OUTPUT=$RUNNER_TEMP/art-lab" "XDG_DATA_HOME=$RUNNER_TEMP/godot-data" "XDG_CONFIG_HOME=$RUNNER_TEMP/godot-config" "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          printf '%s\n' "$RUNNER_TEMP/art-python/bin" "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - name: Install repository pinned Godot and Android export tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/android/install-godot.sh
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+          mkdir -p "$XDG_CONFIG_HOME/godot"
+          cat > "$XDG_CONFIG_HOME/godot/editor_settings-4.7.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          EOF
+      - name: Record installed versions and test Python asset libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            blender --version
+            godot --version
+            python --version
+            git --version
+            git lfs version
+            ffmpeg -version | head -n 1
+            convert -version
+            java -version
+            "$ANDROID_HOME/platform-tools/adb" version
+            "$ANDROID_HOME/build-tools/36.0.0/aapt" version
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" version
+            python -c 'import numpy, scipy, PIL, trimesh, pygltflib; print("ART_LAB_PYTHON_PASS"); print(numpy.__version__, scipy.__version__, PIL.__version__, trimesh.__version__, pygltflib.__version__)'
+          } 2>&1 | tee "$ART_LAB_OUTPUT/versions.txt"
+          python -m pip freeze > "$ART_LAB_OUTPUT/python-packages.txt"
+      - name: Test professional Blender mesh rig animation and GLB export
+        shell: bash
+        run: |
+          set -euo pipefail
+          blender --background --factory-startup --python-exit-code 1 --python scripts/art/lab/smoke_blender.py 2>&1 | tee "$ART_LAB_OUTPUT/blender.log"
+          grep -F ART_LAB_BLENDER_PASS "$ART_LAB_OUTPUT/blender.log"
+          test -s "$ART_LAB_OUTPUT/toolchain-test.blend"
+          test -s "$ART_LAB_OUTPUT/toolchain-test.glb"
+          python -c 'import os,trimesh; s=trimesh.load(os.path.join(os.environ["ART_LAB_OUTPUT"],"toolchain-test.glb"),force="scene"); assert len(s.geometry)>0'
+      - name: Test Godot mesh skeleton and animation import
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/art-godot"
+          cp scripts/art/lab/smoke_godot.gd "$RUNNER_TEMP/art-godot/"
+          printf 'config_version=5\n[application]\nconfig/name="Art lab"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n' > "$RUNNER_TEMP/art-godot/project.godot"
+          godot --headless --path "$RUNNER_TEMP/art-godot" --script res://smoke_godot.gd 2>&1 | tee "$ART_LAB_OUTPUT/godot.log"
+          grep -F ART_LAB_GODOT_PASS "$ART_LAB_OUTPUT/godot.log"
+          if grep -Ei 'SCRIPT ERROR|Parse Error|^FAIL ' "$ART_LAB_OUTPUT/godot.log"; then exit 1; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: professional-art-toolchain-evidence
+          path: ${{ runner.temp }}/art-lab/
+          if-no-files-found: warn
