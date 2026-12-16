@@ -135,7 +135,10 @@ void fragment() {
 	vec3 snow_tone = mix(vec3(0.58,0.65,0.71),vec3(0.88,0.89,0.89),mix(patch.g,drift,0.38));
 	land = mix(land, snow_tone, snow_cover);
 	float apron = smoothstep(0.0, 550.0, exterior);
-	ALBEDO = mix(land, vec3(0.30, 0.36, 0.32), apron * 0.82);
+	// The backdrop shares the same seasonal climate; fading toward a green
+	// horizon in winter produces a visible square around the playable map.
+	vec3 exterior_tone = mix(vec3(0.30,0.36,0.32),snow_tone,snow_cover);
+	ALBEDO = mix(land, exterior_tone, apron * 0.82);
 	float damp = max(shore_wet * 0.76, wetness) * (1.0 - snow_cover);
 	ROUGHNESS = mix(0.96, 0.64, damp);
 	SPECULAR = 0.12 + damp * 0.12;
