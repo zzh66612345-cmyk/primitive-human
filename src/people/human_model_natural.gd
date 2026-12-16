@@ -26,10 +26,10 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 	# Separate age-specific anatomy: head, torso length and limb proportions.
 	var hip_y:=0.49 if child else 0.51
 	var shoulder_y:=0.755 if child else 0.79
-	var neck_y:=0.833 if child else 0.850
-	var head_y:=0.913 if child else 0.924
-	var head_rx:=0.067 if child else 0.054
-	var head_ry:=0.085 if child else 0.072
+	var neck_y:=0.815 if child else 0.835
+	var head_y:=0.905 if child else (0.909 if old else 0.916)
+	var head_rx:=0.066 if child else (0.055 if female else 0.058)
+	var head_ry:=0.091 if child else 0.080
 	var head_rz:=0.068 if child else 0.059
 	var shoulder:=0.109 if child else (0.113 if female else 0.127)
 	if old:
@@ -77,12 +77,12 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 	var pendant_path:Array[Vector3]=[]
 	for i in 19:
 		var a:=TAU*float(i)/18.0
-		pendant_path.append(Vector3(cos(a)*0.045,neck_y-0.025-0.042*maxf(0.0,sin(a)),lean+sin(a)*0.042))
+		pendant_path.append(Vector3(cos(a)*0.037,neck_y-0.017-0.042*maxf(0.0,sin(a)),lean+sin(a)*(0.038+0.035*maxf(0.0,sin(a)))))
 	var pendant_radii:Array=[]
 	pendant_radii.resize(pendant_path.size())
 	pendant_radii.fill(0.002)
 	_swept(s,pendant_path,pendant_radii,cord,6)
-	_oval(s,Vector3(0,neck_y-0.08,lean+0.046),Vector3(0.007,0.016,0.005),Color("#c1af8d"),10,7)
+	_oval(s,Vector3(0,neck_y-0.073,lean+0.078),Vector3(0.006,0.012,0.004),Color("#c1af8d"),10,7)
 	if not child:
 		_oval(s,Vector3(hip*0.67,0.545,0.078),Vector3(0.038,0.042,0.018),hide.darkened(0.17),16,10,1)
 	# Face: shaped jaw, temples, cheeks, nose and ears, no exaggerated eyes.
@@ -106,6 +106,22 @@ static func build(sex:String,stage:String)->MeshInstance3D:
 	for i in points.size():
 		points[i]*=height
 	arrays[Mesh.ARRAY_VERTEX]=points
+	# Godot uses clockwise front faces. Several parametric ring surfaces were
+	# wound oppositely, so double-sided lighting inverted their outward normals.
+	# Repair the winding without changing the positions or the UV attributes.
+	var normals:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+	var indices:=PackedInt32Array()
+	for i in range(0,points.size(),3):
+		var geometric:Vector3=(points[i+1]-points[i]).cross(points[i+2]-points[i])
+		var outward:Vector3=normals[i]+normals[i+1]+normals[i+2]
+		indices.append(i)
+		if geometric.dot(outward)>0.0:
+			indices.append(i+2)
+			indices.append(i+1)
+		else:
+			indices.append(i+1)
+			indices.append(i+2)
+	arrays[Mesh.ARRAY_INDEX]=indices
 	var mesh:=ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	var mat:=StandardMaterial3D.new()
@@ -224,7 +240,7 @@ static func _face_surface(n:Vector3,r:Vector3,old:bool,child:bool)->Vector3:
 	var x:=absf(n.x)
 	var y:=n.y
 	var jaw:=smoothstep(-0.99,-0.28,y)
-	p.x*=lerpf(0.79 if child else 0.88,1.0,jaw)
+	p.x*=lerpf(0.87 if child else 0.95,1.0,jaw)
 	var orbital:=exp(-pow((x-0.39)*5.9,2)-pow((y-0.10)*8.0,2))
 	var cheek:=exp(-pow((x-0.55)*4.1,2)-pow((y+0.13)*5.1,2))
 	var brow:=exp(-pow((x-0.36)*4.7,2)-pow((y-0.25)*10.0,2))
@@ -233,7 +249,7 @@ static func _face_surface(n:Vector3,r:Vector3,old:bool,child:bool)->Vector3:
 	var alar:=exp(-pow((x-0.095)*15.0,2)-pow((y+0.17)*13.0,2))
 	var mouth:=exp(-pow(n.x*3.5,2)-pow((y+0.41)*7.5,2))
 	var chin:=exp(-pow(n.x*3.0,2)-pow((y+0.66)*8.0,2))
-	p.z+=front*r.z*(-0.13*orbital+0.105*cheek+0.06*brow+0.23*nose+0.13*bridge+0.055*alar+0.075*mouth+0.08*chin)
+	p.z+=front*r.z*(-0.13*orbital+0.105*cheek+0.06*brow+0.18*nose+0.115*bridge+0.045*alar+0.075*mouth+0.08*chin)
 	if old:
 		p.x*=1.0-0.07*front*exp(-pow((y+0.28)*4.0,2))
 		p.z-=0.024*r.z*front*exp(-pow((x-0.37)*4.5,2)-pow((y+0.33)*5.0,2))
@@ -332,11 +348,11 @@ static func _hair_cap(s:SurfaceTool,centre:Vector3,r:Vector3,c:Color,female:bool
 			for q in [Vector2i(i,j),Vector2i(i,j+1),Vector2i(i+1,j+1),Vector2i(i,j),Vector2i(i+1,j+1),Vector2i(i+1,j)]:
 				var a:=TAU*float(q.x)/sides
 				var front:=sin(a)
-				var edge:=lerpf(1.96 if female else 1.75,0.98,smoothstep(-0.35,0.95,front))
+				var edge:=lerpf(2.08 if female else 1.83,1.10 if old else 1.05,smoothstep(-0.35,0.95,front))
 				edge+=0.045*sin(a*9.0)+0.030*cos(a*13.0)+0.055*sin(a*3.0+0.9)
 				var b:=edge*float(q.y)/rows
 				var n:=Vector3(sin(b)*cos(a),cos(b),sin(b)*sin(a))
-				var wave:=1.042+0.032*sin(a*7.0+b*4.6)*sin(b)+0.013*sin(a*17.0-b*9.0)
+				var wave:=1.065+0.045*sin(a*7.0+b*4.6)*sin(b)+0.022*sin(a*17.0-b*9.0)*sin(b)
 				var p:=centre+n*r*wave+Vector3.UP*0.005
 				var tone:=c.lightened(0.10*sin(a*19.0+b*7.8)+0.04*sin(a*41.0-b*15.0))
 				_point(s,p,n/r,tone,2)
@@ -349,11 +365,11 @@ static func _beard(s:SurfaceTool,centre:Vector3,r:Vector3,c:Color,old:bool)->voi
 			for q in [Vector2i(i,j),Vector2i(i,j+1),Vector2i(i+1,j+1),Vector2i(i,j),Vector2i(i+1,j+1),Vector2i(i+1,j)]:
 				var a:=lerpf(-1.52,1.52,float(q.x)/sides)
 				var t:=float(q.y)/rows
-				var start:=2.03-0.51*pow(absf(sin(a)),1.8)+0.045*sin(a*13.0)
+				var start:=(1.96 if old else 2.20)-0.64*pow(absf(sin(a)),1.8)+0.075*sin(a*13.0)+0.025*cos(a*31.0)
 				var end:=2.88+0.13*cos(a)+(0.12 if old else 0.0)
 				var b:=lerpf(start,end,t)
 				var n:=Vector3(sin(a)*sin(b),cos(b),cos(a)*sin(b))
-				var spread:=1.018+0.013*sin(a*19.0+t*8.0)
+				var spread:=1.025+0.024*sin(a*19.0+t*8.0)
 				var p:=centre+_face_surface(n,r,old,false)*spread
 				p.y-=t*t*(0.018 if old else 0.003)*(0.75+0.25*cos(a*17.0))
 				p.z+=0.002*t
@@ -364,7 +380,7 @@ static func _beard(s:SurfaceTool,centre:Vector3,r:Vector3,c:Color,old:bool)->voi
 		for i in 13:
 			var t:=float(i)/12.0
 			path.append(_face_at(centre,r,side*lerpf(0.035,0.30,t),-0.305-0.065*t,old,false,0.002))
-			widths.append(0.0020+0.0012*sin(t*PI))
+			widths.append(0.0009+0.0011*sin(t*PI))
 		_swept(s,path,widths,c,9,2)
 
 static func _hand(s:SurfaceTool,wrist:Vector3,side:float,skin:Color,child:bool)->void:
@@ -440,9 +456,9 @@ static func _surface_atlas()->Texture2D:
 				var v:=float(y)
 				var grain:=noise.get_noise_2d(u*3.1,v*3.1)
 				var broad:=noise.get_noise_2d(u*0.38+73.0,v*0.38)
-				var shade:=0.94+0.035*grain+0.02*broad
+				var shade:=0.965+0.018*grain+0.016*broad
 				if zone==1:
-					shade=0.87+0.11*grain+0.09*broad+0.035*sin(u*1.6+v*0.54)
+					shade=0.89+0.13*grain+0.10*broad+0.055*noise.get_noise_2d(u*1.7,v*0.47)
 				elif zone==2:
 					shade=0.90+0.065*noise.get_noise_2d(u*4.8,v*0.62)+0.035*broad
 				elif zone==3:
