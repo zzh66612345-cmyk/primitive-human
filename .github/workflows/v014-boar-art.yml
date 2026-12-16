@@ -1,0 +1,59 @@
+name: Animal art laboratory - boar candidate
+on:
+  push:
+    branches: [development-v014-animal-art]
+    paths: ['scripts/art/blender/boar_candidate.py', '.github/workflows/v014-boar-art.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: boar-art-lab
+  cancel-in-progress: true
+jobs:
+  sculpt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install Blender and render tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y blender
+          blender --version
+          python3 -m py_compile scripts/art/blender/boar_candidate.py
+      - name: Build, bake, export and render actual boar model
+        run: |
+          set -euo pipefail
+          export ANIMAL_ART_OUT="$RUNNER_TEMP/boar-art"
+          mkdir -p "$ANIMAL_ART_OUT"
+          blender -b --factory-startup -t 4 --python-exit-code 1 --python scripts/art/blender/boar_candidate.py 2>&1 | tee "$ANIMAL_ART_OUT/build.log"
+          grep -F 'BOAR_ART_RESULT' "$ANIMAL_ART_OUT/build.log"
+          python3 - <<'PY'
+          import os,json,struct,pathlib
+          root=pathlib.Path(os.environ['ANIMAL_ART_OUT'])
+          m=json.loads((root/'manifest.json').read_text())
+          assert m['mesh_triangles']['LOD0']>m['mesh_triangles']['LOD1']>m['mesh_triangles']['LOD2']>0
+          for i in range(3):
+              b=(root/f'boar-lod{i}.glb').read_bytes()
+              magic,version,total=struct.unpack_from('<4sII',b)
+              assert magic==b'glTF' and version==2 and total==len(b)
+              n,kind=struct.unpack_from('<II',b,12)
+              assert kind==0x4e4f534a
+              data=json.loads(b[20:20+n])
+              assert data['meshes'] and data['images'] and data['textures']
+              assert any('baseColorTexture' in mat.get('pbrMetallicRoughness',{}) for mat in data['materials'])
+          for name in ['three-quarter','side','front','rear','albedo']:
+              b=(root/f'boar-{name}.png').read_bytes()
+              assert b[:8]==b'\x89PNG\r\n\x1a\n' and len(b)>1000,name
+          assert (root/'boar-source.blend').stat().st_size>10000
+          print('Verified actual GLBs, baked albedo, editable Blender source and four render files.')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: boar-real-model-candidate
+          path: ${{ runner.temp }}/boar-art/
+          if-no-files-found: warn
