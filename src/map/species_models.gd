@@ -90,7 +90,21 @@ static func animal(kind: String) -> ArrayMesh:
 			for side: float in [-1.0,1.0]:
 				Nature._tri(s,Vector3(side*0.055,-0.015,0.12),Vector3(side*0.15,-0.055,-0.07),Vector3(side*0.06,-0.06,-0.10),fur)
 				_oval(s,Vector3(side*0.064,0.027,0.19),Vector3.ONE*0.013,dark,6,4)
-	return s.commit()
+	# Store the coat and gait channel in mesh UVs as well as vertex colour.
+	# Compatibility MultiMesh colour modulation must not erase the coat.
+	var original:=s.commit()
+	var arrays:=original.surface_get_arrays(0)
+	var colours:PackedColorArray=arrays[Mesh.ARRAY_COLOR]
+	var rg:=PackedVector2Array()
+	var ba:=PackedVector2Array()
+	for colour in colours:
+		rg.append(Vector2(colour.r,colour.g))
+		ba.append(Vector2(colour.b,colour.a))
+	arrays[Mesh.ARRAY_TEX_UV]=rg
+	arrays[Mesh.ARRAY_TEX_UV2]=ba
+	var result:=ArrayMesh.new()
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	return result
 
 static func _canid(s: SurfaceTool,wolf: bool,k: float,fur: Color)->void:
 	var shape:Array[Vector4]=[Vector4(-0.47,0.60,0.04,0.06),Vector4(-0.35,0.60,0.15,0.18),Vector4(-0.10,0.62,0.14,0.18),Vector4(0.12,0.65,0.18,0.22),Vector4(0.30,0.67,0.20,0.24),Vector4(0.49,0.72,0.105,0.13)]
