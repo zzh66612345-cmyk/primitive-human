@@ -1,0 +1,75 @@
+name: V0.12.9 tested return menu automatic release
+on:
+  push:
+    branches: [fix-v0129-return-menu]
+    paths: ['.github/release-requests/V0.12.9.json']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: primitive-human-android-release
+  cancel-in-progress: false
+jobs:
+  verify-and-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require authorized isolated return-menu fix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          approval=.github/release-requests/V0.12.9.json
+          jq -e '.version=="V0.12.9" and .approval=="release-v0129-return" and .scope=="return-menu-only" and .android_device_qa=="not_performed"' "$approval"
+          commit=$(jq -er '.reviewed_commit|select(test("^[0-9a-f]{40}$"))' "$approval")
+          [[ "$(git diff --name-only "$commit" "$GITHUB_SHA")" == "$approval" ]]
+          git merge-base --is-ancestor "$commit" "$GITHUB_SHA"
+          [[ "$(git diff --name-only V0.12.8 -- src assets android_bridge)" == src/map/map_page.gd ]]
+      - uses: ./.github/actions/v0129-return-check
+      - name: Verify signed candidate startup and rollback
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash scripts/update/verify_v0129_signed_candidate.sh
+      - name: Publish verified incremental fix
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION: V0.12.9
+          VERSION_CODE: '12'
+          RESOURCE_VERSION_CODE: '12'
+          RELEASE_TAG: V0.12.9
+          BASE_VERSION: V0.12
+          BASE_APK_RELEASE: V0.12
+          UPDATE_KIND: pck
+          TITLE: 原始人(V0.12.9)
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          baseline=5ab9964a8bdfff07182afa35118bc874f7e1925d
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/fix-v0129-return-menu" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$baseline" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == V0.12.8 ]]
+          git merge-base --is-ancestor "$baseline" "$GITHUB_SHA"
+          bash scripts/update/distribute.sh
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e '.tag_name=="V0.12.9" and .draft==false and ([.assets[].name]|sort)==["resource-index.json","resources-from-V0.12.8.pck","resources.pck","update.json"]'
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$GITHUB_SHA" -F force=false --jq .object.sha | grep -Fx "$GITHUB_SHA"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0129-return-menu-evidence
+          path: |
+            ${{ runner.temp }}/v0129-return-evidence/**/*.png
+            ${{ runner.temp }}/v0129-return-evidence/**/*.json
+            ${{ runner.temp }}/v0129-return-evidence/**/*.log
+            ${{ runner.temp }}/v0129-return-evidence/sizes.txt
+          if-no-files-found: warn
