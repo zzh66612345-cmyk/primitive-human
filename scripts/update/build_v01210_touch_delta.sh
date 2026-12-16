@@ -33,7 +33,7 @@ printf 'Prior tag commit: %s\n' "$baseline"
 git diff --exit-code "$baseline" HEAD -- project.godot export_presets.cfg android_bridge src/update updates/public-key.pem src/ui
 printf 'Committed runtime changes:\n'
 git diff --name-only "$baseline" HEAD -- src assets android_bridge
-[[ "$(git diff --name-only "$baseline" HEAD -- src assets android_bridge)" == 
+[[ "$(git diff --name-only "$baseline" HEAD -- src assets android_bridge)" == $(printf '%s\n' src/map/map_page.gd src/map/strategy_camera.gd) ]]
 printf 'Generated working tree changes (not included in narrow patch):\n'
 git status --short
 # Protected runtime scripts and update key must also remain unchanged on disk.
