@@ -75,6 +75,38 @@ func _run() -> void:
 			expect(ages.size()==3 and group_counts.size()>1,"three age stages and multiple groups "+kind)
 			var info:Dictionary=eco.individual_info(kind,0)
 			expect(info.health>0 and info.health<=info.max_health,"individual health "+kind)
+		# Verify swept movement cannot pass through an explicitly placed obstacle.
+		eco._rebuild_animal_cells()
+		var pig:Dictionary=eco.records["pig"][0]
+		var p:Vector3=pig.position
+		var cell:Vector2i=eco._collision_cell(Vector2(p.x,p.z))
+		var obstacle_backup:Array=eco._solid_cells.get(cell,[]).duplicate()
+		var inserted:Array=obstacle_backup.duplicate()
+		inserted.append(Vector3(p.x,p.z,1.8))
+		eco._solid_cells[cell]=inserted
+		expect(eco._walk_candidate("pig",pig,0.0,0.8)==Vector3.INF,"swept animal path rejects solid obstacle")
+		eco._solid_cells[cell]=obstacle_backup
+		expect(not eco._space_clear(Vector2(p.x,p.z),0.4,"",false),"animal body occupies collision cell")
+		var before_positions:Dictionary={}
+		for kind in eco.ANIMALS:
+			before_positions[kind]=[]
+			for item in eco.records[kind]:
+				before_positions[kind].append(item.position)
+		for tick in 5:
+			eco._move_animals(0.25,true)
+			eco._move_animals(0.25,false)
+		eco._rebuild_animal_cells()
+		var moved:=0
+		var clear:=true
+		for kind in eco.ANIMALS:
+			for i in eco.records[kind].size():
+				var item:Dictionary=eco.records[kind][i]
+				var q:Vector3=item.position
+				if q.distance_squared_to(before_positions[kind][i])>0.0001:
+					moved+=1
+					var key:String="%s:%d"%[kind,int(item.id)]
+					clear=clear and eco._space_clear(Vector2(q.x,q.z),float(eco.BODY_RADIUS[kind])*eco.individual_scale(kind,item),key,kind=="fish")
+		expect(moved>0 and clear,"herds move without body overlap or solid obstacle penetration")
 		page._select_individual("pig",0)
 		expect(page.individual_panel.visible and page.individual_name.text.contains("猪") and page.individual_health.visible,"selected animal information panel")
 		page._clear_individual()
@@ -124,6 +156,7 @@ func _run() -> void:
 			totals[type] += chunk[type].size()
 		expect(totals[type] > 0, "natural species distributed " + type)
 	print("Ecology counts ", totals)
+	expect(totals.oak+totals.pine>28897 and totals.grass>1000,"expanded woodland and ground cover")
 	var heights: PackedFloat32Array = world.heights
 	print("Terrain extents metres ", Array(heights).min(), " to ", Array(heights).max(), "; initial build ", page.stream.elapsed_ms, " ms")
 	var seam := func(geometry: Array, edge: float) -> Dictionary:
