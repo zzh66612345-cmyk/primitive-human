@@ -1,0 +1,71 @@
+name: Verify V0.12.7 camera and ecology iteration
+description: Test expanded terrain, stable vegetation, water continuity, actual render validity and performance telemetry
+runs:
+  using: composite
+  steps:
+    - name: Prepare Godot, Android validation and visual tools
+      shell: bash
+      run: |
+        set -euo pipefail
+        export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+        export XDG_DATA_HOME="$RUNNER_TEMP/godot-data" XDG_CONFIG_HOME="$RUNNER_TEMP/godot-config"
+        export ANDROID_BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;36.0.0"
+        apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+        sudo apt-get "${apt_sources[@]}" update
+        sudo apt-get "${apt_sources[@]}" install -y xvfb xauth libgl1-mesa-dri ffmpeg
+        bash scripts/android/install-godot.sh
+        mkdir -p "$XDG_CONFIG_HOME/godot"
+        cat > "$XDG_CONFIG_HOME/godot/editor_settings-4.7.tres" <<SETTINGS
+        [gd_resource type="EditorSettings" format=3]
+
+        [resource]
+        export/android/java_sdk_path = "$JAVA_HOME"
+        export/android/android_sdk_path = "$ANDROID_HOME"
+        SETTINGS
+        printf '%s\n' "JAVA_HOME=$JAVA_HOME" "XDG_DATA_HOME=$XDG_DATA_HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" "ANDROID_BUILD_TOOLS=$ANDROID_BUILD_TOOLS" >> "$GITHUB_ENV"
+    - name: Restore verified art and import candidate
+      shell: bash
+      run: |
+        set -euo pipefail
+        output="$RUNNER_TEMP/v0127-evidence"
+        mkdir -p "$output"
+        python3 scripts/update/release_guard.py V0.12.7 pck V0.12
+        bash scripts/art/restore_v011_release_assets.sh
+        python3 scripts/art/restore_v0124_surface_inputs.py
+        python3 -m pip install numpy --quiet
+        python3 scripts/art/generate_v012_audio.py
+        python3 scripts/art/verify_frozen_assets.py
+        godot --headless --editor --import 2>&1 | tee "$output/import.log"
+        timeout 240 godot --headless --script res://scripts/map/build_thumbnails.gd 2>&1 | tee "$output/thumbnails.log"
+        cp assets/terrain/v09/previews/valley.png "$output/valley-preview.png"
+        godot --headless --editor --import 2>&1 | tee "$output/preview-import.log"
+        if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error' "$output/"*.log; then exit 1; fi
+    - name: Verify 4km terrain and all existing regressions
+      shell: bash
+      run: |
+        set -euo pipefail
+        output="$RUNNER_TEMP/v0127-evidence"
+        for test in v0126_species_smoke v0126_seasons_smoke v0125_valley_smoke v0124_forest_smoke v0122_woodland_smoke v012_terrain_smoke v012_audio_smoke v012_models_smoke v011_climate_smoke settings_smoke performance_smoke map_smoke v09_catalog_smoke; do
+          mkdir -p "$output/data-$test"
+          XDG_DATA_HOME="$output/data-$test" timeout 300 godot --headless --script "res://tests/$test.gd" 2>&1 | tee "$output/$test.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Program linking failed|^FAIL ' "$output/$test.log"; then exit 1; fi
+        done
+        python3 tests/test_delta.py
+        timeout 120 bash tests/v012_patch_chain.sh 2>&1 | tee "$output/patch-chain.log"
+        grep -F 'PASS signed incremental layer reuses old bytes and mounts in order' "$output/patch-chain.log"
+        grep -F 'PASS corrupt incremental layer rolls back to last verified version' "$output/patch-chain.log"
+    - name: Render real valley and forest at all scales
+      shell: bash
+      run: |
+        set -euo pipefail
+        export PRIMITIVE_ART_CANDIDATE=1 LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+        for test in v011_integrated_art v0124_forest_render v0126_species_render; do
+          export PRIMITIVE_MAP_CAPTURE="$RUNNER_TEMP/v0127-evidence/$test"
+          mkdir -p "$PRIMITIVE_MAP_CAPTURE"
+          timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script "res://tests/$test.gd" 2>&1 | tee "$PRIMITIVE_MAP_CAPTURE/render.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Program linking failed|^FAIL ' "$PRIMITIVE_MAP_CAPTURE/render.log"; then exit 1; fi
+        done
+        grep -F 'V011_INTEGRATED_RESULT failures=0' "$RUNNER_TEMP/v0127-evidence/v011_integrated_art/render.log"
+        grep -F 'V0124_FOREST_RENDER failures=0' "$RUNNER_TEMP/v0127-evidence/v0124_forest_render/render.log"
+        grep -F 'V0126_SPECIES_RENDER failures=0' "$RUNNER_TEMP/v0127-evidence/v0126_species_render/render.log"
