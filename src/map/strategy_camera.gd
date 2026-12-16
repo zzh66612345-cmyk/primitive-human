@@ -47,7 +47,7 @@ func update(delta: float, viewport_height: float) -> void:
 			and absf(distance - desired_distance) <= 0.025 \
 			and absf(angle_difference(yaw, desired_yaw)) <= 0.0002 and absf(pitch - desired_pitch) <= 0.0002:
 		return
-	var ease := 1.0 - exp(-delta * 9.3)
+	var ease := 1.0 - exp(-minf(delta,0.05) * 9.3)
 	centre = centre.lerp(desired_centre, ease)
 	distance = lerpf(distance, desired_distance, ease)
 	yaw = lerp_angle(yaw, desired_yaw, ease)
@@ -62,7 +62,11 @@ func update(delta: float, viewport_height: float) -> void:
 	var coord := _limit(centre + horizontal, 2.5)
 	var ground: float = world.height_at(coord.x, coord.y)
 	var desired_elevation := focus.y + distance * sin(pitch)
-	var clearance: float = world.camera_clearance(coord.x, coord.y) if desired_elevation < ground + 45.0 else ground + 8.0
+	var clearance: float = ground+8.0
+	# Blend the obstacle envelope instead of dropping it at a zoom threshold.
+	var clearance_weight:=1.0-smoothstep(28.0,64.0,desired_elevation-ground)
+	if clearance_weight>0.0:
+		clearance=lerpf(clearance,world.camera_clearance(coord.x,coord.y),clearance_weight)
 	var elevation := maxf(desired_elevation, clearance)
 	# Raise the camera above intervening terrain along the view ray, including ridges.
 	for i in range(1, 11):
