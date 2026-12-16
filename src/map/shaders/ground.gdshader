@@ -87,6 +87,13 @@ void fragment() {
 		float strata = texture(rock_albedo, p / 43.0, 0.5).r;
 		mineral *= mix(0.73, 1.20, ridge) * mix(0.75,1.25,strata);
 	}
+	// Geological layers follow height and lateral folds, rather than a flat
+	// grey mountain tint. Broad bands remain readable at strategic zoom.
+	float folded_height=land_position.y+sin(p.x*0.009+p.y*0.004)*18.0+(patch.r-0.5)*24.0;
+	float bands=sin(folded_height*0.29+sin(p.y*0.027)*0.72);
+	float seam=smoothstep(0.67,0.98,bands);
+	float rock_exposure=stone*smoothstep(0.08,0.29,slope);
+	mineral*=mix(1.0,0.74+0.20*(1.0-seam)+0.13*patch.g,rock_exposure*0.68);
 	// Keep the existing soil texture visible under the semi-realistic wet tint.
 	earth = mix(earth, mix(damp_silt, earth * vec3(0.68, 0.63, 0.58), 0.42), shore_wet * 0.88);
 	vec3 land = mix(earth, turf * season_tint.rgb, green);
@@ -119,10 +126,12 @@ void fragment() {
 	float shade_slope = max(0.0,smooth_normal.z) * 0.16;
 	float elevation = clamp((land_position.y-35.0)/240.0,0.0,1.0);
 	float accumulation = snow*(0.70+0.43*patch.r+0.40*drift+0.36*elevation+shade_slope);
-	float threshold = 0.18+0.49*slope+0.23*micro_patch;
+	float threshold = 0.23+0.49*slope+0.30*micro_patch;
 	float snow_cover = smoothstep(threshold-0.07,threshold+0.22,accumulation)*smoothstep(0.0,0.16,snow);
 	snow_cover *= smoothstep(-1.0, 24.0, bank_distance);
-	snow_cover *= 1.0-stone*0.35*smoothstep(0.13,0.40,slope);
+	snow_cover *= 1.0-stone*0.42*smoothstep(0.13,0.40,slope);
+	// Wind-scoured patches expose some meadow and leaf litter even in midwinter.
+	snow_cover *= 1.0-0.20*smoothstep(0.60,0.87,drift)*(1.0-elevation);
 	vec3 snow_tone = mix(vec3(0.58,0.65,0.71),vec3(0.88,0.89,0.89),mix(patch.g,drift,0.38));
 	land = mix(land, snow_tone, snow_cover);
 	float apron = smoothstep(0.0, 550.0, exterior);
