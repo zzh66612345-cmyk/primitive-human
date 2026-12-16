@@ -37,6 +37,21 @@ class DeltaTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 delta.make_delta(base,target,patch)
 
+    def test_human_preview_resources_are_included_without_expanding_protected_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            for filename, version, prefix in (("base.apk","V0.12","assets/"),("target.zip","V0.12.8","")):
+                with zipfile.ZipFile(root/filename,"w") as z:
+                    z.writestr(prefix+"updates/content.json",json.dumps({"version":version,"base":"V0.12","format":1}))
+                    z.writestr(prefix+"src/map/map_page.gdc",version)
+                    if not prefix:
+                        for name in ("human_model_natural.gdc","human_model_natural.gd.remap","human_model_a.gdc"):
+                            z.writestr("src/people/"+name,b"model")
+                        z.writestr("src/update/updates.gdc",b"protected")
+            delta.make_delta(root/"base.apk",root/"target.zip",root/"patch.zip")
+            with zipfile.ZipFile(root/"patch.zip") as z:
+                self.assertEqual(set(z.namelist()),{"updates/content.json","src/map/map_page.gdc","src/people/human_model_natural.gdc","src/people/human_model_natural.gd.remap"})
+
     def test_incremental_index_reuses_previous_bytes_and_includes_reverted_resource(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
