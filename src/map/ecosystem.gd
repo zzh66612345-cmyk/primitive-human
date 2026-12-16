@@ -5,14 +5,17 @@ extends Node3D
 const Nature := preload("res://src/map/nature_meshes.gd")
 const SpeciesModels := preload("res://src/map/species_models.gd")
 const SPECIES := {
-	"cow": ["牛（原牛）", 48, "meadow"], "sheep": ["羊（野羊）", 72, "slope"],
-	"pig": ["猪（野猪）", 48, "forest"], "dog": ["狗", 24, "meadow"],
-	"wolf": ["狼", 24, "forest"], "rabbit": ["兔", 80, "meadow"],
-	"fish": ["鱼", 100, "water"], "wheat": ["野生小麦", 200, "meadow"],
-	"barley": ["野生大麦", 180, "slope"], "berries": ["浆果", 140, "forest"],
-	"apple": ["野生苹果树", 72, "forest"], "strawberry": ["草莓", 160, "meadow"],
+	"cow": ["牛（原牛）", 96, "meadow"], "sheep": ["羊（野羊）", 144, "slope"],
+	"pig": ["猪（野猪）", 96, "forest"], "dog": ["狗", 48, "meadow"],
+	"wolf": ["狼", 48, "forest"], "rabbit": ["兔", 160, "meadow"],
+	"fish": ["鱼", 200, "water"], "wheat": ["野生小麦", 400, "meadow"],
+	"barley": ["野生大麦", 360, "slope"], "berries": ["浆果", 280, "forest"],
+	"apple": ["野生苹果树", 144, "forest"], "strawberry": ["草莓", 320, "meadow"],
 }
 const ANIMALS := ["cow", "sheep", "pig", "dog", "wolf", "rabbit", "fish"]
+const GROUP_SIZE := {"cow":8,"sheep":12,"pig":8,"dog":4,"wolf":4,"rabbit":5,"fish":20}
+const AGE_NAMES := ["幼年","成年","老年"]
+const BASE_HP := {"cow":180,"sheep":85,"pig":120,"dog":70,"wolf":100,"rabbit":25,"fish":20}
 const SEASONS := ["春季", "夏季", "秋季", "冬季"]
 const WEATHERS := ["晴天", "多云", "下雨", "雾天", "下雪", "雷雨"]
 const DAYS_PER_SEASON := 30
@@ -36,6 +39,7 @@ var _rng := RandomNumberGenerator.new()
 var _start := Vector2.ZERO
 var _group_anchor := Vector3.INF
 var visible_counts := {}
+var visible_ids := {}
 var rendered_ground: Callable
 
 func start(data: RefCounted) -> void:
@@ -49,12 +53,12 @@ func start(data: RefCounted) -> void:
 	for kind in SPECIES:
 		var items: Array[Dictionary] = []
 		_group_anchor = Vector3.INF
-		var group_size: int = 5 if kind in ANIMALS else 10
+		var group_size: int = int(GROUP_SIZE.get(kind,14))
 		for i in int(SPECIES[kind][1]):
 			if i % group_size == 0:
 				_group_anchor = _spawn(str(kind), _start if i == 0 else Vector2.INF, 175.0)
 			var centre := Vector2(_group_anchor.x, _group_anchor.z) if _group_anchor != Vector3.INF else Vector2.INF
-			var position := _spawn(str(kind), centre, 22.0 if kind in ANIMALS else 12.0)
+			var position := _spawn(str(kind), centre, 12.0 if kind in ANIMALS else 9.0)
 			if i % group_size == 0 and _group_anchor != Vector3.INF:
 				position = _group_anchor
 			if position == Vector3.INF:
@@ -62,7 +66,9 @@ func start(data: RefCounted) -> void:
 			if position == Vector3.INF:
 				continue
 			var angle := _rng.randf_range(0.0, TAU)
-			items.append({"position":position, "heading":angle, "scale":_rng.randf_range(0.82, 1.16), "phase":_rng.randf_range(0, TAU), "anchor":position,"motion":0.0})
+			var age_days:=float([18.0,180.0,650.0][i%3])+_rng.randf_range(0.0,10.0)
+			var individual: Dictionary={"position":position,"heading":angle,"scale":_rng.randf_range(0.86,1.10),"phase":_rng.randf_range(0,TAU),"anchor":_group_anchor if _group_anchor!=Vector3.INF else position,"motion":0.0,"id":i+1,"group":i/group_size+1,"born_day":-age_days,"health_ratio":1.0}
+			items.append(individual)
 		records[kind] = items
 		var bundle := MultiMesh.new()
 		bundle.transform_format = MultiMesh.TRANSFORM_3D
@@ -157,6 +163,22 @@ func display_position(kind: String, point: Vector3) -> Vector3:
 	if rendered_ground.is_valid():
 		y=float(rendered_ground.call(point.x,point.z))
 	return Vector3(point.x,y+0.018,point.z)
+
+func age_stage(item:Dictionary)->int:
+	var age:float=maxf(0.0,day-float(item.born_day))
+	return 0 if age<60.0 else (1 if age<600.0 else 2)
+
+func individual_scale(kind:String,item:Dictionary)->float:
+	var age_factor:float=[0.56,1.0,0.91][age_stage(item)]
+	return float(item.scale)*age_factor if kind in ANIMALS else float(item.scale)
+
+func individual_info(kind:String,index:int)->Dictionary:
+	if not records.has(kind) or index<0 or index>=records[kind].size():
+		return {}
+	var item:Dictionary=records[kind][index]
+	var age:=age_stage(item)
+	var max_hp:=roundi(float(BASE_HP.get(kind,30))*float([0.55,1.0,0.76][age]))
+	return {"name":"%s %03d"%[species_name(kind),int(item.id)],"stage":AGE_NAMES[age],"health":roundi(max_hp*float(item.health_ratio)),"max_health":max_hp,"group":int(item.group),"state":"活动中" if float(item.motion)>0.01 else "休息中","animal":kind in ANIMALS,"season_stage":stage(kind)}
 
 func species_name(kind: String) -> String:
 	return str(SPECIES[kind][0])
@@ -287,6 +309,12 @@ func _move_animals(dt: float, nearby: bool) -> void:
 		factor *= 0.70
 	for kind in ANIMALS:
 		var pace: float = {"cow":0.55,"sheep":0.65,"pig":0.75,"dog":1.15,"wolf":1.25,"rabbit":0.9,"fish":0.55}[kind]
+		var groups:Dictionary={}
+		for item in records[kind]:
+			var g:int=int(item.group)
+			var aggregate:Vector4=groups.get(g,Vector4.ZERO)
+			var p:Vector3=item.position
+			groups[g]=aggregate+Vector4(p.x,p.y,p.z,1.0)
 		for item in records[kind]:
 			var p: Vector3 = item.position
 			var close := Vector2(p.x - _focus.x, p.z - _focus.z).length_squared() <= _simulation_reach * _simulation_reach
@@ -296,8 +324,16 @@ func _move_animals(dt: float, nearby: bool) -> void:
 			# Stagger resting intervals by individual so whole herds do not stop together.
 			if kind!="fish" and sin(day*TAU*3.0+float(item.phase))>0.82:
 				continue
-			var heading: float = item.heading + sin(day * 7.0 + float(item.phase)) * 0.21 * dt
-			var step := Vector3(sin(heading), 0.0, cos(heading)) * minf(dt * pace * factor, 4.0)
+			var aggregate:Vector4=groups[int(item.group)]
+			var centre:=Vector3(aggregate.x,aggregate.y,aggregate.z)/maxf(1.0,aggregate.w)
+			var toward:=Vector2(centre.x-p.x,centre.z-p.z)
+			var group_heading:=sin(day*0.8+float(item.group)*2.39996)*PI
+			var heading:float=group_heading+sin(float(item.phase)+day*7.0)*0.35
+			if toward.length()>8.0:
+				heading=atan2(toward.x,toward.y)
+			heading=lerp_angle(float(item.heading),heading,clampf(dt*0.8,0.0,0.8))
+			var age_pace:float=[0.72,1.0,0.65][age_stage(item)]
+			var step := Vector3(sin(heading), 0.0, cos(heading)) * minf(dt * pace * factor*age_pace, 4.0)
 			var q := p + step
 			var anchor: Vector3 = item.anchor
 			if Vector2(q.x-anchor.x,q.z-anchor.z).length_squared() > 55.0*55.0:
@@ -319,7 +355,7 @@ func _move_animals(dt: float, nearby: bool) -> void:
 				q.y = world.height_at(q.x, q.z)
 			item.position = q
 			item.heading = heading
-			item.motion=pace*factor
+			item.motion=pace*factor*age_pace
 
 func _render() -> void:
 	var reach: float = [220.0, 320.0, 480.0, 620.0][clampi(_quality, 0, 3)]
@@ -327,17 +363,21 @@ func _render() -> void:
 		var mesh: MultiMesh = batches[kind]
 		var n := 0
 		var limit := reach * (2.0 if kind == "apple" else 1.0)
-		for item in records[kind]:
+		var ids: Array[int]=[]
+		for index in records[kind].size():
+			var item:Dictionary=records[kind][index]
 			var p: Vector3 = item.position
 			if Vector2(p.x - _focus.x, p.z - _focus.z).length_squared() > limit * limit:
 				continue
-			var scale_f: float = float(item.scale)
+			var scale_f: float = individual_scale(kind,item)
 			var basis := Basis(Vector3.UP, float(item.heading)).scaled(Vector3.ONE * scale_f)
 			mesh.set_instance_transform(n, Transform3D(basis, display_position(str(kind), p)))
 			if kind in ANIMALS:
 				mesh.set_instance_color(n,Color.WHITE)
 				mesh.set_instance_custom_data(n,Color(float(item.phase)/TAU,float(item.motion)*speed,0.0,1.0))
+			ids.append(index)
 			n += 1
+		visible_ids[kind]=ids
 		mesh.visible_instance_count = n
 		visible_counts[kind] = n
 
