@@ -68,5 +68,44 @@ func _run()->void:
 				var img:=root.get_texture().get_image()
 				if img==null or img.is_empty() or img.save_png(output.path_join("%s-%d-%d.png"%[kind,phase,shot]))!=OK:
 					failures+=1
+	# Exercise the exact runtime MultiMesh material, not just static specimens.
+	specimen.visible=false
+	var motion_node:=MultiMeshInstance3D.new()
+	scene.add_child(motion_node)
+	for kind in Eco.ANIMALS:
+		var mesh: ArrayMesh=Eco._model(kind,1)
+		var bundle:=MultiMesh.new()
+		bundle.transform_format=MultiMesh.TRANSFORM_3D
+		bundle.use_custom_data=true
+		bundle.mesh=mesh
+		bundle.instance_count=1
+		bundle.set_instance_transform(0,Transform3D.IDENTITY)
+		bundle.set_instance_custom_data(0,Color(0.0,0.8,0.0,1.0))
+		motion_node.multimesh=bundle
+		motion_node.position=Vector3.UP*(0.4 if kind=="fish" else 0.0)
+		var mat: ShaderMaterial=Eco._animal_material(kind)
+		motion_node.material_override=mat
+		var bounds:=mesh.get_aabb()
+		var centre:=bounds.get_center()+motion_node.position
+		var size:=maxf(bounds.size.x,maxf(bounds.size.y,bounds.size.z))
+		camera.size=size*1.62
+		camera.position=centre+Vector3(3.0,0.8,1.0).normalized()*maxf(2.0,size*3.0)
+		camera.look_at(centre)
+		var first: PackedByteArray
+		for pose in 2:
+			mat.set_shader_parameter("preview_clock",0.0 if pose==0 else 0.17)
+			for i in 3:
+				await process_frame
+			await RenderingServer.frame_post_draw
+			var img: Image=root.get_texture().get_image()
+			if img==null or img.is_empty() or img.save_png(output.path_join("%s-motion-%d.png"%[kind,pose]))!=OK:
+				failures+=1
+				continue
+			if pose==0:
+				first=img.get_data()
+			elif first==img.get_data():
+				failures+=1
+				push_error("FAIL motion did not change rendered pose "+kind)
+		print("V0126_MOTION_CAPTURE ",kind)
 	print("V0126_SPECIES_RENDER failures=",failures)
 	quit(failures)
