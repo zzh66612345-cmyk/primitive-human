@@ -224,6 +224,12 @@ static func backdrop(world: RefCounted) -> Array:
 			var irregular := 1.0 + 0.16 * sin(angle * 5.0 + 1.2) + 0.08 * cos(angle * 9.0 - 1.1)
 			var p := boundary + direction * distance * irregular
 			var h: float = world.visual_height(p.x, p.y)
+			if row > 0:
+				# Filter the off-map terrain along its contour before bridging to the horizon.
+				# The playable seam stays byte-identical; distant narrow triangles no longer
+				# inherit every high-frequency ridge from the boundary sample grid.
+				var tangent := Vector2(-direction.y,direction.x) * clampf(distance*0.7,22.0,105.0)
+				h = h*0.30 + (world.visual_height(p.x+tangent.x,p.y+tangent.y)+world.visual_height(p.x-tangent.x,p.y-tangent.y))*0.35
 			if distance > 85.0:
 				var skyline := 68.0 + (sin(angle * 4.0 + 1.1) + sin(angle * 9.0 - 0.8) * 0.46) * 54.0
 				h = lerpf(h, skyline, smoothstep(85.0, 820.0, distance))
