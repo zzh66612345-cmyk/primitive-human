@@ -364,39 +364,6 @@ static func _model(kind: String, phase: int) -> ArrayMesh:
 					var radius: float=0.07 if phase==0 else 0.11
 					var hue:=Color("#f0d5d6") if phase==0 else Color("#ba4434")
 					Nature._blob(s,fruit,Vector3.ONE*radius,5,3,[hue,hue.darkened(0.18),hue.lightened(0.1)],rng,false)
-	elif kind in ["wheat","barley"]:
-		for i in 7:
-			var p := Vector3(rng.randf_range(-0.30,0.30),0,rng.randf_range(-0.30,0.30))
-			var h: float = [0.45,0.95,0.38,0.12][phase]
-			var leaf := Color("#718548") if phase==0 else Color("#b6a05a") if phase==1 else Color("#8a7650")
-			Nature._wood(s,[p,p+Vector3(0.02,h,0.01)],[0.025,0.011],4)
-			if phase!=3:
-				for j in 2:
-					var a: float=i*2.399963+j*PI
-					var base:=p+Vector3.UP*h*(0.24+0.22*j)
-					var tip:=base+Vector3(cos(a)*0.23,h*0.30,sin(a)*0.23)
-					Nature._tri(s,base,tip,base+Vector3(-sin(a)*0.035,0.04,cos(a)*0.035),leaf)
-			_part(s,rng,p+Vector3.UP*h,Vector3(0.04,0.12 if phase==1 else 0.06,0.04),leaf)
-			if kind=="barley" and phase==1:
-				for j in 3:
-					Nature._tri(s,p+Vector3(0,h,0),p+Vector3(0.05*j-0.05,h+0.18,0),p+Vector3(0.05*j-0.04,h+0.08,0.01),leaf)
 	else:
-		var big := kind == "berries"
-		var h := 0.65 if big else 0.15
-		for i in 6:
-			var a := i * TAU/6
-			var p := Vector3(cos(a)*h*0.65,h,sin(a)*h*0.65)
-			Nature._wood(s,[Vector3.ZERO,p],[0.035,0.014],5)
-			if phase!=3:
-				for j in 5:
-					var theta: float=a+j*2.399963
-					var u:=Vector3(cos(theta),0.15,sin(theta))*h*0.58
-					var v:=Vector3(-sin(theta),0.27,cos(theta))*h*0.30
-					var leaf: Color=Color("#758b4c") if phase!=2 else Color("#947d4c")
-					Nature._tri(s,p-u,p+v,p+u,leaf)
-					Nature._tri(s,p-u,p+u,p-v,leaf.darkened(0.13))
-				if phase==1 or big and phase==2:
-					_part(s,rng,p+Vector3(0,-h*0.28,h*0.42),Vector3.ONE*(0.065 if big else 0.043),Color("#493b83") if big else Color("#b83a32"))
-				elif phase==0:
-					_part(s,rng,p+Vector3.UP*h*0.32,Vector3.ONE*0.035,Color("#f0d8c9"))
+		return SpeciesModels.plant(kind,phase)
 	return s.commit()
