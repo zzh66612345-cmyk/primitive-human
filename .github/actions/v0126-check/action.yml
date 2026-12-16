@@ -1,5 +1,5 @@
 name: Verify V0.12.6 seasonal ecology
-description: Test expanded terrain, stable vegetation, water continuity and original rendering limits
+description: Test expanded terrain, stable vegetation, water continuity, actual render validity and performance telemetry
 runs:
   using: composite
   steps:
