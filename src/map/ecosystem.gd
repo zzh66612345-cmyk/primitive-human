@@ -61,17 +61,18 @@ func start(data: RefCounted) -> void:
 			if position == Vector3.INF:
 				continue
 			var angle := _rng.randf_range(0.0, TAU)
-			items.append({"position":position, "heading":angle, "scale":_rng.randf_range(0.82, 1.16), "phase":_rng.randf_range(0, TAU), "anchor":position})
+			items.append({"position":position, "heading":angle, "scale":_rng.randf_range(0.82, 1.16), "phase":_rng.randf_range(0, TAU), "anchor":position,"motion":0.0})
 		records[kind] = items
 		var bundle := MultiMesh.new()
 		bundle.transform_format = MultiMesh.TRANSFORM_3D
+		bundle.use_custom_data = kind in ANIMALS
 		bundle.mesh = _model(str(kind), 0)
 		bundle.instance_count = items.size()
 		bundle.visible_instance_count = 0
 		bundle.custom_aabb = AABB(Vector3(-world.half, -15, -world.half), Vector3(world.half * 2, 450, world.half * 2))
 		var batch := MultiMeshInstance3D.new()
 		batch.multimesh = bundle
-		batch.material_override = material
+		batch.material_override = _animal_material(str(kind)) if kind in ANIMALS else material
 		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(batch)
 		batches[kind] = bundle
@@ -80,6 +81,15 @@ func start(data: RefCounted) -> void:
 	_refresh_climate(true)
 	_render()
 	GameRuntime.log_event("INFO", "自然生态", "已生成12类物种，数量 %d；地形种子 %d" % [total_count(), world.map_seed])
+
+static func _animal_material(kind:String)->ShaderMaterial:
+	var mat:=ShaderMaterial.new()
+	mat.shader=preload("res://src/map/shaders/animal_motion.gdshader")
+	mat.set_shader_parameter("gait",1 if kind=="rabbit" else (2 if kind=="fish" else 0))
+	mat.set_shader_parameter("leg_height",float({"cow":1.22,"sheep":0.59,"pig":0.49,"wolf":0.53,"dog":0.42}.get(kind,0.2)))
+	mat.set_shader_parameter("stride",float({"cow":0.95,"sheep":0.57,"pig":0.49,"wolf":0.85,"dog":0.66,"rabbit":0.43,"fish":0.26}.get(kind,0.6)))
+	mat.set_shader_parameter("coat",0.0 if kind=="fish" else 1.0)
+	return mat
 
 func total_count() -> int:
 	var total := 0
@@ -277,6 +287,10 @@ func _move_animals(dt: float, nearby: bool) -> void:
 			var close := Vector2(p.x - _focus.x, p.z - _focus.z).length_squared() <= _simulation_reach * _simulation_reach
 			if close != nearby:
 				continue
+			item.motion=0.0
+			# Stagger resting intervals by individual so whole herds do not stop together.
+			if kind!="fish" and sin(day*TAU*3.0+float(item.phase))>0.82:
+				continue
 			var heading: float = item.heading + sin(day * 7.0 + float(item.phase)) * 0.21 * dt
 			var step := Vector3(sin(heading), 0.0, cos(heading)) * minf(dt * pace * factor, 4.0)
 			var q := p + step
@@ -300,6 +314,7 @@ func _move_animals(dt: float, nearby: bool) -> void:
 				q.y = world.height_at(q.x, q.z)
 			item.position = q
 			item.heading = heading
+			item.motion=pace*factor
 
 func _render() -> void:
 	var reach: float = [220.0, 320.0, 480.0, 620.0][clampi(_quality, 0, 3)]
@@ -314,6 +329,8 @@ func _render() -> void:
 			var scale_f: float = float(item.scale)
 			var basis := Basis(Vector3.UP, float(item.heading)).scaled(Vector3.ONE * scale_f)
 			mesh.set_instance_transform(n, Transform3D(basis, display_position(str(kind), p)))
+			if kind in ANIMALS:
+				mesh.set_instance_custom_data(n,Color(float(item.phase)/TAU,float(item.motion)*speed,0.0,1.0))
 			n += 1
 		mesh.visible_instance_count = n
 		visible_counts[kind] = n
