@@ -18,11 +18,11 @@ func _run()->void:
 	environment.environment.background_color=Color("#b5a79a")
 	environment.environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	environment.environment.ambient_light_color=Color("#f0e6db")
-	environment.environment.ambient_light_energy=0.76
+	environment.environment.ambient_light_energy=0.48
 	scene.add_child(environment)
 	var sun:=DirectionalLight3D.new()
 	sun.rotation_degrees=Vector3(-45,-30,0)
-	sun.light_energy=1.0
+	sun.light_energy=0.72
 	sun.shadow_enabled=true
 	scene.add_child(sun)
 	var floor_node:=MeshInstance3D.new()
@@ -30,7 +30,7 @@ func _run()->void:
 	plane.size=Vector2(40,40)
 	floor_node.mesh=plane
 	var floor_material:=StandardMaterial3D.new()
-	floor_material.albedo_color=Color("#a69889")
+	floor_material.albedo_color=Color("#716657")
 	floor_material.roughness=1.0
 	floor_node.material_override=floor_material
 	scene.add_child(floor_node)
@@ -66,7 +66,7 @@ func _run()->void:
 			print("HUMAN_MODEL ",name_id," height=",bounds.size.y," faces=",faces," export=",result)
 			actor.position.x=float(index-1)*0.91
 		var target:=Vector3(0,0.88,0)
-		camera.size=2.02
+		camera.size=1.96
 		for angle in [0.0,45.0,90.0,180.0]:
 			var theta:=deg_to_rad(float(angle))
 			camera.position=target+Vector3(sin(theta)*5.0,0.15,cos(theta)*5.0)
