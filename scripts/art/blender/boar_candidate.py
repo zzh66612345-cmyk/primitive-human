@@ -194,7 +194,7 @@ tapered('Tail',[(0,.60,.62),(.015,.70,.53),(.035,.76,.44),(.055,.77,.39)],[.028,
 rng=random.Random(731)
 for i in range(24):
     y=-.39+i*.032
-    z=1.00-.19*((y+.34)/.85)**1.6
+    z=1.00-.19*max(0.0,(y+.34)/.85)**1.6
     x=rng.uniform(-.025,.025)
     tapered('Dorsal tuft',[(x,y,z-.021),(x*.8,y+.018,z+.018),(x*.7,y+.043,z+.036+rng.random()*.016)],[.014,.009,.0015],mane,5)
 # Source and exact GLB exports, with standalone mesh LODs.
