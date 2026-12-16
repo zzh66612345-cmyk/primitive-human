@@ -61,7 +61,7 @@ func _run()->void:
 		_check(is_equal_approx(float(mat.get_shader_parameter("snow_amount")),0.74),"evergreen winter accumulation")
 	for i in woody.size():
 		_check(woody[i].albedo_color==wood_before[i],"wood unaffected by seasonal leaf tint")
-	SourceArt.apply_climate(library,Color("#e7eed2"),0.0)
+	SourceArt.apply_climate(library,Color("#e7eed2"),0.3)
 	for mat: ShaderMaterial in crowns["oak"]:
 		_check(is_equal_approx(float(mat.get_shader_parameter("retention")),1.0),"spring regrowth")
 	print("V011_CLIMATE_RESULT failures=",failures)
