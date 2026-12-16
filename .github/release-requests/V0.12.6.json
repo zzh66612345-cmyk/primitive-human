@@ -4,8 +4,8 @@
   "mode": "pck",
   "baseline": "V0.12",
   "previous": "V0.12.5",
-  "reviewed_commit": "10d9d5bd140b26c1e0c2fc85bb27814bd61aa29e",
-  "reviewed_preview": 49730093588,
+  "reviewed_commit": "814ad4045ab1c6caa47cfdc6b687b8d344bf7b48",
+  "reviewed_preview": 49734204094,
   "real_game_renders": "approved",
   "android_device_qa": "not_performed"
 }
