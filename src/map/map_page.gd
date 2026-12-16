@@ -12,6 +12,7 @@ const FrameStats := preload("res://src/map/frame_stats.gd")
 const VisualTheme := preload("res://src/ui/theme.gd")
 const Modal := preload("res://src/ui/modal.gd")
 const MapSave := preload("res://src/map/map_save.gd")
+const Human := preload("res://src/people/human_model_natural.gd")
 
 var seed_value := 0
 var resume_data: Dictionary = {}
@@ -19,6 +20,9 @@ var pause_overlay: ColorRect
 var pause_stack: VBoxContainer
 var settings_stack: VBoxContainer
 var _menu_open := false
+var people_preview: Node3D
+var people_button: Button
+var people_centre:=Vector2.ZERO
 var map_id := ""
 var map_settings: Resource
 var quality_index := 1
@@ -216,8 +220,74 @@ func _make_hud() -> void:
 		if stream.ecosystem != null:
 			stream.advance_weather_for_test()
 	)
+	people_button=_button(debug_stack,"人物模型预览",_toggle_people)
 	panel.hide()
 	show_info.toggled.connect(func(on: bool): panel.visible = on)
+
+# Optional model laboratory in the real valley, not a simulated population.
+func _toggle_people()->void:
+	if is_instance_valid(people_preview):
+		people_preview.queue_free()
+		people_preview=null
+		people_button.text="人物模型预览"
+		return
+	if controller==null or stream.ecosystem==null:
+		return
+	var world:RefCounted=stream.world
+	var eco:Node3D=stream.ecosystem
+	var origin:=Vector2(float(world.river(80.0).x)-65.0,80.0)
+	var found:=false
+	eco._rebuild_animal_cells()
+	for ring in range(0,18):
+		for k in (1 if ring==0 else 16):
+			var a:=TAU*float(k)/16.0
+			var candidate:=origin+Vector2(cos(a),sin(a))*float(ring)*8.0
+			if absf(candidate.x)>world.half-15.0 or absf(candidate.y)>world.half-15.0:
+				continue
+			var clear:=true
+			for i in 6:
+				var point:=candidate+Vector2((float(i%3)-1.0)*1.45,(float(floori(float(i)/3.0))-0.5)*2.0)
+				if world.water_info(point.x,point.y).wet or world.bank_distance(point.x,point.y)<7.0 or world.normal_at(point.x,point.y).y<0.93 or not eco._space_clear(point,0.9,"",false):
+					clear=false
+					break
+			if clear:
+				people_centre=candidate
+				found=true
+				break
+		if found:
+			break
+	if not found:
+		dialog.show_message("人物模型预览","附近未找到安全展示地面。","确定")
+		return
+	people_preview=Node3D.new()
+	people_preview.name="HumanModelPreview"
+	stream.add_child(people_preview)
+	var names:=["幼年","成年","老年"]
+	for sex_index in 2:
+		for stage_index in 3:
+			var actor:=Human.build(Human.SEXES[sex_index],Human.STAGES[stage_index])
+			people_preview.add_child(actor)
+			var point:=people_centre+Vector2((float(stage_index)-1.0)*1.45,(float(sex_index)-0.5)*2.0)
+			actor.position=Vector3(point.x,0,point.y)
+			var label:=Label3D.new()
+			label.text=("男" if sex_index==0 else "女")+"·"+names[stage_index]
+			label.position.y=actor.mesh.get_aabb().end.y+0.18
+			label.font_size=24
+			label.pixel_size=0.004
+			label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+			label.outline_size=6
+			actor.add_child(label)
+	_update_people_ground()
+	controller.set_pose(people_centre,18.0,0.0,deg_to_rad(66.0))
+	people_button.text="隐藏人物模型"
+
+func _update_people_ground()->void:
+	if not is_instance_valid(people_preview):
+		return
+	for actor:MeshInstance3D in people_preview.get_children():
+		var p:=actor.position
+		p.y=stream.ground_at_rendered(p.x,p.z)-actor.mesh.get_aabb().position.y
+		actor.position=p
 
 func _make_individual_panel()->void:
 	individual_panel=PanelContainer.new()
@@ -602,6 +672,7 @@ func _process(delta: float) -> void:
 			if _show_species:
 				species_marker.queue_redraw()
 	stream.focus = Vector3(controller.centre.x, controller.ground_elevation, controller.centre.y)
+	_update_people_ground()
 	_hud_age -= delta
 	if diagnostics.is_visible_in_tree() and _hud_age <= 0.0:
 		_hud_age = 0.5
