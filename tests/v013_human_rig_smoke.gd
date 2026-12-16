@@ -36,6 +36,8 @@ func _run()->void:
 			_check(material!=null and material.albedo_texture!=null,label+" texture")
 			_check(bones.size()==vertices.size()*4 and weights.size()==bones.size(),label+" weight array sizes")
 			var invalid:=0
+			var max_weight_error:=0.0
+			var bad_sums:=0
 			var influenced:=0
 			var target:=skeleton.find_bone("forearm_L")
 			for i in vertices.size():
@@ -43,13 +45,18 @@ func _run()->void:
 				for k in 4:
 					var offset:=i*4+k
 					total+=weights[offset]
-					if weights[offset]<0.0 or bones[offset]<0 or bones[offset]>=17:
+					if not is_finite(weights[offset]) or weights[offset]<0.0 or weights[offset]>1.0 or bones[offset]<0 or bones[offset]>=17:
 						invalid+=1
 					if bones[offset]==target and weights[offset]>0.1:
 						influenced+=1
-				if not is_equal_approx(total,1.0):
-					invalid+=1
-			_check(invalid==0,label+" valid normalized weights")
+				var weight_error:=absf(total-1.0)
+				max_weight_error=maxf(max_weight_error,weight_error)
+				# Godot stores skin weights as 16-bit normalized integers.
+				# Allow at most two quantization units across the two active weights.
+				if weight_error>2.0/65535.0:
+					bad_sums+=1
+			print("WEIGHT_DIAGNOSTIC ",label," invalid_entries=",invalid," bad_sums=",bad_sums," max_error=",max_weight_error)
+			_check(invalid==0 and bad_sums==0,label+" valid normalized weights")
 			_check(influenced>0,label+" forearm has vertices")
 			skeleton.force_update_all_bone_transforms()
 			var before:=skeleton.get_bone_global_pose(skeleton.find_bone("hand_L")).origin
