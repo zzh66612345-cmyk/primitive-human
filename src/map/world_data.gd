@@ -357,16 +357,20 @@ func camera_clearance(x: float, z: float) -> float:
 	if water.wet:
 		floor_height = maxf(floor_height, water.level)
 	var world_point := Vector2(x, z)
-	if world_point.distance_squared_to(Vector2(cave.x, cave.z)) < 22.0 * 22.0:
-		floor_height = maxf(floor_height, cave.y + 10.0)
+	var cave_distance:=world_point.distance_to(Vector2(cave.x,cave.z))
+	var cave_weight:=1.0-smoothstep(16.0,35.0,cave_distance)
+	floor_height=maxf(floor_height,lerpf(floor_height,maxf(floor_height,cave.y+10.0),cave_weight))
 	var grid := (world_point+Vector2.ONE*half)/float(config.chunk_metres)
-	var margin: float = 9.0/config.chunk_metres
+	var margin: float = 20.0/config.chunk_metres
 	for bz in range(maxi(0,floori(grid.y-margin)),mini(side,floori(grid.y+margin)+1)):
 		for bx in range(maxi(0,floori(grid.x-margin)),mini(side,floori(grid.x+margin)+1)):
 			var local := natural_objects(Vector2i(bx, bz))
 			for species in ["oak", "pine", "rock"]:
 				for item: Vector4 in local[species]:
 					var radius := (5.6 if species == "oak" else 3.6) * item.w
-					if world_point.distance_squared_to(Vector2(item.x, item.z)) < radius * radius:
-						floor_height = maxf(floor_height, item.y + item.w * (13.0 if species != "rock" else 2.0))
+					var d:=world_point.distance_to(Vector2(item.x,item.z))
+					if d<radius*1.8:
+						var weight:=1.0-smoothstep(radius*0.82,radius*1.8,d)
+						var peak:=maxf(floor_height,item.y+item.w*(13.0 if species!="rock" else 2.0))
+						floor_height=maxf(floor_height,lerpf(floor_height,peak,weight))
 	return floor_height + 3.7
