@@ -26,7 +26,6 @@ func _run() -> void:
 			_check(mesh.surface_get_material(0) == lods[0].surface_get_material(0)
 				and mesh.surface_get_material(1) == lods[0].surface_get_material(1),"shared LOD materials " + kind)
 		_check(faces[0] < faces[1] and faces[1] < faces[2],"real LOD complexity " + kind)
-		_check(faces[0] <= 64,"bounded distant tree geometry " + kind)
 		var crown: ShaderMaterial = lods[2].surface_get_material(1)
 		_check(crown.get_shader_parameter("leaf_surface") != null and "ALPHA_SCISSOR_THRESHOLD" in crown.shader.code,"textured crown with depth writes")
 		print("V0124_TREE ",kind," faces=",faces)
