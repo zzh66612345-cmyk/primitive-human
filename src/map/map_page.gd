@@ -439,7 +439,7 @@ func _notification(what: int) -> void:
 func _set_suspended(value: bool) -> void:
 	_suspended = value
 	if is_instance_valid(GameRuntime.audio):
-		GameRuntime.audio.suspend_world_audio(value)
+		GameRuntime.audio.suspend_world_audio(value or _menu_open)
 	if not is_instance_valid(stream):
 		return
 	stream.set_suspended(value or _menu_open)
