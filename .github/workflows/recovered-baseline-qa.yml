@@ -1,0 +1,41 @@
+name: Recovered game baseline QA
+on:
+  push:
+    branches: [dev-environment-recovery]
+    paths: ['.github/workflows/recovered-baseline-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/v01210-touch-check
+      - name: Verify restored Android export without release or production signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/v01210-touch-evidence"
+          python3 scripts/update/release_guard.py V0.12.10 pck V0.12
+          sed -i 's/^package\/signed=.*/package\/signed=false/' export_presets.cfg
+          godot --headless --export-release Android "$RUNNER_TEMP/recovery-unsigned.apk" 2>&1 | tee "$output/android-export.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|Export failed' "$output/android-export.log"; then exit 1; fi
+          test -s "$RUNNER_TEMP/recovery-unsigned.apk"
+          unzip -tq "$RUNNER_TEMP/recovery-unsigned.apk"
+          "$ANDROID_BUILD_TOOLS/aapt" dump badging "$RUNNER_TEMP/recovery-unsigned.apk" | tee "$output/apk-badging.txt"
+          grep -F "package: name='com.zzh66612345.primitivehuman'" "$output/apk-badging.txt"
+          sha256sum "$RUNNER_TEMP/recovery-unsigned.apk" | tee "$output/apk-sha256.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: recovered-game-baseline-evidence
+          path: |
+            ${{ runner.temp }}/v01210-touch-evidence/**/*.log
+            ${{ runner.temp }}/v01210-touch-evidence/**/*.png
+            ${{ runner.temp }}/v01210-touch-evidence/*.txt
+          if-no-files-found: warn
