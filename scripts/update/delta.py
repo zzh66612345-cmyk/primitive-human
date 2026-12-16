@@ -11,6 +11,7 @@ import zipfile
 
 def allowed(path):
     return (path == "updates/content.json"
+            or path in ("src/people/human_model_natural.gdc", "src/people/human_model_natural.gd.remap")
             or path.startswith(("src/map/", "assets/", ".godot/imported/", ".godot/exported/"))
             or path == ".godot/uid_cache.bin"
             or (path.startswith("src/ui/") and not path.startswith("src/ui/services/")
