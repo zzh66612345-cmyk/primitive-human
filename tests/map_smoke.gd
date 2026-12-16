@@ -65,6 +65,21 @@ func _run() -> void:
 				var floor_y: float=page.stream.ground_at_rendered(p.x,p.z)
 				expect(absf(rendered.y-floor_y-0.018)<0.002,"species follows current rendered ground "+kind)
 		var original_count: int = eco.total_count()
+		expect(original_count>=2000,"expanded population across twelve species")
+		for kind in eco.ANIMALS:
+			var ages:Dictionary={}
+			var group_counts:Dictionary={}
+			for item in eco.records[kind]:
+				ages[eco.age_stage(item)]=true
+				group_counts[item.group]=int(group_counts.get(item.group,0))+1
+			expect(ages.size()==3 and group_counts.size()>1,"three age stages and multiple groups "+kind)
+			var info:Dictionary=eco.individual_info(kind,0)
+			expect(info.health>0 and info.health<=info.max_health,"individual health "+kind)
+		page._select_individual("pig",0)
+		expect(page.individual_panel.visible and page.individual_name.text.contains("猪") and page.individual_health.visible,"selected animal information panel")
+		page._clear_individual()
+		expect(not page.individual_panel.visible,"close individual information")
+		eco.records["pig"][0].health_ratio=0.64
 		for kind in eco.records:
 			var target: Vector3 = eco.nearest(kind, Vector2.ZERO)
 			expect(target != Vector3.INF, "species can be located " + kind)
@@ -217,6 +232,7 @@ func _run() -> void:
 				var restored:Node3D=resumed.stream.ecosystem
 				expect(absf(restored.day-held_day)<0.1 and restored.speed==5.0,"saved simulation clock restored")
 				expect(restored.records["pig"][0].position.distance_to(saved_position)<0.1,"saved animal position restored")
+				expect(is_equal_approx(restored.records["pig"][0].health_ratio,0.64) and restored.records["pig"][0].group==saved.records["pig"][0].group and restored.records["pig"][0].born_day==saved.records["pig"][0].born_day,"saved individual health age and group restored")
 				resumed._return()
 				await process_frame
 	quit(errors)
