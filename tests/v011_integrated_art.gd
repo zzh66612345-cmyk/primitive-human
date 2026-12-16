@@ -141,7 +141,7 @@ func _run()->void:
 			push_error("Textured woodland render budget exceeded")
 	# Expanded valley: sweep from strategic overview into the same forest,
 	# then rotate and pan into the newly added terrain.
-	for pose in [[Vector2(0,0),5000.0,0.0,85.0,"v0125-full-valley"],[Vector2(0,0),2200.0,0.9,62.0,"v0125-oblique"],[Vector2(-580,-1160),180.0,0.5,62.0,"v0125-new-forest"],[Vector2(-580,-1160),55.0,-0.9,35.0,"v0125-new-forest-near"],[Vector2(1250,850),350.0,1.2,35.0,"v0125-mountain"]]:
+	for pose in [[Vector2(0,0),5000.0,0.0,85.0,"v0125-full-valley"],[Vector2(0,0),2200.0,0.9,62.0,"v0125-oblique"],[Vector2(-440,-1160),180.0,0.5,62.0,"v0125-new-forest"],[Vector2(-440,-1160),55.0,-0.9,35.0,"v0125-new-forest-near"],[Vector2(1250,850),350.0,1.2,35.0,"v0125-mountain"]]:
 		page.controller.set_pose(pose[0],float(pose[1]),float(pose[2]),deg_to_rad(float(pose[3])))
 		await create_timer(9.0).timeout
 		await RenderingServer.frame_post_draw
