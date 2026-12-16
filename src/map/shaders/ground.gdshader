@@ -50,22 +50,22 @@ void fragment() {
 	float slope = 1.0 - clamp(smooth_normal.y, 0.0, 1.0);
 	float distance_m = length(VERTEX);
 	float ground_fade = 1.0 - smoothstep(85.0, 310.0, distance_m);
-	float stone = max(smoothstep(0.12, 0.36, slope), smoothstep(135.0, 250.0, land_position.y) * 0.74);
+	float stone = max(smoothstep(0.10, 0.32, slope), smoothstep(135.0, 250.0, land_position.y) * 0.74);
 	// Shared signed bank distance covers rivers, tributaries and lakes.
 	float bank_distance = UV.x + 8.0 * (patch.r - 0.5) + 3.0 * (micro_patch - 0.5);
 	float bank_width = mix(31.0, 57.0, patch.g);
 	float bank = 1.0 - smoothstep(bank_width * 0.48, bank_width, bank_distance);
 	float shore_wet = 1.0 - smoothstep(3.0, bank_width * 0.78, bank_distance);
 	float green = smoothstep(0.22, 0.73, UV.y * 0.68 + patch.g * 0.42) * (1.0 - bank);
-	vec3 turf = mix(vec3(0.19, 0.25, 0.12), vec3(0.38, 0.43, 0.23), patch.r);
+	vec3 turf = mix(vec3(0.145, 0.205, 0.115), vec3(0.34, 0.39, 0.24), patch.r);
 	vec3 earth = mix(vec3(0.27, 0.215, 0.147), vec3(0.32, 0.25, 0.17), bank);
 	vec3 damp_silt = mix(vec3(0.15, 0.115, 0.083), vec3(0.25, 0.195, 0.139), patch.r);
-	vec3 mineral = mix(vec3(0.32, 0.32, 0.29), vec3(0.44, 0.43, 0.37), patch.g);
+	vec3 mineral = mix(vec3(0.25, 0.255, 0.23), vec3(0.46, 0.445, 0.405), patch.g);
 	if (use_surface_maps && distance_m < 310.0) {
-		float bias = 0.95;
+		float bias = 0.35;
 		// Rock samples only where mineral cover is visible; grass and soil remain planar.
-		turf = mix(turf, texture(grass_albedo, p / 7.8, bias).rgb * 0.83, ground_fade * 0.46);
-		earth = mix(earth, texture(soil_albedo, p / 7.1, bias).rgb * mix(0.63, 0.69, bank), ground_fade * 0.57);
+		turf = mix(turf, texture(grass_albedo, p / 7.8, bias).rgb * 0.83, ground_fade * 0.65);
+		earth = mix(earth, texture(soil_albedo, p / 7.1, bias).rgb * mix(0.63, 0.69, bank), ground_fade * 0.68);
 		if (stone > 0.04) {
 			mineral = mix(mineral, rock_triplanar(land_position, smooth_normal, bias) * 0.83, ground_fade * 0.75);
 		}
@@ -74,6 +74,12 @@ void fragment() {
 			vec3 n = normalize(land_normal + vec3(bump.x, 0.0, -bump.y) * 0.13 * green * ground_fade);
 			NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 		}
+	}
+	// Distant exposed ridges retain coarse strata without expensive normal sampling.
+	if (use_surface_maps && stone > 0.16 && distance_m >= 310.0) {
+		float ridge = texture(variation_map, p / 67.0 + vec2(land_position.y / 83.0, 0.17)).r;
+		mineral = mix(mineral, rock_triplanar(land_position, smooth_normal, 1.6) * 0.90, 0.46);
+		mineral *= mix(0.78, 1.16, ridge);
 	}
 	// Keep the existing soil texture visible under the semi-realistic wet tint.
 	earth = mix(earth, mix(damp_silt, earth * vec3(0.68, 0.63, 0.58), 0.42), shore_wet * 0.88);
@@ -90,7 +96,7 @@ void fragment() {
 				humus = mix(humus, leaf_litter, 0.66 * (1.0 - smoothstep(65.0, 145.0, distance_m)));
 			}
 			float nearby = 1.0 - smoothstep(34.0, 136.0, distance_m);
-			land = mix(land, humus, cover * mix(0.20, 0.74, nearby) * (0.83 + micro_patch * 0.17));
+			land = mix(land, humus, cover * mix(0.48, 0.74, nearby) * (0.83 + micro_patch * 0.17));
 			land *= 1.0 - woodland.g * cover * 0.22 * nearby;
 		}
 	}
