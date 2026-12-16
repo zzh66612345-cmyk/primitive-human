@@ -1,0 +1,68 @@
+name: V0.12.5 approved differential release
+on:
+  push:
+    branches: [development-v0125]
+    paths: ['.github/release-requests/V0.12.5.json']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: primitive-human-android-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a reviewed preview for exactly this content
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          approval=.github/release-requests/V0.12.5.json
+          jq -e '.version=="V0.12.5" and .approval=="release-v0125" and .real_game_renders=="approved" and .android_device_qa=="not_performed"' "$approval"
+          commit=$(jq -er '.reviewed_commit|select(test("^[0-9a-f]{40}$"))' "$approval")
+          run_id=$(jq -er '.reviewed_preview|numbers' "$approval")
+          git merge-base --is-ancestor "$commit" "$GITHUB_SHA"
+          [[ "$(git diff --name-only "$commit" "$GITHUB_SHA")" == "$approval" ]]
+          echo "Android physical device QA not performed; automated rendering, startup and rollback checks required."
+          gh run view "$run_id" --json conclusion,headSha,headBranch,workflowName |
+            jq -e --arg sha "$commit" '.conclusion=="success" and .headSha==$sha and .headBranch=="development-v0125" and .workflowName=="V0.12.5 expanded valley preview"'
+      - uses: ./.github/actions/v0125-check
+      - name: Verify production signatures, actual candidate startup and rollback
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash scripts/update/verify_v0125_signed_candidate.sh
+      - name: Publish verified and signed changed resources
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION: V0.12.5
+          VERSION_CODE: '12'
+          RESOURCE_VERSION_CODE: '12'
+          RELEASE_TAG: V0.12.5
+          BASE_VERSION: V0.12
+          BASE_APK_RELEASE: V0.12
+          UPDATE_KIND: pck
+          TITLE: 原始人(V0.12.5)
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          baseline=416722d2de04d9c079215ae1cb83efa079c84908
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/development-v0125" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$baseline" ]]
+          git merge-base --is-ancestor "$baseline" "$GITHUB_SHA"
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == V0.12.4 ]]
+          bash scripts/update/distribute.sh
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e '.tag_name=="V0.12.5" and .draft==false and ([.assets[].name]|sort)==["resource-index.json","resources-from-V0.12.4.pck","resources.pck","update.json"]'
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$GITHUB_SHA" -F force=false --jq .object.sha | grep -Fx "$GITHUB_SHA"
