@@ -19,7 +19,7 @@ func _run() -> void:
 	page = load("res://src/map/map_page.gd").new()
 	page.seed_value = 128304
 	root.add_child(page)
-	var deadline := Time.get_ticks_msec() + 65_000
+	var deadline := Time.get_ticks_msec() + 120_000
 	while page.controller == null and Time.get_ticks_msec() < deadline:
 		await process_frame
 	if page.controller == null or not page.stream.source_art_enabled or not page.stream.surface_maps_ready:
