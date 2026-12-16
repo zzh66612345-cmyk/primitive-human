@@ -168,7 +168,7 @@ func _shape(x: float, z: float) -> float:
 		relief += config.mountain_height * 0.48 * exp(-pow((nz + 0.50 + 0.09 * sin(nx * 7.0)) / 0.27, 2.0))
 	var ridges := 1.0 - absf(_fine.get_noise_2d(x * 0.44 + 73.0, z * 0.44))
 	var rock_ribs := pow(1.0-absf(_noise.get_noise_2d(x*2.6+14.0,z*2.6-63.0)),3.0)
-	var high: float = stream.level + 12.0 + relief * (0.53 + 0.49 * ridges + 0.56 * wave) + config.hill_height * maxf(-0.15, wave) + fine * (4.0 + relief * 0.080) + relief*0.16*(rock_ribs-0.46)
+	var high: float = stream.level + 12.0 + relief * (0.55 + 0.40 * ridges + 0.40 * wave) + config.hill_height * maxf(-0.15, wave) + fine * (3.0 + relief * 0.035) + relief*0.075*(rock_ribs-0.46)
 	if outside <= 0.0:
 		var depth: float = 2.7 + 5.6 * smoothstep(27.0, 145.0, stream.lake)
 		return stream.level - 0.15 - depth * smoothstep(0.0, 22.0, -outside)
@@ -258,7 +258,7 @@ func woodland_strength(x: float,z: float) -> float:
 	var distance := minf(first.length(),second.length())
 	# Additional stands in the expanded north and south, leaving the central meadow intact.
 	if half>=1800.0:
-		for stand in [Vector2(-580,-1160),Vector2(570,-1160),Vector2(-650,1120),Vector2(620,1250),Vector2(-420,650),Vector2(490,-610)]:
+		for stand in [Vector2(-440,-1160),Vector2(460,-1160),Vector2(-490,1120),Vector2(490,1250),Vector2(-420,650),Vector2(490,-610)]:
 			var local := Vector2((x-stand.x)/270.0,(z-stand.y)/340.0)
 			distance=minf(distance,local.length())
 	var irregularity := _fine.get_noise_2d(x*0.68+19.0,z*0.68-41.0)*0.32
