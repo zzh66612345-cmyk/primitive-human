@@ -3,6 +3,8 @@ Creates real editable mesh, baked albedo, three mesh LODs and GLB render evidenc
 Not a finished or approved animal, no skeleton or animation in this stage.
 """
 import bpy, math, os, json, random
+import numpy as np
+from PIL import Image
 from pathlib import Path
 from mathutils import Vector
 from mathutils.noise import noise_vector
@@ -58,6 +60,18 @@ def limb(name,a,b,r1,r2):
     a,b=Vector(a),Vector(b)
     return oval(name,(a+b)/2,(r1,r2,(b-a).length/2+min(r1,r2)*0.55),axis=b-a)
 
+def leg_loft(name,x,rings,sides=20):
+    # Horizontal rings retain the tapered joint anatomy instead of stacked spheres.
+    verts=[(x+rx*cos(2*pi*i/sides),y+ry*sin(2*pi*i/sides),z)
+           for z,y,rx,ry in rings for i in range(sides)]
+    faces=[]
+    for j in range(len(rings)-1):
+        for i in range(sides):
+            a=j*sides+i; b=j*sides+(i+1)%sides
+            faces.append((a,b,b+sides,a+sides))
+    faces.extend([tuple(reversed(range(sides))),tuple(range((len(rings)-1)*sides,len(rings)*sides))])
+    return mesh(name,verts,faces)
+
 def tapered(name,points,radii,material,sides=12):
     p=[Vector(x) for x in points]
     v=[]; f=[]
@@ -107,14 +121,14 @@ parts.append(loft('Head sculpt',[
 for side in [-1,1]:
     x=side*.19
     # Forelegs descend under the shoulder, hind hocks angle back then down.
-    for tag,joints,radii in [
-        ('fore',[(x,-.31,.72),(x,-.32,.37),(x,-.30,.16),(x,-.34,.065)],[(.12,.115),(.073,.073),(.043,.047)]),
-        ('hind',[(x,.39,.62),(x,.28,.35),(x,.49,.17),(x,.43,.065)],[(.135,.14),(.073,.08),(.045,.047)])]:
-        for k,(r1,r2) in enumerate(radii):
-            parts.append(limb(tag+str(side)+str(k),joints[k],joints[k+1],r1,r2))
-        px,py,_=joints[-1]
-        for dx in [-.026,.026]:
-            oval('Split hoof',(px+dx,py-.025,.045),(.027,.063,.043),hoof)
+    for tag,rings in [
+        ('fore',[(.045,-.33,.045,.044),(.105,-.32,.043,.046),(.19,-.31,.042,.05),(.29,-.32,.052,.06),(.38,-.35,.07,.078),(.49,-.32,.103,.11),(.62,-.30,.135,.15),(.76,-.29,.10,.12)]),
+        ('hind',[(.045,.41,.045,.047),(.105,.43,.043,.046),(.19,.46,.047,.055),(.25,.46,.055,.063),(.36,.32,.085,.093),(.47,.32,.125,.14),(.61,.37,.145,.16),(.70,.39,.10,.10)])]:
+        parts.append(leg_loft(tag+str(side),x,rings))
+        py=rings[0][1]
+        for dx in [-.023,.023]:
+            o=leg_loft('Cloven hoof',x+dx,[(.005,py-.019,.022,.055),(.018,py-.019,.024,.056),(.046,py-.005,.023,.048),(.075,py+.006,.018,.032)],12)
+            o.data.materials.append(hoof)
 # Merge continuous body volumes, then smooth and decimate into an editable sculpt draft.
 bpy.ops.object.select_all(action='DESELECT')
 for o in parts: o.select_set(True)
@@ -147,10 +161,12 @@ bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
 bpy.ops.uv.smart_project(angle_limit=math.radians(66),island_margin=.02)
 bpy.ops.object.mode_set(mode='OBJECT')
 coat=mat('Baked boar coat',(.145,.087,.049),.88)
+body.data.materials.clear()
 body.data.materials.append(coat)
+for face in body.data.polygons: face.material_index=0
 nodes=coat.node_tree.nodes; links=coat.node_tree.links
 bs=nodes.get('Principled BSDF'); output=nodes.get('Material Output')
-vc=nodes.new('ShaderNodeVertexColor'); vc.layer_name='Coat'
+vc=nodes.new('ShaderNodeRGB'); vc.outputs[0].default_value=(.18,.105,.059,1)
 coord=nodes.new('ShaderNodeTexCoord')
 mapping=nodes.new('ShaderNodeVectorMath'); mapping.operation='MULTIPLY'
 mapping.inputs[1].default_value=(95,38,160)
@@ -163,16 +179,32 @@ ramp.color_ramp.elements[0].color=(.72,.72,.72,1)
 ramp.color_ramp.elements[1].color=(1.12,1.12,1.12,1)
 links.new(noise.outputs['Fac'],ramp.inputs[0])
 mix=nodes.new('ShaderNodeMixRGB'); mix.blend_type='MULTIPLY'; mix.inputs[0].default_value=1
-links.new(vc.outputs['Color'],mix.inputs[1]); links.new(ramp.outputs['Color'],mix.inputs[2])
+# Anatomical coat shading derived from the object's height; independent of fragile vertex-color attributes.
+sep=nodes.new('ShaderNodeSeparateXYZ'); links.new(coord.outputs['Generated'],sep.inputs[0])
+tones=nodes.new('ShaderNodeValToRGB')
+tones.color_ramp.elements[0].color=(.055,.036,.023,1)
+tones.color_ramp.elements[1].color=(.075,.042,.022,1)
+for position,color in [(0.28,(.11,.065,.037,1)),(.55,(.24,.145,.080,1)),(.74,(.17,.093,.046,1))]:
+    tones.color_ramp.elements.new(position).color=color
+links.new(sep.outputs['Z'],tones.inputs[0])
+links.new(tones.outputs['Color'],mix.inputs[1]); links.new(ramp.outputs['Color'],mix.inputs[2])
 emit=nodes.new('ShaderNodeEmission'); links.new(mix.outputs[0],emit.inputs[0])
 links.new(emit.outputs[0],output.inputs['Surface'])
 image=bpy.data.images.new('Boar_Albedo',width=1024,height=1024,alpha=False)
 tex=nodes.new('ShaderNodeTexImage'); tex.image=image
-nodes.active=tex
+active(body)
+for node in nodes: node.select=False
+tex.select=True; nodes.active=tex
 bpy.context.scene.render.engine='CYCLES'; bpy.context.scene.cycles.samples=8
+bpy.context.scene.cycles.use_denoising=False
 bpy.context.scene.render.bake.margin=12
+bpy.context.scene.render.bake.use_selected_to_active=False
 bpy.ops.object.bake(type='EMIT')
 image.filepath_raw=str(OUT/'boar-albedo.png'); image.file_format='PNG'; image.save()
+pixels=np.asarray(Image.open(OUT/'boar-albedo.png').convert('RGB'))
+lit=np.max(pixels,axis=2)>24
+assert lit.mean()>.20, 'Baked UV albedo is black or mostly empty'
+assert np.std(pixels[lit].astype(float),axis=0).mean()>5, 'Baked coat lacks color variation'
 image.pack()
 links.new(tex.outputs['Color'],bs.inputs['Base Color'])
 links.new(bs.outputs[0],output.inputs['Surface'])
@@ -182,21 +214,35 @@ links.new(bs.outputs[0],output.inputs['Surface'])
 oval('Snout disk',(0,-.993,.435),(.092,.043,.064),hide)
 for side in [-1,1]:
     oval('Nostril',(side*.034,-1.030,.447),(.018,.008,.012),dark)
-    oval('Eye socket',(side*.157,-.714,.643),(.019,.034,.026),ear_mat)
-    oval('Eye iris',(side*.171,-.716,.646),(.013,.018,.017),iris)
-    oval('Eye pupil',(side*.181,-.721,.646),(.006,.009,.012),eye)
-    # Pointed triangular ear silhouette with real thickness.
-    p=[(side*.124,-.56,.78),(side*.170,-.51,.88),(side*.215,-.46,1.025)]
-    tapered('Ear',p,[.076,.073,.006],ear_mat,10)
+    # Fit eye components to the actual sculpt surface rather than floating spheres.
+    hit,point,normal,_=body.ray_cast(Vector((side*.6,-.705,.65)),Vector((-side,0,0)))
+    assert hit, 'Eye socket ray misses head'
+    oval('Dark eyelid',point-normal*.004,(.012,.028,.017),mane)
+    oval('Recessed iris',point+normal*.004,(.009,.016,.011),iris)
+    oval('Pupil',point+normal*.011,(.004,.009,.008),eye)
+    # Broad, flattened pointed pinna with shaded interior.
+    ear=leg_loft('Outer ear',side*.16,[(.77,-.55,.060,.037),(.83,-.56,.079,.031),(.91,-.54,.057,.024),(.99,-.50,.025,.014),(1.015,-.48,.004,.006)],16)
+    ear.data.materials.append(ear_mat)
+    inner=leg_loft('Inner ear',side*.16,[(.82,-.586,.042,.006),(.88,-.572,.046,.006),(.96,-.533,.017,.004),(.99,-.51,.003,.003)],12)
+    inner.data.materials.append(mane)
     tapered('Tusk',[(side*.096,-.868,.401),(side*.133,-.898,.409),(side*.155,-.911,.45),(side*.152,-.902,.50)],[.025,.021,.012,.002],ivory)
 tapered('Tail',[(0,.60,.62),(.015,.70,.53),(.035,.76,.44),(.055,.77,.39)],[.028,.021,.013,.005],ear_mat)
-# A sparse, short, continuous ridge of bristle clumps rather than individual hair simulation.
+# Short irregular bristles seated on the sculpt surface, combined into one mesh.
 rng=random.Random(731)
-for i in range(24):
-    y=-.39+i*.032
-    z=1.00-.19*max(0.0,(y+.34)/.85)**1.6
-    x=rng.uniform(-.025,.025)
-    tapered('Dorsal tuft',[(x,y,z-.021),(x*.8,y+.018,z+.018),(x*.7,y+.043,z+.036+rng.random()*.016)],[.014,.009,.0015],mane,5)
+verts=[]; faces=[]
+for i in range(320):
+    y=rng.uniform(-.45,.39); x=rng.uniform(-.075,.075)
+    hit,p,n,_=body.ray_cast(Vector((x,y,1.4)),Vector((0,0,-1)))
+    if not hit or p.z<.76: continue
+    length=rng.uniform(.018,.047)*(1-.35*abs(x)/.075)
+    width=rng.uniform(.0013,.0032)
+    tip=p+Vector((rng.uniform(-.007,.007),length*.7,length*.75))
+    start=p-n*.003
+    k=len(verts)
+    verts.extend([start+Vector((-width,0,0)),start+Vector((width,0,0)),tip,start+Vector((0,-width,0)),start+Vector((0,width,0))])
+    faces.extend([(k,k+1,k+2),(k+3,k+4,k+2)])
+bristles=mesh('Natural dorsal bristles',verts,faces)
+bristles.data.materials.append(mane)
 # Source and exact GLB exports, with standalone mesh LODs.
 objects=[o for o in bpy.context.scene.objects if o.type=='MESH']
 def triangles(o):
@@ -238,7 +284,9 @@ bpy.context.object.data.materials.append(floor)
 scene=bpy.context.scene; scene.render.engine='CYCLES'
 scene.cycles.samples=64; scene.cycles.use_denoising=False
 scene.render.resolution_x=960; scene.render.resolution_y=720; scene.render.resolution_percentage=100
-scene.world.color=(.22,.22,.22)
+scene.world.use_nodes=True
+scene.world.node_tree.nodes.get('Background').inputs['Color'].default_value=(.48,.51,.55,1)
+scene.world.node_tree.nodes.get('Background').inputs['Strength'].default_value=.38
 def light(name,position,power,size):
     data=bpy.data.lights.new(name,'AREA'); data.energy=power; data.shape='DISK'; data.size=size
     obj=bpy.data.objects.new(name,data); bpy.context.collection.objects.link(obj); obj.location=position
