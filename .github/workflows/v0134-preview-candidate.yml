@@ -1,0 +1,87 @@
+name: V0.13.4 animal preview update candidate
+on:
+  push:
+    branches: [development-v0134-animal-review]
+    paths: ['updates/content.json', 'tests/v0134_animal_review.gd', 'scripts/update/animal_review_delta.py', '.github/workflows/v0134-preview-candidate.yml', 'src/**', 'assets/animals/review/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v0134-preview-candidate
+  cancel-in-progress: false
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      QA_VERSION: V0.13.4
+      QA_KIND: pck
+      QA_BASE: V0.13
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/v01210-touch-check
+      - name: Build cumulative and incremental PCK preserving existing ecology and adult assets
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/v0134-evidence"
+          mkdir -p "$out"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download"
+          fetch(){ curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$1" -o "$2"; }
+          fetch "$base/V0.13/V0.13.apk" "$RUNNER_TEMP/base.apk"
+          for file in update.json resources.pck resource-index.json; do
+            fetch "$base/V0.13.3/$file" "$RUNNER_TEMP/prior-$file"
+          done
+          python3 scripts/update/manifest.py unwrap "$RUNNER_TEMP/prior-update.json" "$RUNNER_TEMP/prior.json" "$RUNNER_TEMP/prior.sig"
+          openssl dgst -sha256 -verify updates/public-key.pem -signature "$RUNNER_TEMP/prior.sig" "$RUNNER_TEMP/prior.json"
+          jq -cer '.updates[]|select(.kind=="pck" and .version=="V0.13.3" and .base=="V0.13" and (.from//"")=="")' "$RUNNER_TEMP/prior.json" > "$RUNNER_TEMP/prior-record.json"
+          printf '%s  %s\n' "$(jq -er .sha256 "$RUNNER_TEMP/prior-record.json")" "$RUNNER_TEMP/prior-resources.pck" | sha256sum -c
+          printf '%s  %s\n' "$(jq -er .index_sha256 "$RUNNER_TEMP/prior-record.json")" "$RUNNER_TEMP/prior-resource-index.json" | sha256sum -c
+          printf '%s  %s\n' "$(jq -er '.updates[]|select(.kind=="apk" and .version=="V0.13")|.sha256' "$RUNNER_TEMP/prior.json")" "$RUNNER_TEMP/base.apk" | sha256sum -c
+          git diff --exit-code V0.13.3 HEAD -- project.godot export_presets.cfg android_bridge src/update updates/public-key.pem src/people assets/people src/map/ecosystem.gd src/map/species_models.gd src/map/flora_instances.gd
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          root=Path("assets/animals/review")
+          inventory=json.loads(Path("docs/v0134/tested-models.json").read_text())["sha256"]
+          assert len(inventory)==21
+          assert set(inventory)=={p.name for p in root.glob("*.glb")}
+          for name,sha in inventory.items():
+              assert hashlib.sha256((root/name).read_bytes()).hexdigest()==sha,name
+          PY
+          godot --headless --export-pack Android "$RUNNER_TEMP/target.zip"
+          python3 scripts/update/animal_review_delta.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/target.zip" "$RUNNER_TEMP/prior-resources.pck" "$RUNNER_TEMP/prior-resource-index.json" "$RUNNER_TEMP/cumulative.zip" "$RUNNER_TEMP/incremental.zip" "$out/resource-index.json" | tee "$out/delta.log"
+          godot --headless --script scripts/update/pack_delta.gd -- "$RUNNER_TEMP/cumulative.zip" "$out/resources.pck"
+          godot --headless --script scripts/update/pack_delta.gd -- "$RUNNER_TEMP/incremental.zip" "$out/incremental.pck"
+          test "$(stat -c %s "$out/incremental.pck")" -lt "$(stat -c %s "$out/resources.pck")"
+          printf '%s\n' V0.13.3 > "$out/incremental-from.txt"
+          python3 scripts/update/apk_test_pack.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/base-test.zip" tests/v0134_animal_review.gd
+      - name: Test both exact update paths over the published APK
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/v0134-evidence"
+          export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          cd "$RUNNER_TEMP"
+          for mode in cumulative incremental; do
+            export ANIMAL_REVIEW_CAPTURE="$out/$mode" XDG_DATA_HOME="$RUNNER_TEMP/data-$mode"
+            mkdir -p "$ANIMAL_REVIEW_CAPTURE"
+            args=("$out/resources.pck")
+            if [[ "$mode" == incremental ]]; then args=("$RUNNER_TEMP/prior-resources.pck" "$out/incremental.pck"); fi
+            timeout 500 xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-method gl_compatibility --audio-driver Dummy --main-pack "$RUNNER_TEMP/base-test.zip" --script res://v081_release_mount.gd -- "${args[@]}" 2>&1 | tee "$ANIMAL_REVIEW_CAPTURE/test.log"
+            grep -F 'ANIMAL_REVIEW_RESULT failures=0' "$ANIMAL_REVIEW_CAPTURE/test.log"
+            if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$ANIMAL_REVIEW_CAPTURE/test.log"; then exit 1; fi
+            grep -F 'PASS mounted V0.13.4 metadata' "$ANIMAL_REVIEW_CAPTURE/test.log"
+            test -s "$ANIMAL_REVIEW_CAPTURE/pig-three-quarter.png"
+            test -s "$ANIMAL_REVIEW_CAPTURE/fish-lod2.png"
+            test "$(find "$ANIMAL_REVIEW_CAPTURE" -name '*.png' | wc -l)" -eq 28
+          done
+          cd "$out"
+          sha256sum resources.pck incremental.pck resource-index.json incremental-from.txt > package-sha256.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0134-preview-candidate
+          path: ${{ runner.temp }}/v0134-evidence/
+          if-no-files-found: error

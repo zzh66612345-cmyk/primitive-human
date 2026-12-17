@@ -1,8 +1,5 @@
 name: V0.13.4 seven animal review candidate
 on:
-  push:
-    branches: [development-v0134-animal-review]
-    paths: ['src/map/animal_review.gd', 'src/map/map_page.gd', 'tests/v0134_animal_review.gd', 'assets/animals/review/**', '.github/workflows/v0134-animal-review.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      QA_VERSION: V0.13.3
+      QA_VERSION: V0.13.4
       QA_KIND: pck
       QA_BASE: V0.13
     steps:

@@ -1,6 +1,6 @@
 extends SceneTree
 var failures := 0
-const Review := preload("res://src/map/animal_review.gd")
+var Review: GDScript
 var output := OS.get_environment("ANIMAL_REVIEW_CAPTURE")
 func _initialize() -> void:
 	call_deferred("_run")
@@ -46,6 +46,17 @@ func _capture(page: Control,name: String) -> void:
 	check(not output.is_empty() and frame!=null and not frame.is_empty() and frame.save_png(output.path_join(name+".png"))==OK,"real render "+name)
 
 func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	if not args.is_empty():
+		for path in args:
+			check(ProjectSettings.load_resource_pack(path,true),"mount "+path.get_file())
+		var metadata: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://updates/content.json"))
+		check(metadata.get("version")=="V0.13.4" and metadata.get("base")=="V0.13","mounted V0.13.4 metadata")
+	Review=load("res://src/map/animal_review.gd") as GDScript
+	check(Review!=null,"animal review script available after mount")
+	if Review==null:
+		quit(6)
+		return
 	root.size=Vector2i(1280,720)
 	# Import every exact source model, rather than merely checking the file exists.
 	for kind: String in Review.KINDS:
@@ -58,7 +69,7 @@ func _run() -> void:
 				quit(2)
 				return
 			var model:=packed.instantiate()
-			var bounds:=Review.scene_bounds(model)
+			var bounds: AABB=Review.scene_bounds(model)
 			var m:=metrics(model)
 			if kind=="pig":
 				Review.configure_meshes(model,lod,kind)
@@ -67,7 +78,7 @@ func _run() -> void:
 				check(counts.x>0 and counts.x==counts.y,"boar vertex paint enabled LOD"+str(lod))
 			if lod==0:
 				reference=bounds
-			var factor:=Review.scale_for(kind,reference)
+			var factor: float=Review.scale_for(kind,reference)
 			var dimensions:=bounds.size*factor
 			print("ANIMAL_METRIC ",kind," LOD",lod," triangles=",m.triangles," surfaces=",m.surfaces," textured=",m.textured," bounds=",dimensions," min=",bounds.position)
 			check(m.triangles>0 and m.triangles<previous and m.textured>0,kind+" textured and strictly reduced LOD"+str(lod))
