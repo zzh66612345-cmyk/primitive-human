@@ -12,44 +12,39 @@ var selected_id := ""
 var confirm_button: Button
 var heading: Label
 var info: Label
+var body: HBoxContainer
+var information: PanelContainer
+var back_button: Button
+var title_label: Label
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	theme = Visual.shared()
-	add_theme_stylebox_override("panel", Visual.box(Color("#211a13"), Visual.BORDER, 0, 0, 22))
+	add_theme_stylebox_override("panel", Visual.box(Color("#211a13"), Visual.BORDER, 0, 0, 14))
 	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation", 12)
+	stack.add_theme_constant_override("separation", 8)
 	add_child(stack)
-	var title := Label.new()
-	title.text = "选择地图"
-	title.add_theme_font_size_override("font_size", 32)
-	title.add_theme_color_override("font_color", Visual.GOLD)
-	stack.add_child(title)
-	var body := HBoxContainer.new()
+	title_label = Label.new()
+	title_label.text = "选择地图"
+	title_label.add_theme_font_size_override("font_size", 26)
+	title_label.add_theme_color_override("font_color", Visual.GOLD)
+	stack.add_child(title_label)
+	body = HBoxContainer.new()
 	body.size_flags_vertical = SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 16)
 	stack.add_child(body)
-	var maps_scroll := ScrollContainer.new()
-	maps_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	maps_scroll.size_flags_horizontal = SIZE_EXPAND_FILL
-	body.add_child(maps_scroll)
-	var grid := GridContainer.new()
-	grid.columns = 1
-	grid.size_flags_horizontal = SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 9)
-	grid.add_theme_constant_override("v_separation", 9)
-	maps_scroll.add_child(grid)
 	var group := ButtonGroup.new()
 	for item in Catalog.MAPS:
 		var card := Button.new()
 		card.toggle_mode = true
 		card.button_group = group
-		card.custom_minimum_size = Vector2(310, 320)
-		card.size_flags_horizontal = SIZE_EXPAND_FILL
+		card.custom_minimum_size = Vector2(240, 0)
+		card.size_flags_vertical = SIZE_EXPAND_FILL
+		card.size_flags_horizontal = SIZE_SHRINK_CENTER
 		card.add_theme_stylebox_override("pressed", Visual.box(Visual.BUTTON_PRESSED, Visual.GOLD, 8, 2))
 		card.tooltip_text = item.name
 		card.pressed.connect(select.bind(item.id))
-		grid.add_child(card)
+		body.add_child(card)
 		cards.append(card)
 		var content := VBoxContainer.new()
 		content.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -74,8 +69,10 @@ func _ready() -> void:
 		caption.add_theme_font_size_override("font_size", 17)
 		caption.mouse_filter = MOUSE_FILTER_IGNORE
 		content.add_child(caption)
-	var information := PanelContainer.new()
-	information.custom_minimum_size.x = 257
+	information = PanelContainer.new()
+	information.custom_minimum_size.x = 0
+	information.size_flags_horizontal = SIZE_EXPAND_FILL
+	information.size_flags_vertical = SIZE_EXPAND_FILL
 	information.add_theme_stylebox_override("panel", Visual.box(Visual.INNER, Visual.BORDER, 8, 1, 12))
 	body.add_child(information)
 	var details_scroll := ScrollContainer.new()
@@ -96,17 +93,29 @@ func _ready() -> void:
 	actions.alignment = BoxContainer.ALIGNMENT_END
 	actions.add_theme_constant_override("separation", 12)
 	stack.add_child(actions)
-	var back := Button.new()
-	back.text = "返回"
-	back.custom_minimum_size = Vector2(130, 46)
-	back.pressed.connect(func(): cancelled.emit())
-	actions.add_child(back)
+	back_button = Button.new()
+	back_button.text = "返回"
+	back_button.custom_minimum_size = Vector2(120, 48)
+	back_button.pressed.connect(func(): cancelled.emit())
+	actions.add_child(back_button)
 	confirm_button = Button.new()
 	confirm_button.text = "确定进入游戏"
-	confirm_button.custom_minimum_size = Vector2(180, 46)
+	confirm_button.custom_minimum_size = Vector2(180, 48)
 	confirm_button.pressed.connect(func(): confirmed.emit(selected_id))
 	actions.add_child(confirm_button)
 	select(Catalog.MAPS[0].id)
+	resized.connect(_adapt_layout)
+	body.resized.connect(_adapt_layout)
+	_adapt_layout.call_deferred()
+
+func _adapt_layout() -> void:
+	if not is_instance_valid(body) or cards.is_empty():
+		return
+	# Keep a near-square map preview and let the information fill the unused width.
+	var preview_width := clampf(minf(body.size.y, size.x * 0.44), 160.0, 440.0)
+	for card in cards:
+		if absf(card.custom_minimum_size.x-preview_width)>1.0:
+			card.custom_minimum_size.x = preview_width
 
 func select(id: String) -> void:
 	var item := Catalog.find(id)

@@ -13,6 +13,7 @@ const VisualTheme := preload("res://src/ui/theme.gd")
 const Modal := preload("res://src/ui/modal.gd")
 const MapSave := preload("res://src/map/map_save.gd")
 const ADULT_MALE := "res://assets/people/valley_adult_male.glb"
+const ADULT_FEMALE := "res://assets/people/valley_adult_female.glb"
 const ADULT_MALE_START := Vector2(-161.7893, 66.15)
 const FOOT_CONTACTS := [Vector2(-0.118, 0.097), Vector2(0.118, 0.172)]
 
@@ -42,6 +43,9 @@ var pause_stack: VBoxContainer
 var settings_stack: VBoxContainer
 var _menu_open := false
 var people_preview: MeshInstance3D
+var female_preview: MeshInstance3D
+var female_centre := Vector2.ZERO
+var female_foot_contacts: Array[Vector2] = []
 var people_button: Button
 var people_centre:=Vector2.ZERO
 var map_id := ""
@@ -254,7 +258,7 @@ func _make_hud() -> void:
 		if stream.ecosystem != null:
 			stream.advance_weather_for_test()
 	)
-	people_button=_button(debug_stack,"显示成年男性",_toggle_people)
+	people_button=_button(debug_stack,"显示成年男女",_toggle_people)
 	debug_panel.hide()
 	show_info.toggled.connect(func(on: bool):
 		debug_panel.visible=on
@@ -268,7 +272,10 @@ func _toggle_people()->void:
 	if is_instance_valid(people_preview):
 		people_preview.queue_free()
 		people_preview = null
-		people_button.text = "显示成年男性"
+		if is_instance_valid(female_preview):
+			female_preview.queue_free()
+			female_preview = null
+		people_button.text = "显示成年男女"
 	elif _show_adult_male():
 		controller.reset_view()
 
@@ -306,9 +313,68 @@ func _show_adult_male()->bool:
 	controller.initial_yaw = 0.15
 	controller.initial_pitch = deg_to_rad(20.0)
 	people_preview.position = Vector3(position.x, 0.0, position.y)
+	_show_adult_female(position)
 	_update_people_ground()
-	people_button.text = "隐藏成年男性"
+	people_button.text = "隐藏成年男女"
 	return true
+
+func _show_adult_female(anchor: Vector2) -> void:
+	var model := load(ADULT_FEMALE) as PackedScene
+	if model == null:
+		GameRuntime.log_event("ERROR","人物","成年女性模型无法载入")
+		return
+	var imported := model.instantiate()
+	var mesh_node := imported as MeshInstance3D
+	if mesh_node == null:
+		var meshes := imported.find_children("*","MeshInstance3D",true,false)
+		mesh_node = meshes[0] as MeshInstance3D if meshes.size()==1 else null
+	if mesh_node == null or mesh_node.mesh == null:
+		imported.free()
+		GameRuntime.log_event("ERROR","人物","成年女性模型缺少唯一网格")
+		return
+	var world: RefCounted = stream.world
+	var selected := Vector2.INF
+	for offset in [Vector2(1.45,0.0),Vector2(-1.45,0.0),Vector2(1.30,-0.60),Vector2(-1.30,-0.60)]:
+		var p: Vector2 = anchor+offset
+		if world.in_start_clearing(p) and not world.water_info(p.x,p.y).wet and world.normal_at(p.x,p.y).y>0.985:
+			selected=p
+			break
+	if not selected.is_finite():
+		imported.free()
+		GameRuntime.log_event("WARN","人物","女性出生点缺少平坦空地")
+		return
+	female_preview=MeshInstance3D.new()
+	female_preview.name="ValleyAdultFemale"
+	female_preview.mesh=mesh_node.mesh
+	female_preview.lod_bias=0.62
+	imported.free()
+	female_centre=selected
+	# Derive contact bounds from the actual lowest vertices of each foot once.
+	female_foot_contacts.clear()
+	var min_y: float = female_preview.mesh.get_aabb().position.y
+	var left_sum := Vector2.ZERO
+	var right_sum := Vector2.ZERO
+	var left_count := 0
+	var right_count := 0
+	for surface in female_preview.mesh.get_surface_count():
+		var vertices: PackedVector3Array=female_preview.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
+		for v in vertices:
+			if v.y>min_y+0.025:
+				continue
+			if v.x<0.0:
+				left_sum+=Vector2(v.x,v.z)
+				left_count+=1
+			else:
+				right_sum+=Vector2(v.x,v.z)
+				right_count+=1
+	if left_count>0:
+		female_foot_contacts.append(left_sum/float(left_count))
+	if right_count>0:
+		female_foot_contacts.append(right_sum/float(right_count))
+	if female_foot_contacts.is_empty():
+		female_foot_contacts.append(Vector2.ZERO)
+	stream.add_child(female_preview)
+	female_preview.position=Vector3(selected.x,0.0,selected.y)
 
 func _update_people_ground()->void:
 	if not is_instance_valid(people_preview):
@@ -318,6 +384,12 @@ func _update_people_ground()->void:
 	# Both feet stay above the streamed terrain when the chunk changes LOD.
 	var ground := maxf(stream.ground_at_rendered(left.x,left.y),stream.ground_at_rendered(right.x,right.y))
 	people_preview.position.y = ground - people_preview.mesh.get_aabb().position.y
+	if is_instance_valid(female_preview):
+		var female_ground := -INF
+		for offset in female_foot_contacts:
+			var p := female_centre+offset
+			female_ground=maxf(female_ground,stream.ground_at_rendered(p.x,p.y))
+		female_preview.position.y=female_ground-female_preview.mesh.get_aabb().position.y
 
 # Work in logical viewport units, not physical Android pixels.
 func _safe_rect()->Rect2:
