@@ -1,7 +1,5 @@
 name: V0.13.3 pair and map selection QA
 on:
-  push:
-    branches: [development-v0133-pair-ui]
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      QA_VERSION: V0.13.2
+      QA_VERSION: V0.13.3
       QA_KIND: pck
       QA_BASE: V0.13
     steps:
