@@ -1,0 +1,85 @@
+name: V0.13.1 verified adult male release
+on:
+  push:
+    branches: [development-v0131]
+    paths: ['.github/release-requests/V0.13.1.json']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: primitive-human-android-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: V0.13.1
+      RELEASE_TAG: V0.13.1
+      RESOURCE_VERSION_CODE: '13'
+      BASE_VERSION: V0.13
+      BASE_APK_RELEASE: V0.13
+      UPDATE_KIND: pck
+      TITLE: 原始人(V0.13.1)
+      SOURCE_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check visual acceptance and retrieve the exact tested resource pack
+        run: |
+          set -euo pipefail
+          request=.github/release-requests/V0.13.1.json
+          jq -e '.version=="V0.13.1" and .real_valley_render=="reviewed"' "$request"
+          tested=$(jq -er '.tested_commit|select(test("^[0-9a-f]{40}$"))' "$request")
+          run=$(jq -er '.run_id|select(type=="number" and .>0)' "$request")
+          git merge-base --is-ancestor "$tested" HEAD
+          if git diff --name-only "$tested" HEAD | grep -Ev '^([.]github/(release-requests/V0[.]13[.]1[.]json|workflows/v0131-adult-release[.]yml)|CHANGELOG[.]md|docs/V0131_ADULT[.]md|docs/v0131/(standing|face|side|map)[.]png)$'; then
+            echo "Released source differs from the tested candidate"
+            exit 1
+          fi
+          python3 scripts/update/release_guard.py "$VERSION" "$UPDATE_KIND" "$BASE_VERSION"
+          api="repos/$GITHUB_REPOSITORY"
+          base=$(git rev-parse 'V0.13^{commit}')
+          [[ "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" == "$base" ]]
+          git merge-base --is-ancestor "$base" HEAD
+          [[ "$(gh api "$api/git/ref/heads/development-v0131" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "$api/releases/latest" --jq .tag_name)" == V0.13 ]]
+          gh api "$api/actions/runs/$run" | jq -e --arg tested "$tested" '.conclusion=="success" and .head_sha==$tested and .head_branch=="development-v0131" and .path==".github/workflows/v0131-adult-qa.yml"'
+          artifact=$(gh api "$api/actions/runs/$run/artifacts" | jq -ec '[.artifacts[]|select(.name=="v0131-candidate-evidence" and .expired==false)]|if length==1 then .[0] else error("candidate artifact missing") end')
+          id=$(jq -er '.id' <<< "$artifact")
+          digest=$(jq -er '.digest|sub("^sha256:";"")|select(test("^[0-9a-f]{64}$"))' <<< "$artifact")
+          gh api "$api/actions/artifacts/$id/zip" > "$RUNNER_TEMP/evidence.zip"
+          printf '%s  %s\n' "$digest" "$RUNNER_TEMP/evidence.zip" | sha256sum -c
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import zipfile
+          root = Path(os.environ["RUNNER_TEMP"])
+          with zipfile.ZipFile(root / "evidence.zip") as archive:
+              for name in ("resources.pck", "resource-index.json", "package-sha256.txt", "valley.log"):
+                  matches = [p for p in archive.namelist() if Path(p).name == name]
+                  assert len(matches) == 1, name
+                  (root / name).write_bytes(archive.read(matches[0]))
+          PY
+          grep -F 'VALLEY_ADULT_RESULT failures=0' "$RUNNER_TEMP/valley.log"
+          (cd "$RUNNER_TEMP" && sha256sum -c package-sha256.txt)
+          printf '%s/bin\n' "$JAVA_HOME_21_X64" >> "$GITHUB_PATH"
+      - name: Publish the signed V0.13.1 resource update
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          [[ "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" == "$(git rev-parse 'V0.13^{commit}')" ]]
+          [[ "$(gh api "$api/git/ref/heads/development-v0131" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "$api/releases/latest" --jq .tag_name)" == V0.13 ]]
+          bash scripts/update/distribute.sh
+          gh api "$api/releases/latest" | jq -e --arg title "$TITLE" '.tag_name=="V0.13.1" and .name==$title and .draft==false and ([.assets[].name]|sort)==["resource-index.json","resources.pck","update.json"]'
+          gh api --method PATCH "$api/git/refs/heads/main" -f sha="$GITHUB_SHA" -F force=false --jq .object.sha | grep -Fx "$GITHUB_SHA"
+          echo "V0131_ADULT_RELEASE_VERIFIED"
