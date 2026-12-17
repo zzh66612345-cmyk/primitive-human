@@ -59,8 +59,29 @@ func open_review(world_stream: Node3D,anchor: Vector2) -> bool:
 			# The current water shader is opaque; display the review fish at the
 			# water surface, not on dry land and not as a simulated fish.
 			var nearest: Vector3=stream.ecosystem.nearest("fish",anchor)
-			if nearest.is_finite() and world.water_info(nearest.x,nearest.z).wet:
-				p=Vector2(nearest.x,nearest.z)
+			if nearest.is_finite():
+				var origin:=Vector2(nearest.x,nearest.z)
+				# Keep the static exhibit clear of the simulated fish school.
+				for radius in [4.0,7.0,10.0,15.0,22.0,30.0,45.0]:
+					for turn in 16:
+						var angle:=float(turn)*TAU/16.0
+						var q:=origin+Vector2(cos(angle),sin(angle))*float(radius)
+						if absf(q.x)>world.half-5.0 or absf(q.y)>world.half-5.0:
+							continue
+						var water: Dictionary=world.water_info(q.x,q.y)
+						if not water.wet or water.depth<0.5:
+							continue
+						var clear:=true
+						for fish in stream.ecosystem.records["fish"]:
+							var existing: Vector3=fish.position
+							if q.distance_squared_to(Vector2(existing.x,existing.z))<16.0:
+								clear=false
+								break
+						if clear:
+							p=q
+							break
+					if p.is_finite():
+						break
 		else:
 			var base_angle:=float(i)*TAU/6.0
 			for radius in [6.0,9.0,12.0,16.0,22.0,30.0]:
