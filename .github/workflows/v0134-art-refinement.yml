@@ -1,0 +1,38 @@
+name: V0.13.4 animal art refinement trials
+on:
+  push:
+    branches: [development-v0134-animal-review]
+    paths: ['scripts/art/animal_refinement_trial.py','.github/workflows/v0134-art-refinement.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v0134-animal-art-refinement
+  cancel-in-progress: true
+jobs:
+  refine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install Blender
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y blender python3-numpy
+          blender --version
+      - name: Run reversible shape and coat studies
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/animal-art-trials"
+          blender --background --factory-startup -t 4 --python-exit-code 1 --python scripts/art/animal_refinement_trial.py -- "$RUNNER_TEMP/animal-art-trials" 2>&1 | tee "$RUNNER_TEMP/animal-art-trials/build.log"
+          grep -F ANIMAL_ART_TRIAL_DONE "$RUNNER_TEMP/animal-art-trials/build.log"
+          test "$(find "$RUNNER_TEMP/animal-art-trials" -name '*.glb' | wc -l)" -eq 15
+          test "$(find "$RUNNER_TEMP/animal-art-trials" -name '*.blend' | wc -l)" -eq 5
+          test "$(find "$RUNNER_TEMP/animal-art-trials" -name 'side.png' | wc -l)" -eq 5
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0134-animal-art-trials
+          path: ${{ runner.temp }}/animal-art-trials/
+          if-no-files-found: warn
