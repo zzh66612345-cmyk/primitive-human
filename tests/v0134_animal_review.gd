@@ -109,6 +109,13 @@ func _run() -> void:
 	for kind: String in study.entries:
 		var p: Vector2=study.focus_point(kind)
 		check(world.water_info(p.x,p.y).wet==(kind=="fish"),"correct review habitat "+kind)
+	var fish_point: Vector2=study.focus_point("fish")
+	var fish_clear:=true
+	for item in page.stream.ecosystem.records["fish"]:
+		var p: Vector3=item.position
+		if fish_point.distance_squared_to(Vector2(p.x,p.z))<16.0:
+			fish_clear=false
+	check(fish_clear,"review fish isolated from existing school at opening")
 	check(page.stream.ecosystem.total_count()==population,"ecosystem population unchanged")
 	var anchor: Vector2=page.people_centre
 	study.refresh(Vector3(anchor.x+100.0,world.height_at(anchor.x,anchor.y)+100.0,anchor.y+100.0))
