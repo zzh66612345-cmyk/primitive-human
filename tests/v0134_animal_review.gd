@@ -24,6 +24,20 @@ func metrics(node: Node) -> Dictionary:
 			result[key]+=nested[key]
 	return result
 
+func colored_surfaces(node: Node) -> Vector2i:
+	var counts:=Vector2i.ZERO
+	if node is MeshInstance3D and node.mesh!=null:
+		for i in node.mesh.get_surface_count():
+			var colors: Variant=node.mesh.surface_get_arrays(i)[Mesh.ARRAY_COLOR]
+			if colors is PackedColorArray and not colors.is_empty():
+				counts.x+=1
+				var mat:=node.get_active_material(i) as StandardMaterial3D
+				if mat!=null and mat.vertex_color_use_as_albedo:
+					counts.y+=1
+	for child in node.get_children():
+		counts+=colored_surfaces(child)
+	return counts
+
 func _capture(page: Control,name: String) -> void:
 	if DisplayServer.get_name()=="headless":
 		return
@@ -46,6 +60,11 @@ func _run() -> void:
 			var model:=packed.instantiate()
 			var bounds:=Review.scene_bounds(model)
 			var m:=metrics(model)
+			if kind=="pig":
+				Review.configure_meshes(model,lod,kind)
+				var counts:=colored_surfaces(model)
+				print("BOAR_COLOR_SURFACES LOD",lod," ",counts)
+				check(counts.x>0 and counts.x==counts.y,"boar vertex paint enabled LOD"+str(lod))
 			if lod==0:
 				reference=bounds
 			var factor:=Review.scale_for(kind,reference)
@@ -130,6 +149,11 @@ func _run() -> void:
 				await create_timer(2.0).timeout
 				study._update_ground(kind)
 				await _capture(page,kind+("-three-quarter" if view==0 else "-side"))
+			# Compare lower LODs from the same side camera and lighting.
+			for lod in [1,2]:
+				check(study._set_lod(kind,lod),"visual comparison LOD"+str(lod)+" "+kind)
+				await create_timer(0.6).timeout
+				await _capture(page,kind+"-lod"+str(lod))
 		study.refresh(actor.global_position+Vector3(0,0,12))
 		check(entry.lod==1,"middle LOD "+kind)
 		study.refresh(actor.global_position+Vector3(0,0,30))

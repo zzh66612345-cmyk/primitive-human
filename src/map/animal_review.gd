@@ -31,11 +31,22 @@ static func scale_for(kind: String,bounds: AABB) -> float:
 	var size := maxf(bounds.size.x,bounds.size.z) if kind in ["fish","pig"] else bounds.size.y
 	return float(TARGET[kind])/maxf(size,0.0001)
 
-static func configure_meshes(node: Node,lod: int) -> void:
-	if node is MeshInstance3D:
+static func configure_meshes(node: Node,lod: int,kind: String) -> void:
+	if node is MeshInstance3D and node.mesh!=null:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if lod==0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Restore the original boar preview's vertex-painted coat, mane and hooves.
+		# Use overrides so shared imported resources remain unchanged.
+		if kind=="pig":
+			for i in node.mesh.get_surface_count():
+				var source:=node.get_active_material(i) as StandardMaterial3D
+				var colors: Variant=node.mesh.surface_get_arrays(i)[Mesh.ARRAY_COLOR]
+				if source!=null and colors is PackedColorArray and not colors.is_empty():
+					var material:=source.duplicate() as StandardMaterial3D
+					material.vertex_color_use_as_albedo=true
+					material.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+					node.set_surface_override_material(i,material)
 	for child in node.get_children():
-		configure_meshes(child,lod)
+		configure_meshes(child,lod,kind)
 
 func open_review(world_stream: Node3D,anchor: Vector2) -> bool:
 	stream=world_stream
@@ -127,11 +138,12 @@ func _set_lod(kind: String,lod: int) -> bool:
 	var bounds: AABB=entry.bounds
 	var factor: float=entry.scale
 	var centre:=bounds.get_center()
-	var base:=Vector3(centre.x,bounds.position.y,centre.z)
+	var lod_bounds:=scene_bounds(model)
+	var base:=Vector3(centre.x,lod_bounds.position.y,centre.z)
 	pivot.scale=Vector3.ONE*factor
 	pivot.position=-base*factor
 	pivot.add_child(model)
-	configure_meshes(model,lod)
+	configure_meshes(model,lod,kind)
 	entry.actor.add_child(pivot)
 	entry.model=pivot
 	entry.lod=lod

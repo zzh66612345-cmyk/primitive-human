@@ -35,10 +35,10 @@ jobs:
           export ANIMAL_REVIEW_CAPTURE="$RUNNER_TEMP/animal-review-evidence"
           mkdir -p "$ANIMAL_REVIEW_CAPTURE"
           export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
-          XDG_DATA_HOME="$RUNNER_TEMP/animal-review-data" timeout 420 xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v0134_animal_review.gd 2>&1 | tee "$ANIMAL_REVIEW_CAPTURE/test.log"
+          XDG_DATA_HOME="$RUNNER_TEMP/animal-review-data" timeout 500 xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v0134_animal_review.gd 2>&1 | tee "$ANIMAL_REVIEW_CAPTURE/test.log"
           grep -F 'ANIMAL_REVIEW_RESULT failures=0' "$ANIMAL_REVIEW_CAPTURE/test.log"
           if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$ANIMAL_REVIEW_CAPTURE/test.log"; then exit 1; fi
-          test "$(find "$ANIMAL_REVIEW_CAPTURE" -name '*.png' | wc -l)" -eq 14
+          test "$(find "$ANIMAL_REVIEW_CAPTURE" -name '*.png' | wc -l)" -eq 28
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
