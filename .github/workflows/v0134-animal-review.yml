@@ -1,0 +1,49 @@
+name: V0.13.4 seven animal review candidate
+on:
+  push:
+    branches: [development-v0134-animal-review]
+    paths: ['src/map/animal_review.gd', 'src/map/map_page.gd', 'tests/v0134_animal_review.gd', 'assets/animals/review/**', '.github/workflows/v0134-animal-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v0134-animal-review
+  cancel-in-progress: true
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      QA_VERSION: V0.13.3
+      QA_KIND: pck
+      QA_BASE: V0.13
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify candidate provenance and unchanged existing assets
+        run: |
+          set -euo pipefail
+          test "$(find assets/animals/review -name '*.glb' | wc -l)" -eq 21
+          test "$(git hash-object assets/animals/review/pig_lod0.glb)" = aaff43e66300af01a3af2104a0a9575d09106dbf
+          git diff --exit-code V0.13.3 HEAD -- assets/people src/map/ecosystem.gd src/map/species_models.gd src/map/flora_instances.gd
+      - uses: ./.github/actions/v01210-touch-check
+      - name: Import and inspect seven model candidates at all LODs in actual valley
+        run: |
+          set -euo pipefail
+          export ANIMAL_REVIEW_CAPTURE="$RUNNER_TEMP/animal-review-evidence"
+          mkdir -p "$ANIMAL_REVIEW_CAPTURE"
+          export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          XDG_DATA_HOME="$RUNNER_TEMP/animal-review-data" timeout 420 xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v0134_animal_review.gd 2>&1 | tee "$ANIMAL_REVIEW_CAPTURE/test.log"
+          grep -F 'ANIMAL_REVIEW_RESULT failures=0' "$ANIMAL_REVIEW_CAPTURE/test.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$ANIMAL_REVIEW_CAPTURE/test.log"; then exit 1; fi
+          test "$(find "$ANIMAL_REVIEW_CAPTURE" -name '*.png' | wc -l)" -eq 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0134-animal-review-evidence
+          path: |
+            ${{ runner.temp }}/animal-review-evidence/
+            ${{ runner.temp }}/v01210-touch-evidence/*.log
+          if-no-files-found: warn
