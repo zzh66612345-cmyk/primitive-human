@@ -1,0 +1,157 @@
+name: V0.13 six people verified automatic release
+on:
+  push:
+    branches: [development-v013-rig-lab]
+    paths: ['.github/release-requests/V0.13-six-people.json']
+permissions:
+  contents: read
+concurrency:
+  group: primitive-human-android-release
+  cancel-in-progress: false
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      QA_VERSION: V0.13
+      QA_KIND: apk
+      QA_BASE: V0.13
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify approved scope and version
+        run: |
+          set -euo pipefail
+          jq -e '.version=="V0.13" and .approval=="release-six-people" and .android_device_qa=="not_performed"' .github/release-requests/V0.13-six-people.json
+          git merge-base --is-ancestor c137d028ea4fd943e8d227ec3f7fbe957fe6d9f3 HEAD
+          python3 scripts/update/release_guard.py V0.13 apk V0.13
+      - uses: ./.github/actions/v01210-touch-check
+      - name: Recheck actual six animated people and bones
+        run: |
+          set -euo pipefail
+          export PEOPLE_MAP_CAPTURE="$RUNNER_TEMP/v013-release-evidence" LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          mkdir -p "$PEOPLE_MAP_CAPTURE"
+          XDG_DATA_HOME="$RUNNER_TEMP/v013-rig-data" timeout 300 godot --headless --script res://tests/v013_human_rig_smoke.gd 2>&1 | tee "$PEOPLE_MAP_CAPTURE/rig.log"
+          XDG_DATA_HOME="$RUNNER_TEMP/v013-people-data" timeout 360 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v013_six_people_map.gd 2>&1 | tee "$PEOPLE_MAP_CAPTURE/game.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$PEOPLE_MAP_CAPTURE/"*.log; then exit 1; fi
+          grep -F 'HUMAN_RIG_RESULT failures=0' "$PEOPLE_MAP_CAPTURE/rig.log"
+          grep -F 'SIX_PEOPLE_MAP_RESULT failures=0' "$PEOPLE_MAP_CAPTURE/game.log"
+          test "$(find "$PEOPLE_MAP_CAPTURE" -name '*.png' | wc -l)" -eq 4
+          python3 tests/test_delta.py
+      - name: Export production Android candidate with installer
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36"
+          sed -i 's/^package\/signed=.*/package\/signed=false/' export_presets.cfg
+          godot --headless --export-release Android "$RUNNER_TEMP/candidate.apk" 2>&1 | tee "$PEOPLE_MAP_CAPTURE/export.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|Export failed' "$PEOPLE_MAP_CAPTURE/export.log"; then exit 1; fi
+          bash scripts/android/add-installer.sh "$RUNNER_TEMP/candidate.apk"
+          "$ANDROID_BUILD_TOOLS/aapt" dump badging "$RUNNER_TEMP/candidate.apk" | tee "$PEOPLE_MAP_CAPTURE/badging.txt"
+          grep -F "package: name='com.zzh66612345.primitivehuman' versionCode='15' versionName='V0.13'" "$PEOPLE_MAP_CAPTURE/badging.txt"
+          unzip -tq "$RUNNER_TEMP/candidate.apk"
+          sha256sum "$RUNNER_TEMP/candidate.apk" > "$PEOPLE_MAP_CAPTURE/apk-sha256.txt"
+        env:
+          PEOPLE_MAP_CAPTURE: ${{ runner.temp }}/v013-release-evidence
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v013-six-people-production-candidate
+          path: |
+            ${{ runner.temp }}/candidate.apk
+            ${{ runner.temp }}/v013-release-evidence/
+            ${{ runner.temp }}/v01210-touch-evidence/*.log
+          if-no-files-found: error
+  publish:
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    env:
+      VERSION: V0.13
+      VERSION_CODE: '15'
+      RESOURCE_VERSION_CODE: '13'
+      RELEASE_TAG: V0.13
+      BASE_VERSION: V0.13
+      BASE_APK_RELEASE: V0.13
+      UPDATE_KIND: apk
+      TITLE: 原始人(V0.13)
+      APK_NAME: 原始人(V0.13).apk
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Retrieve exact verified candidate and check release baseline
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/development-v013-rig-lab" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == c137d028ea4fd943e8d227ec3f7fbe957fe6d9f3 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == V0.12.10 ]]
+          python3 scripts/update/release_guard.py V0.13 apk V0.13
+          artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" | jq -ec '[.artifacts[] | select(.name=="v013-six-people-production-candidate" and .expired==false)] | if length==1 then .[0] else error("candidate missing") end')
+          id=$(jq -er .id <<< "$artifact")
+          hash=$(jq -er '.digest | sub("^sha256:";"") | select(test("^[0-9a-f]{64}$"))' <<< "$artifact")
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/candidate.zip"
+          echo "$hash  $RUNNER_TEMP/candidate.zip" | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib,os,pathlib,zipfile
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          with zipfile.ZipFile(root/"candidate.zip") as z:
+              def one(name):
+                  matches=[n for n in z.namelist() if pathlib.PurePosixPath(n).name==name]
+                  assert len(matches)==1,name
+                  return z.read(matches[0])
+              apk=one("candidate.apk")
+              assert hashlib.sha256(apk).hexdigest()==one("apk-sha256.txt").decode().split()[0]
+              (root/"unsigned.apk").write_bytes(apk)
+          PY
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;36.0.0"
+          printf '%s\n' "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          printf '%s\n' "JAVA_HOME=$JAVA_HOME" "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_ENV"
+      - name: Sign exact tested APK using production certificate
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash scripts/android/sign-apk.sh
+      - name: Verify compatibility with existing APK and unchanged candidate payload
+        run: |
+          set -euo pipefail
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/V0.12" | jq -er '[.assets[] | select(.name=="V0.12.apk" or .label=="原始人(V0.12).apk")] | if length==1 then .[0].id else error("previous APK missing") end')
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/previous.apk"
+          bash scripts/android/verify-apk.sh "$RUNNER_TEMP/previous.apk" V0.12 14
+          python3 - <<'PY'
+          import os,pathlib,zipfile,hashlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          def inventory(path):
+              with zipfile.ZipFile(path) as z:
+                  return {n:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist() if not n.startswith("META-INF/")}
+          assert inventory(root/"unsigned.apk")==inventory(root/"release"/os.environ["APK_NAME"])
+          PY
+      - name: Stage production APK
+        env:
+          DEFER_RELEASE_PUBLICATION: 'true'
+        run: bash scripts/android/publish.sh
+      - name: Publish verified V0.13 with signed online update manifest
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/development-v013-rig-lab" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == c137d028ea4fd943e8d227ec3f7fbe957fe6d9f3 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == V0.12.10 ]]
+          bash scripts/update/distribute.sh
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" | jq -e '.tag_name=="V0.13" and .draft==false and ([.assets[].name] | index("update.json")!=null)'
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/main" -f sha="$GITHUB_SHA" -F force=false --jq .object.sha | grep -Fx "$GITHUB_SHA"
+          echo "V013_SIX_PEOPLE_RELEASE_VERIFIED"

@@ -13,9 +13,31 @@ const VisualTheme := preload("res://src/ui/theme.gd")
 const Modal := preload("res://src/ui/modal.gd")
 const MapSave := preload("res://src/map/map_save.gd")
 const Human := preload("res://src/people/human_model_natural.gd")
+const HumanRig := preload("res://src/people/human_rig_prototype.gd")
+const HumanMotion := preload("res://src/people/human_motion_prototype.gd")
+const PEOPLE_TEST_CLIPS := ["idle","walk","run","crouch"]
+const PEOPLE_TEST_NAMES := {"idle":"站立","walk":"行走","run":"奔跑","crouch":"蹲起"}
 
 var seed_value := 0
 var resume_data: Dictionary = {}
+var debug_panel: PanelContainer
+var debug_scroll: ScrollContainer
+var pause_center: CenterContainer
+var pause_scroll: ScrollContainer
+var assist_panel: PanelContainer
+var assist_grid: GridContainer
+var assist_toggle: Button
+var touch_prefs: Dictionary
+var _assist_hold: Callable
+var _assist_elapsed:=0.0
+var _assist_repeat:=0.0
+var _touch_sliders: Dictionary={}
+var _assist_checkbox: CheckButton
+var _tap_started:=0
+var _hold_selected:=false
+var _last_ground_tap:=-1000
+var _last_ground_point:=Vector2.ZERO
+var _tracked_touches: Dictionary={}
 var pause_overlay: ColorRect
 var pause_stack: VBoxContainer
 var settings_stack: VBoxContainer
@@ -23,6 +45,8 @@ var _menu_open := false
 var people_preview: Node3D
 var people_button: Button
 var people_centre:=Vector2.ZERO
+var _people_time:=0.0
+var _people_tick:=0.0
 var map_id := ""
 var map_settings: Resource
 var quality_index := 1
@@ -80,6 +104,7 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	quality_index = Quality.FIXED
 	display_prefs = DisplayPrefs.read()
+	touch_prefs = CameraInput.read_preferences()
 	_policy.poll_native()
 	_policy.update(display_prefs, -1.0)
 	_policy.apply_cap()
@@ -91,8 +116,14 @@ func _ready() -> void:
 		_particles.append(Vector3(rng.randf(), rng.randf(), rng.randf_range(0.50, 1.35)))
 	_make_hud()
 	_make_individual_panel()
+	_make_assist()
 	_make_loading()
 	_make_pause_menu()
+	# Modal must be the last Control sibling for GUI input, not just drawing.
+	# CanvasItem.z_index does not change Control hit-test order.
+	move_child(dialog, get_child_count() - 1)
+	top.resized.connect(func(): _layout_ui.call_deferred())
+	_layout_ui.call_deferred()
 	stream.generation_progress.connect(_progress)
 	stream.ready_to_explore.connect(_world_ready)
 	stream.generation_failed.connect(_generation_error)
@@ -178,16 +209,22 @@ func _make_hud() -> void:
 	show_info.text = "测试信息"
 	show_info.custom_minimum_size = Vector2(117, 44)
 	hud.add_child(show_info)
-	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", VisualTheme.box(Color("#211a14df"), VisualTheme.BORDER, 8, 1, 12))
-	panel.position = Vector2(15, 69)
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(panel)
+	debug_panel = PanelContainer.new()
+	debug_panel.add_theme_stylebox_override("panel", VisualTheme.box(Color("#211a14df"), VisualTheme.BORDER, 8, 1, 12))
+	debug_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	debug_panel.clip_contents=true
+	add_child(debug_panel)
+	debug_scroll=ScrollContainer.new()
+	debug_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	debug_scroll.scroll_deadzone=12
+	debug_panel.add_child(debug_scroll)
 	diagnostics = Label.new()
 	diagnostics.add_theme_font_size_override("font_size", 15)
 	diagnostics.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	diagnostics.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var debug_stack := VBoxContainer.new()
-	panel.add_child(debug_stack)
+	debug_stack.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	debug_scroll.add_child(debug_stack)
 	debug_stack.add_child(diagnostics)
 	var details_mode := OptionButton.new()
 	details_mode.add_item("地图与生态")
@@ -199,7 +236,7 @@ func _make_hud() -> void:
 	)
 	debug_stack.add_child(details_mode)
 	species_info = Label.new()
-	species_info.custom_minimum_size.x = 300
+	species_info.custom_minimum_size.x = 0
 	species_info.add_theme_font_size_override("font_size", 13)
 	species_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	debug_stack.add_child(species_info)
@@ -221,8 +258,13 @@ func _make_hud() -> void:
 			stream.advance_weather_for_test()
 	)
 	people_button=_button(debug_stack,"人物模型预览",_toggle_people)
-	panel.hide()
-	show_info.toggled.connect(func(on: bool): panel.visible = on)
+	debug_panel.hide()
+	show_info.toggled.connect(func(on: bool):
+		debug_panel.visible=on
+		if on:
+			_layout_ui()
+			_hud_age=0.0
+	)
 
 # Optional model laboratory in the real valley, not a simulated population.
 func _toggle_people()->void:
@@ -265,30 +307,202 @@ func _toggle_people()->void:
 	var names:=["幼年","成年","老年"]
 	for sex_index in 2:
 		for stage_index in 3:
-			var actor:=Human.build(Human.SEXES[sex_index],Human.STAGES[stage_index])
+			var actor:=HumanRig.build(Human.SEXES[sex_index],Human.STAGES[stage_index])
+			var body:MeshInstance3D=actor.get_node("Body")
+			var player:=HumanMotion.attach(actor)
+			player.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+			actor.set_meta("test_index",sex_index*3+stage_index)
 			people_preview.add_child(actor)
 			var point:=people_centre+Vector2((float(stage_index)-1.0)*1.45,(float(sex_index)-0.5)*2.0)
 			actor.position=Vector3(point.x,0,point.y)
 			var label:=Label3D.new()
 			label.text=("男" if sex_index==0 else "女")+"·"+names[stage_index]
-			label.position.y=actor.mesh.get_aabb().end.y+0.18
+			label.name="TestLabel"
+			label.position.y=body.mesh.get_aabb().end.y+0.18
 			label.font=VisualTheme.shared().default_font
 			label.font_size=24
 			label.pixel_size=0.004
 			label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 			label.outline_size=6
 			actor.add_child(label)
+	_people_time=0.0
+	_people_tick=0.0
 	_update_people_ground()
 	controller.set_pose(people_centre,18.0,0.0,deg_to_rad(66.0))
+	_update_people_motion(0.05,true)
 	people_button.text="隐藏人物模型"
 
 func _update_people_ground()->void:
 	if not is_instance_valid(people_preview):
 		return
-	for actor:MeshInstance3D in people_preview.get_children():
+	for actor:Node3D in people_preview.get_children():
+		var body:MeshInstance3D=actor.get_node("Body")
 		var p:=actor.position
-		p.y=stream.ground_at_rendered(p.x,p.z)-actor.mesh.get_aabb().position.y
+		p.y=stream.ground_at_rendered(p.x,p.z)-body.mesh.get_aabb().position.y
 		actor.position=p
+
+# Six optional test actors only. Manual sampling stops when the map is paused.
+# Far-away actors are hidden instead of continuously skinning invisible geometry.
+func _update_people_motion(delta:float,force:bool=false)->void:
+	if not is_instance_valid(people_preview) or controller==null:
+		return
+	_people_time+=delta
+	_people_tick+=delta
+	if not force and _people_tick<0.05:
+		return
+	_people_tick=0.0
+	var near:bool=controller.distance<85.0 and controller.centre.distance_to(people_centre)<90.0
+	people_preview.visible=near or force
+	if not people_preview.visible:
+		return
+	for actor:Node3D in people_preview.get_children():
+		var player:AnimationPlayer=actor.get_node("MotionPlayer")
+		var index:int=actor.get_meta("test_index")
+		var clip:String=PEOPLE_TEST_CLIPS[(floori(_people_time/4.0)+index)%PEOPLE_TEST_CLIPS.size()]
+		var local_time:=fposmod(_people_time+float(index)*0.17,float(HumanMotion.CLIPS[clip]))
+		if player.current_animation!=clip:
+			player.play(clip)
+			player.advance(0.0)
+		player.seek(local_time,true)
+		var label:Label3D=actor.get_node("TestLabel")
+		label.text=("男" if index<3 else "女")+"·"+["幼年","成年","老年"][index%3]+"\n"+str(PEOPLE_TEST_NAMES[clip])
+
+# Work in logical viewport units, not physical Android pixels.
+func _safe_rect()->Rect2:
+	var result:=Rect2(Vector2.ZERO,size)
+	if OS.get_name()=="Android":
+		var physical:=Vector2(DisplayServer.window_get_size())
+		var safe:=DisplayServer.get_display_safe_area()
+		if physical.x>0.0 and physical.y>0.0 and safe.size.x>0 and safe.size.y>0:
+			var ratio:=size/physical
+			var origin:=Vector2(safe.position-DisplayServer.window_get_position())*ratio
+			result=result.intersection(Rect2(origin,Vector2(safe.size)*ratio))
+	if result.size.x<300.0 or result.size.y<200.0:
+		return Rect2(Vector2.ZERO,size)
+	return result
+
+func _layout_ui()->void:
+	if not is_instance_valid(assist_panel) or not is_instance_valid(pause_scroll):
+		return
+	var safe:=_safe_rect()
+	top.offset_left=safe.position.x
+	top.offset_right=safe.end.x-size.x
+	top.offset_top=safe.position.y
+	var upper:=maxf(safe.position.y+72.0,top.position.y+top.size.y+8.0)
+	var bottom:=safe.end.y-12.0
+	debug_panel.position=Vector2(safe.position.x+12.0,upper)
+	debug_panel.size=Vector2(minf(390.0,safe.size.x*0.40),maxf(80.0,bottom-upper))
+	assist_panel.position=Vector2(safe.end.x-assist_panel.size.x-12.0,upper)
+	individual_panel.offset_right=safe.end.x-size.x-(assist_panel.size.x+24.0 if assist_panel.visible else 12.0)
+	individual_panel.offset_left=individual_panel.offset_right-270.0
+	individual_panel.offset_bottom=safe.end.y-size.y-12.0
+	individual_panel.offset_top=individual_panel.offset_bottom-maxf(166.0,individual_panel.get_combined_minimum_size().y)
+	if is_instance_valid(dialog):
+		dialog._padding.offset_left=safe.position.x
+		dialog._padding.offset_top=safe.position.y
+		dialog._padding.offset_right=safe.end.x-size.x
+		dialog._padding.offset_bottom=safe.end.y-size.y
+	pause_center.offset_left=safe.position.x+12.0
+	pause_center.offset_top=safe.position.y+12.0
+	pause_center.offset_right=safe.end.x-size.x-12.0
+	pause_center.offset_bottom=safe.end.y-size.y-12.0
+	pause_scroll.custom_minimum_size=Vector2(minf(360.0,safe.size.x-80.0),minf(410.0,maxf(120.0,safe.size.y-70.0)))
+
+func _make_assist()->void:
+	assist_panel=PanelContainer.new()
+	assist_panel.add_theme_stylebox_override("panel",VisualTheme.box(Color("#211a14df"),VisualTheme.BORDER,8,1,5))
+	assist_panel.mouse_filter=MOUSE_FILTER_STOP
+	add_child(assist_panel)
+	var stack:=VBoxContainer.new()
+	stack.add_theme_constant_override("separation",4)
+	assist_panel.add_child(stack)
+	assist_toggle=_button(stack,"镜头 ▾",func():
+		assist_grid.visible=not assist_grid.visible
+		assist_toggle.text="镜头 ▴" if assist_grid.visible else "镜头 ▾"
+		_assist_hold=Callable()
+		assist_panel.reset_size()
+		_layout_ui.call_deferred()
+	)
+	assist_grid=GridContainer.new()
+	assist_grid.columns=2
+	assist_grid.add_theme_constant_override("h_separation",4)
+	assist_grid.add_theme_constant_override("v_separation",4)
+	stack.add_child(assist_grid)
+	_assist_button("+",func(): controller.zoom(0.90),true)
+	_assist_button("−",func(): controller.zoom(1.11),true)
+	_assist_button("左转",func(): controller.rotate(-0.09),true)
+	_assist_button("右转",func(): controller.rotate(0.09),true)
+	_assist_button("俯视",func(): controller.tilt(0.08),true)
+	_assist_button("平视",func(): controller.tilt(-0.08),true)
+	_assist_button("正北",func(): controller.desired_yaw=0.0,false)
+	_assist_button("复位",func(): controller.reset_view(),false)
+	assist_grid.hide()
+	assist_panel.visible=bool(touch_prefs.assist)
+	assist_panel.resized.connect(func(): _layout_ui.call_deferred())
+
+func _assist_button(caption:String,action:Callable,repeats:bool)->void:
+	var button:=Button.new()
+	button.text=caption
+	button.custom_minimum_size=Vector2(48,44)
+	assist_grid.add_child(button)
+	button.button_down.connect(func():
+		if controller==null or _menu_open or dialog.visible:
+			return
+		action.call()
+		if repeats:
+			_assist_hold=action
+			_assist_elapsed=0.0
+			_assist_repeat=0.32
+	)
+	button.button_up.connect(func(): _assist_hold=Callable())
+
+func _tick_assist(delta:float)->void:
+	if not _assist_hold.is_valid():
+		return
+	if controller==null or not assist_panel.visible or not assist_grid.visible or dialog.visible or _menu_open or _suspended:
+		_assist_hold=Callable()
+		return
+	_assist_elapsed+=delta
+	if _assist_elapsed>=_assist_repeat:
+		_assist_elapsed=0.0
+		_assist_repeat=0.10
+		_assist_hold.call()
+
+func _make_touch_settings(parent:Control)->void:
+	_menu_label(parent,"触屏操作",20)
+	for pair in [["pan","移动灵敏度"],["zoom","缩放灵敏度"],["turn","旋转灵敏度"],["tilt","俯仰灵敏度"]]:
+		var key:String=pair[0]
+		var title:String=pair[1]
+		var label:=_menu_label(parent,"%s %d%%"%[title,roundi(float(touch_prefs[key])*100.0)],16)
+		var slider:=HSlider.new()
+		slider.min_value=0.5
+		slider.max_value=2.0
+		slider.step=0.05
+		slider.value=touch_prefs[key]
+		slider.custom_minimum_size.y=36
+		parent.add_child(slider)
+		_touch_sliders[key]=slider
+		slider.value_changed.connect(func(value:float):
+			touch_prefs[key]=value
+			label.text="%s %d%%"%[title,roundi(value*100.0)]
+			CameraInput.save_preferences(touch_prefs)
+		)
+	_assist_checkbox=CheckButton.new()
+	_assist_checkbox.text="显示镜头辅助按钮"
+	_assist_checkbox.button_pressed=touch_prefs.assist
+	parent.add_child(_assist_checkbox)
+	_assist_checkbox.toggled.connect(func(enabled:bool):
+		touch_prefs.assist=enabled
+		assist_panel.visible=enabled
+		_layout_ui()
+		CameraInput.save_preferences(touch_prefs)
+	)
+	_button(parent,"恢复默认触屏设置",func():
+		for key in _touch_sliders:
+			_touch_sliders[key].value=CameraInput.DEFAULT_TOUCH[key]
+		_assist_checkbox.button_pressed=true
+		CameraInput.save_preferences(touch_prefs)
+	)
 
 func _make_individual_panel()->void:
 	individual_panel=PanelContainer.new()
@@ -334,7 +548,9 @@ func _refresh_individual()->void:
 	individual_health.visible=info.animal
 	individual_health.max_value=info.max_health
 	individual_health.value=info.health
-	individual_panel.show()
+	if not individual_panel.visible:
+		individual_panel.show()
+		_layout_ui.call_deferred()
 
 # Test the actual visible instances, using their projected model bounds rather
 # than arbitrary species labels. A single short tap selects; dragging never does.
@@ -414,22 +630,30 @@ func _make_pause_menu() -> void:
 	pause_overlay.mouse_filter=MOUSE_FILTER_STOP
 	pause_overlay.z_index=20
 	add_child(pause_overlay)
-	var center:=CenterContainer.new()
-	center.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	pause_overlay.add_child(center)
+	pause_center=CenterContainer.new()
+	pause_center.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	pause_overlay.add_child(pause_center)
 	var panel:=PanelContainer.new()
 	panel.add_theme_stylebox_override("panel",VisualTheme.box(VisualTheme.INNER,VisualTheme.BORDER,13,2,18))
-	center.add_child(panel)
+	pause_center.add_child(panel)
+	pause_scroll=ScrollContainer.new()
+	pause_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	pause_scroll.scroll_deadzone=12
+	panel.add_child(pause_scroll)
+	var pages:=VBoxContainer.new()
+	pages.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	pause_scroll.add_child(pages)
 	pause_stack=VBoxContainer.new()
 	pause_stack.custom_minimum_size.x=280
 	pause_stack.add_theme_constant_override("separation",10)
-	panel.add_child(pause_stack)
+	pages.add_child(pause_stack)
 	_menu_label(pause_stack,"游戏菜单",24)
 	_button(pause_stack,"继续游玩",_close_pause)
 	_button(pause_stack,"保存游戏",_save_game)
 	_button(pause_stack,"设置",func():
 		pause_stack.hide()
 		settings_stack.show()
+		pause_scroll.scroll_vertical=0
 	)
 	_button(pause_stack,"返回主界面",func():
 		dialog.show_message("返回主界面","未保存的游戏进度将丢失。确定返回？","确认返回",_return,"继续游玩")
@@ -437,7 +661,7 @@ func _make_pause_menu() -> void:
 	settings_stack=VBoxContainer.new()
 	settings_stack.custom_minimum_size.x=320
 	settings_stack.add_theme_constant_override("separation",5)
-	panel.add_child(settings_stack)
+	pages.add_child(settings_stack)
 	_menu_label(settings_stack,"设置",24)
 	for pair in [["背景音乐","music_volume"],["游戏音效","sfx_volume"]]:
 		var key: String=pair[1]
@@ -477,9 +701,11 @@ func _make_pause_menu() -> void:
 		display_prefs.mode=i
 		_apply_display_prefs()
 	)
+	_make_touch_settings(settings_stack)
 	_button(settings_stack,"返回菜单",func():
 		settings_stack.hide()
 		pause_stack.show()
+		pause_scroll.scroll_vertical=0
 	)
 	settings_stack.hide()
 	pause_overlay.hide()
@@ -511,6 +737,9 @@ func _open_pause()->void:
 	pause_stack.show()
 	settings_stack.hide()
 	pause_overlay.show()
+	pause_scroll.scroll_vertical=0
+	_assist_hold=Callable()
+	_layout_ui()
 
 func _close_pause()->void:
 	_menu_open=false
@@ -519,6 +748,9 @@ func _close_pause()->void:
 	GameRuntime.audio.suspend_world_audio(_suspended)
 	controller.cancel_touch()
 	_blocked_touches.clear()
+	_tracked_touches.clear()
+	_tap_index=-1
+	_assist_hold=Callable()
 	frame_stats.reset_clock()
 
 func _save_game()->void:
@@ -566,6 +798,10 @@ func _select_quality(_index: int, _persist := true) -> void:
 	_view_size()
 
 func _view_size() -> void:
+	if controller!=null:
+		controller.viewport_size=size
+	if is_instance_valid(assist_panel):
+		_layout_ui()
 	var pixels := DisplayPrefs.window_pixels(Vector2i(size))
 	var render_size := DisplayPrefs.render_pixels(pixels, _policy.scale_index)
 	if world_view.size != render_size:
@@ -579,6 +815,8 @@ func _world_ready(_elapsed: int) -> void:
 	GameRuntime.audio.start_world_audio()
 	GameRuntime.audio.suspend_world_audio(_suspended)
 	controller = CameraInput.new(stream.world, camera)
+	controller.preferences=touch_prefs
+	controller.viewport_size=size
 	world_view.render_target_update_mode = SubViewport.UPDATE_DISABLED if _suspended else SubViewport.UPDATE_ALWAYS
 	stream.camera = camera
 	_restore_game()
@@ -624,6 +862,8 @@ func _set_suspended(value: bool) -> void:
 func _process(delta: float) -> void:
 	if _suspended or _menu_open:
 		return
+	_tick_assist(delta)
+	_check_hold()
 	var keys: Array[String] = []
 	if controller == null:
 		keys.append("阶段/加载")
@@ -674,6 +914,7 @@ func _process(delta: float) -> void:
 				species_marker.queue_redraw()
 	stream.focus = Vector3(controller.centre.x, controller.ground_elevation, controller.centre.y)
 	_update_people_ground()
+	_update_people_motion(delta)
 	_hud_age -= delta
 	if diagnostics.is_visible_in_tree() and _hud_age <= 0.0:
 		_hud_age = 0.5
@@ -807,22 +1048,71 @@ func _draw_precipitation() -> void:
 			weather_overlay.draw_line(Vector2(x, y), Vector2(x - 4.0 * particle.z, y + 15.0 * particle.z),
 				Color(0.69, 0.79, 0.87, 0.33 * alpha * particle.z), 1.0, true)
 
+func _ui_hit(point:Vector2)->bool:
+	for panel:Control in [top,debug_panel,individual_panel,assist_panel,pause_overlay,dialog,load_screen]:
+		if is_instance_valid(panel) and panel.is_visible_in_tree() and panel.get_global_rect().has_point(point):
+			return true
+	return false
+
+func _reset_tap()->void:
+	_tap_index=-1
+	_hold_selected=false
+	_last_ground_tap=-1000
+
+func _check_hold()->void:
+	if controller==null or _tap_index<0 or _hold_selected or _menu_open or dialog.visible or not _blocked_touches.is_empty():
+		return
+	if Time.get_ticks_msec()-_tap_started>=500:
+		_hold_selected=true
+		_last_ground_tap=-1000
+		_pick_individual(_tap_start)
+
+func _finish_tap(point:Vector2)->void:
+	_pick_individual(point)
+	var now:=Time.get_ticks_msec()
+	if _picked_index<0:
+		if now-_last_ground_tap<=300 and point.distance_to(_last_ground_point)<28.0:
+			controller.focus_at(point)
+			_last_ground_tap=-1000
+		else:
+			_last_ground_tap=now
+			_last_ground_point=point
+	else:
+		_last_ground_tap=-1000
+
 func _input(event: InputEvent) -> void:
 	if controller == null:
 		return
 	if event is InputEventScreenTouch:
-		if not event.pressed:
-			if _tap_index==event.index and not _menu_open and not _suspended and not dialog.visible and event.position.distance_to(_tap_start)<12.0:
-				_pick_individual(event.position)
-			_tap_index=-1
+		if event.pressed:
+			_tracked_touches[event.index]=true
+			if _ui_hit(event.position) or _menu_open or _suspended or not _blocked_touches.is_empty():
+				_blocked_touches[event.index]=true
+				controller.cancel_touch()
+				_reset_tap()
+			elif _tracked_touches.size()>1:
+				_reset_tap()
+		else:
+			var map_owned:bool=controller._touch.has(event.index)
+			if _tap_index==event.index and map_owned and not _hold_selected and not _menu_open and not _suspended and not dialog.visible and event.position.distance_to(_tap_start)<12.0 and not _ui_hit(event.position):
+				_finish_tap(event.position)
+			if _tap_index==event.index:
+				_tap_index=-1
+				_hold_selected=false
 			controller.touch_end(event.index)
 			_blocked_touches.erase(event.index)
-		elif Rect2(Vector2.ZERO, Vector2(size.x, maxf(60.0,top.size.y))).has_point(event.position):
-			_blocked_touches[event.index] = true
-			controller.cancel_touch()
+			_tracked_touches.erase(event.index)
+	elif event is InputEventScreenDrag:
+		# A drag beginning on the map stays owned by the map across UI edges.
+		# A drag beginning on a panel remains with that panel until release.
+		if not _menu_open and not _suspended and not dialog.visible and _blocked_touches.is_empty() and controller._touch.has(event.index):
+			if event.position.distance_to(_tap_start)>=12.0:
+				_reset_tap()
+			controller.touch_drag(event.index,event.position)
+			get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION and not event.pressed:
-		if _mouse_pick and event.button_index==MOUSE_BUTTON_LEFT and not _menu_open and not dialog.visible and event.position.distance_to(_tap_start)<12.0:
-			_pick_individual(event.position)
+		if _mouse_pick and event.button_index==MOUSE_BUTTON_LEFT and not _menu_open and not dialog.visible and event.position.distance_to(_tap_start)<12.0 and not _ui_hit(event.position):
+			_finish_tap(event.position)
 		_mouse_pick=false
 		controller.mouse(event)
 
@@ -831,23 +1121,22 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var handled := false
 	if event is InputEventScreenTouch and event.pressed:
-		if controller._touch.is_empty():
+		if controller._touch.is_empty() and _tracked_touches.size()==1:
 			_tap_index=event.index
 			_tap_start=event.position
+			_tap_started=Time.get_ticks_msec()
+			_hold_selected=false
 		else:
-			_tap_index=-1
+			_reset_tap()
 		controller.touch_start(event.index, event.position)
 		handled = true
-	elif event is InputEventScreenDrag:
-		if event.position.distance_to(_tap_start)>=12.0:
-			_tap_index=-1
-		handled = controller.touch_drag(event.index, event.position)
 	elif event is InputEventMouse and event.device != InputEvent.DEVICE_ID_EMULATION:
 		if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
 			_mouse_pick=true
 			_tap_start=event.position
 		elif event is InputEventMouseMotion and event.position.distance_to(_tap_start)>=12.0:
 			_mouse_pick=false
+			_last_ground_tap=-1000
 		handled = controller.mouse(event)
 	if handled:
 		get_viewport().set_input_as_handled()

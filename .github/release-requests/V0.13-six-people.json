@@ -1,0 +1,7 @@
+{
+  "version": "V0.13",
+  "approval": "release-six-people",
+  "scope": "six optional animated test people",
+  "android_device_qa": "not_performed",
+  "baseline": "V0.12.10"
+}

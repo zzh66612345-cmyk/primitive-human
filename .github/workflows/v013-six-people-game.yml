@@ -1,0 +1,57 @@
+name: V0.13 six people in-game Android test
+on:
+  push:
+    branches: [development-v013-rig-lab]
+    paths: ['src/map/map_page.gd', 'src/people/**', 'tests/v013_six_people_map.gd', 'tests/map_smoke.gd', '.github/workflows/v013-six-people-game.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: six-people-game
+  cancel-in-progress: true
+jobs:
+  game:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/v01210-touch-check
+      - name: Test six people inside actual valley scene
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PEOPLE_MAP_CAPTURE="$RUNNER_TEMP/six-people-evidence" LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          mkdir -p "$PEOPLE_MAP_CAPTURE"
+          XDG_DATA_HOME="$RUNNER_TEMP/six-people-data" timeout 360 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v013_six_people_map.gd 2>&1 | tee "$PEOPLE_MAP_CAPTURE/game.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$PEOPLE_MAP_CAPTURE/game.log"; then exit 1; fi
+          grep -F 'SIX_PEOPLE_MAP_RESULT failures=0' "$PEOPLE_MAP_CAPTURE/game.log"
+          test "$(find "$PEOPLE_MAP_CAPTURE" -name '*.png' | wc -l)" -eq 4
+      - name: Export separate installable Android test app
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/six-people-evidence"
+          sed -i 's/^package\/signed=.*/package\/signed=false/; s/^package\/unique_name=.*/package\/unique_name="com.zzh66612345.primitivehuman.rigtest"/' export_presets.cfg
+          sed -i 's/^config\/name=.*/config\/name="原始人 人物测试"/' project.godot
+          # Keep production version and update channel untouched; never publish this APK.
+          godot --headless --export-release Android "$RUNNER_TEMP/six-people-unsigned.apk" 2>&1 | tee "$out/export.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|Export failed' "$out/export.log"; then exit 1; fi
+          test -s "$RUNNER_TEMP/six-people-unsigned.apk"
+          "$ANDROID_BUILD_TOOLS/zipalign" -p -f 4 "$RUNNER_TEMP/six-people-unsigned.apk" "$RUNNER_TEMP/six-people-aligned.apk"
+          "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$RUNNER_TEMP/rigtest.jks" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Local Test,O=Primitive Human,C=US" -noprompt
+          "$ANDROID_BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/rigtest.jks" --ks-pass pass:android --key-pass pass:android --out "$out/primitive-human-six-people-test.apk" "$RUNNER_TEMP/six-people-aligned.apk"
+          "$ANDROID_BUILD_TOOLS/apksigner" verify "$out/primitive-human-six-people-test.apk"
+          "$ANDROID_BUILD_TOOLS/aapt" dump badging "$out/primitive-human-six-people-test.apk" | tee "$out/badging.txt"
+          grep -F "package: name='com.zzh66612345.primitivehuman.rigtest'" "$out/badging.txt"
+          sha256sum "$out/primitive-human-six-people-test.apk" > "$out/apk-sha256.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v013-six-people-game-evidence
+          path: |
+            ${{ runner.temp }}/six-people-evidence/
+            ${{ runner.temp }}/v01210-touch-evidence/*.log
+          if-no-files-found: warn

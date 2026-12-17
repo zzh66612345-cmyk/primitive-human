@@ -1,0 +1,10 @@
+{
+  "version": "V0.12.9",
+  "approval": "release-v0129-return",
+  "scope": "return-menu-only",
+  "mode": "pck",
+  "base": "V0.12",
+  "previous": "V0.12.8",
+  "reviewed_commit": "34a7f9ce13fbec277b4e10628b3b3fd7d6145665",
+  "android_device_qa": "not_performed"
+}

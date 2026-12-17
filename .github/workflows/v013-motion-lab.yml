@@ -1,0 +1,51 @@
+name: V0.13 human motion and visual QA
+on:
+  push:
+    branches: [development-v013-rig-lab]
+    paths: ['src/people/**', 'tests/v013_human_motion_preview.gd', '.github/workflows/v013-motion-lab.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v013-motion-lab
+  cancel-in-progress: true
+jobs:
+  motion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install isolated motion lab
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          export XDG_DATA_HOME="$RUNNER_TEMP/godot-data"
+          bash scripts/android/install-godot.sh
+          lab="$RUNNER_TEMP/motion-lab"
+          mkdir -p "$lab/src/people" "$lab/tests" "$RUNNER_TEMP/motion-evidence"
+          cp src/people/human_model_natural.gd src/people/human_rig_prototype.gd src/people/human_motion_prototype.gd "$lab/src/people/"
+          cp tests/v013_human_rig_smoke.gd tests/v013_human_motion_preview.gd "$lab/tests/"
+          printf '%s\n' 'config_version=5' '[application]' 'config/name="Motion laboratory"' '[rendering]' 'renderer/rendering_method="gl_compatibility"' > "$lab/project.godot"
+      - name: Verify rig and render motion poses
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/motion-lab"
+          export RIG_CAPTURE="$RUNNER_TEMP/motion-evidence" LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          timeout 300 godot --headless --script res://tests/v013_human_rig_smoke.gd 2>&1 | tee "$RIG_CAPTURE/rig.log"
+          timeout 360 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v013_human_motion_preview.gd 2>&1 | tee "$RIG_CAPTURE/motion.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$RIG_CAPTURE/"*.log; then exit 1; fi
+          grep -F 'HUMAN_RIG_RESULT failures=0' "$RIG_CAPTURE/rig.log"
+          grep -F 'HUMAN_MOTION_RESULT failures=0' "$RIG_CAPTURE/motion.log"
+          test "$(grep -c '^MOTION_CASE ' "$RIG_CAPTURE/motion.log")" -eq 6
+          test "$(find "$RIG_CAPTURE" -name '*.png' | wc -l)" -eq 16
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v013-human-motion-evidence
+          path: ${{ runner.temp }}/motion-evidence/
+          if-no-files-found: warn

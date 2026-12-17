@@ -1,0 +1,32 @@
+name: V0.12.10 touch and screen layout candidate QA
+on:
+  push:
+    branches: [development-v01210-touch-ui]
+    paths: ['.github/workflows/v01210-touch-qa.yml','.github/qa-requests/v01210-touch.json']
+permissions:
+  contents: read
+concurrency:
+  group: primitive-v01210-touch-qa
+  cancel-in-progress: true
+jobs:
+  touch-ui-qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm no changes to terrain, models or update infrastructure
+        run: |
+          set -euo pipefail
+          git diff --exit-code V0.12.9 HEAD -- assets android_bridge src/people src/update src/map/world_data.gd src/map/world_stream.gd src/map/ecosystem.gd src/map/nature_meshes.gd src/map/shaders
+      - uses: ./.github/actions/v01210-touch-check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v01210-touch-ui-evidence
+          path: |
+            ${{ runner.temp }}/v01210-touch-evidence/**/*.log
+            ${{ runner.temp }}/v01210-touch-evidence/**/*.png
+          if-no-files-found: warn
