@@ -1,0 +1,75 @@
+name: V0.13.2 valley resource candidate
+on:
+  push:
+    branches: [development-valley-camera-grass]
+    paths: ['updates/content.json', 'scripts/update/valley_camera_delta.py', '.github/workflows/v0132-valley-candidate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v0132-valley-candidate
+  cancel-in-progress: true
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      QA_VERSION: V0.13.2
+      QA_KIND: pck
+      QA_BASE: V0.13
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/v01210-touch-check
+      - name: Build cumulative and incremental PCK preserving signed adult assets
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/v0132-evidence"
+          mkdir -p "$out"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download"
+          fetch(){ curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$1" -o "$2"; }
+          fetch "$base/V0.13/V0.13.apk" "$RUNNER_TEMP/base.apk"
+          for file in update.json resources.pck resource-index.json; do
+            fetch "$base/V0.13.1/$file" "$RUNNER_TEMP/prior-$file"
+          done
+          python3 scripts/update/manifest.py unwrap "$RUNNER_TEMP/prior-update.json" "$RUNNER_TEMP/prior.json" "$RUNNER_TEMP/prior.sig"
+          openssl dgst -sha256 -verify updates/public-key.pem -signature "$RUNNER_TEMP/prior.sig" "$RUNNER_TEMP/prior.json"
+          jq -cer '.updates[]|select(.kind=="pck" and .version=="V0.13.1" and .base=="V0.13" and (.from//"")=="")' "$RUNNER_TEMP/prior.json" > "$RUNNER_TEMP/prior-record.json"
+          printf '%s  %s\n' "$(jq -er .sha256 "$RUNNER_TEMP/prior-record.json")" "$RUNNER_TEMP/prior-resources.pck" | sha256sum -c
+          printf '%s  %s\n' "$(jq -er .index_sha256 "$RUNNER_TEMP/prior-record.json")" "$RUNNER_TEMP/prior-resource-index.json" | sha256sum -c
+          printf '%s  %s\n' "$(jq -er '.updates[]|select(.kind=="apk" and .version=="V0.13")|.sha256' "$RUNNER_TEMP/prior.json")" "$RUNNER_TEMP/base.apk" | sha256sum -c
+          git diff --exit-code V0.13.1 HEAD -- project.godot export_presets.cfg android_bridge src/update updates/public-key.pem src/ui assets src/people
+          godot --headless --export-pack Android "$RUNNER_TEMP/target.zip"
+          python3 scripts/update/valley_camera_delta.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/target.zip" "$RUNNER_TEMP/prior-resources.pck" "$RUNNER_TEMP/prior-resource-index.json" "$RUNNER_TEMP/cumulative.zip" "$RUNNER_TEMP/incremental.zip" "$out/resource-index.json" | tee "$out/delta.log"
+          godot --headless --script scripts/update/pack_delta.gd -- "$RUNNER_TEMP/cumulative.zip" "$out/resources.pck"
+          godot --headless --script scripts/update/pack_delta.gd -- "$RUNNER_TEMP/incremental.zip" "$out/incremental.pck"
+          test "$(stat -c %s "$out/incremental.pck")" -lt "$(stat -c %s "$out/resources.pck")"
+          printf '%s\n' V0.13.1 > "$out/incremental-from.txt"
+          python3 scripts/update/apk_test_pack.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/base-test.zip" tests/valley_camera_grass.gd
+      - name: Test both exact update paths over the published APK
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/v0132-evidence"
+          export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          cd "$RUNNER_TEMP"
+          for mode in cumulative incremental; do
+            export VALLEY_CAMERA_CAPTURE="$out/$mode" XDG_DATA_HOME="$RUNNER_TEMP/data-$mode"
+            mkdir -p "$VALLEY_CAMERA_CAPTURE"
+            args=("$out/resources.pck")
+            if [[ "$mode" == incremental ]]; then args=("$RUNNER_TEMP/prior-resources.pck" "$out/incremental.pck"); fi
+            timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --main-pack "$RUNNER_TEMP/base-test.zip" --script res://v081_release_mount.gd -- "${args[@]}" 2>&1 | tee "$VALLEY_CAMERA_CAPTURE/test.log"
+            grep -F 'VALLEY_CAMERA_GRASS_RESULT failures=0' "$VALLEY_CAMERA_CAPTURE/test.log"
+            if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$VALLEY_CAMERA_CAPTURE/test.log"; then exit 1; fi
+            test -s "$VALLEY_CAMERA_CAPTURE/fixed-start.png"
+            test -s "$VALLEY_CAMERA_CAPTURE/close-view.png"
+          done
+          cd "$out"
+          sha256sum resources.pck incremental.pck resource-index.json incremental-from.txt > package-sha256.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0132-valley-candidate
+          path: ${{ runner.temp }}/v0132-evidence/
+          if-no-files-found: warn

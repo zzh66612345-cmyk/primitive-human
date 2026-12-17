@@ -12,6 +12,12 @@ func check(ok: bool, name: String) -> void:
 		failures+=1
 
 func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	if not args.is_empty():
+		for path in args:
+			check(ProjectSettings.load_resource_pack(path,true),"mount "+path.get_file())
+		var metadata: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://updates/content.json"))
+		check(metadata.get("version")=="V0.13.2" and metadata.get("base")=="V0.13","mounted V0.13.2 metadata")
 	root.size=Vector2i(1280,720)
 	var menu := load("res://src/ui/menu.tscn").instantiate() as Control
 	root.add_child(menu)
