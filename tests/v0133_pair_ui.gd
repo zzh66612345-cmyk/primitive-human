@@ -14,6 +14,12 @@ func _capture(viewport: Viewport, name: String) -> void:
 	var out:=OS.get_environment("PAIR_UI_CAPTURE")
 	check(not out.is_empty() and image!=null and not image.is_empty() and image.save_png(out.path_join(name+".png"))==OK,"render "+name)
 func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	if not args.is_empty():
+		for path in args:
+			check(ProjectSettings.load_resource_pack(path,true),"mount "+path.get_file())
+		var metadata: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://updates/content.json"))
+		check(metadata.get("version")=="V0.13.3" and metadata.get("base")=="V0.13","mounted V0.13.3 metadata")
 	root.size=Vector2i(1280,720)
 	var menu:=load("res://src/ui/menu.tscn").instantiate() as Control
 	root.add_child(menu)
