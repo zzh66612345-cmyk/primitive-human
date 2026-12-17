@@ -3,6 +3,7 @@ on:
   push:
     branches: [development-v0134-animal-review]
     paths: ['.github/release-requests/V0.13.4.json', '.github/workflows/v0134-preview-release.yml']
+  workflow_dispatch:
 permissions:
   contents: write
   actions: read
