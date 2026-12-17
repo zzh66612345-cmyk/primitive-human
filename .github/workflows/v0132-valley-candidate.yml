@@ -2,7 +2,7 @@ name: V0.13.2 valley resource candidate
 on:
   push:
     branches: [development-valley-camera-grass]
-    paths: ['updates/content.json', 'scripts/update/valley_camera_delta.py', '.github/workflows/v0132-valley-candidate.yml']
+    paths: ['updates/content.json', 'tests/valley_camera_grass.gd', 'scripts/update/valley_camera_delta.py', '.github/workflows/v0132-valley-candidate.yml']
   workflow_dispatch:
 permissions:
   contents: read

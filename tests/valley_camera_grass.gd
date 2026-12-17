@@ -1,6 +1,5 @@
 extends SceneTree
 
-const Flora = preload("res://src/map/flora_instances.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -18,6 +17,9 @@ func _run() -> void:
 			check(ProjectSettings.load_resource_pack(path,true),"mount "+path.get_file())
 		var metadata: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://updates/content.json"))
 		check(metadata.get("version")=="V0.13.2" and metadata.get("base")=="V0.13","mounted V0.13.2 metadata")
+	# Load after the resource packs are mounted, just like the production menu.
+	var flora: GDScript=load("res://src/map/flora_instances.gd")
+	check(flora.get_script_constant_map().get("SHORT_GRASS_STEP",0.0)==0.72,"mounted flora script is the updated version")
 	root.size=Vector2i(1280,720)
 	var menu := load("res://src/ui/menu.tscn").instantiate() as Control
 	root.add_child(menu)
@@ -52,8 +54,8 @@ func _run() -> void:
 	check(clean,"no natural plant or rock roots in permanent clearing")
 	var coord:=Vector2i((anchor+Vector2.ONE*world.half)/float(world.config.chunk_metres))
 	var eye:=Vector3(anchor.x,world.height_at(anchor.x,anchor.y)+1.0,anchor.y)
-	var near: Dictionary=Flora.prepare(world,coord,2,0.54,10,eye)
-	var middle: Dictionary=Flora.prepare(world,coord,1,0.54,10,eye)
+	var near: Dictionary=flora.prepare(world,coord,2,0.54,10,eye)
+	var middle: Dictionary=flora.prepare(world,coord,1,0.54,10,eye)
 	var grass: PackedFloat32Array=near.get("grass",PackedFloat32Array())
 	var short_grass: PackedFloat32Array=near.get("grass:1",PackedFloat32Array())
 	grass.append_array(short_grass)
@@ -67,6 +69,7 @@ func _run() -> void:
 			grass_clean=false
 		if grass[i+5]<0.30:
 			low_grass+=1
+	print("GRASS_COUNTS near=",grass.size()/16," short=",short_grass.size()/16," middle=",middle_grass.size()/16," low=",low_grass)
 	check(grass_clean,"near grass satellites and new dense grass respect clearing")
 	check(grass.size()>middle_grass.size() and low_grass>40 and short_grass.size()>0,"short dense near-field grass generated")
 	for i in 35:
