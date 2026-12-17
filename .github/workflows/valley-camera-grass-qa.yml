@@ -1,0 +1,43 @@
+name: Valley camera and short grass QA
+on:
+  push:
+    branches: [development-valley-camera-grass]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: valley-camera-grass-qa
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      QA_VERSION: V0.13.1
+      QA_KIND: pck
+      QA_BASE: V0.13
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/v01210-touch-check
+      - name: Verify new camera and clearing in the actual game
+        run: |
+          set -euo pipefail
+          export VALLEY_CAMERA_CAPTURE="$RUNNER_TEMP/valley-camera-evidence"
+          mkdir -p "$VALLEY_CAMERA_CAPTURE"
+          export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          XDG_DATA_HOME="$RUNNER_TEMP/valley-camera-data" timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/valley_camera_grass.gd 2>&1 | tee "$VALLEY_CAMERA_CAPTURE/test.log"
+          grep -F 'VALLEY_CAMERA_GRASS_RESULT failures=0' "$VALLEY_CAMERA_CAPTURE/test.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$VALLEY_CAMERA_CAPTURE/test.log"; then exit 1; fi
+          test -s "$VALLEY_CAMERA_CAPTURE/fixed-start.png"
+          test -s "$VALLEY_CAMERA_CAPTURE/close-view.png"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: valley-camera-grass-evidence
+          path: |
+            ${{ runner.temp }}/valley-camera-evidence/
+            ${{ runner.temp }}/v01210-touch-evidence/*.log
+          if-no-files-found: warn
