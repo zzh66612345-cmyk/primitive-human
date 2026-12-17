@@ -1,4 +1,5 @@
 """Blender 4.3 background workshop. Coordinates in metres, Y up, +Z forward."""
+import argparse
 import bpy, bmesh, math, sys, random
 from math import sin,cos,pi,sqrt,exp,atan2
 from pathlib import Path
@@ -8,9 +9,15 @@ import numpy as np
 here=Path(__file__).resolve().parent
 sys.path.insert(0,str(here))
 from anatomy import shape
-inputs=Path(sys.argv[sys.argv.index('--')+1])
-out=here.parents[2]/'assets/studies/v0129'
-out.mkdir(exist_ok=True,parents=True)
+parser = argparse.ArgumentParser(description="Build the three adult modelling studies in Blender")
+parser.add_argument("inputs", type=Path)
+parser.add_argument("subjects", nargs="*", choices=("male", "female", "boar"))
+output = parser.add_mutually_exclusive_group()
+output.add_argument("--blend-dir", type=Path, help="Save separate editable Blender projects")
+output.add_argument("--glb-dir", type=Path, help="Write GLBs to a separate directory for comparison")
+options = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
+inputs = options.inputs
+out = options.glb_dir or here.parents[2] / 'assets/studies/v0129'
 tau=2*pi
 rng=random.Random(129)
 def clip(x):
@@ -102,7 +109,69 @@ class Fabric:
             return V(p)+V([q[k]*r[k] for k in range(3)]),shade(q) if callable(shade) else shade
         self.sheet(n,n//2,disc)
 
-def finish(name):
+def save_blender_project(name, landmarks):
+    scene = bpy.context.scene
+    scene.unit_settings.system = 'METRIC'
+    scene.unit_settings.scale_length = 1.0
+    scene.name = name.capitalize() + ' adult study'
+    scene['design_status'] = 'Static art study, pending artistic approval'
+    scene['axis'] = 'Z up, -Y forward; 1 unit = 1 metre'
+    scene['rig_landmarks'] = 'Approximate modelling guides; unweighted and unanimated'
+    parts = bpy.data.collections.new('Editable model parts')
+    scene.collection.children.link(parts)
+    for obj in list(scene.objects):
+        parts.objects.link(obj)
+        for collection in list(obj.users_collection):
+            if collection != parts:
+                collection.objects.unlink(obj)
+    guides = bpy.data.collections.new('Rig landmarks')
+    scene.collection.children.link(guides)
+    for label, (x, y, z) in landmarks.items():
+        guide = bpy.data.objects.new(label, None)
+        guide.empty_display_type = 'SPHERE'
+        guide.empty_display_size = .012 if name != 'boar' else .02
+        guide.location = (x, -z, y)
+        guides.objects.link(guide)
+        guide.hide_set(True)
+    # The runtime multiplies albedo by Pigment. Match the shader in Blender.
+    for mat in bpy.data.materials:
+        if not mat.use_nodes:
+            continue
+        tree = mat.node_tree
+        base_color = tree.nodes['Principled BSDF'].inputs['Base Color']
+        pigment = tree.nodes.new('ShaderNodeVertexColor')
+        pigment.layer_name = 'Pigment'
+        pigment.location = (-540, -80)
+        if base_color.is_linked:
+            albedo = base_color.links[0].from_socket
+            blend = tree.nodes.new('ShaderNodeMixRGB')
+            blend.blend_type = 'MULTIPLY'
+            blend.inputs[0].default_value = 1.0
+            blend.location = (-245, 100)
+            tree.links.new(albedo, blend.inputs[1])
+            tree.links.new(pigment.outputs['Color'], blend.inputs[2])
+            tree.links.new(blend.outputs['Color'], base_color)
+        else:
+            tree.links.new(pigment.outputs['Color'], base_color)
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.type == 'VIEW_3D':
+                view = area.spaces.active
+                view.region_3d.view_location = (0.0, 0.0, 0.6 if name == 'boar' else 0.9)
+                view.region_3d.view_distance = 3.4
+                view.region_3d.view_rotation = V((2, 4, 1.35)).to_track_quat('Z', 'Y')
+                view.shading.color_type = 'VERTEX'
+    bpy.ops.file.pack_all()
+    options.blend_dir.mkdir(exist_ok=True, parents=True)
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.ops.wm.save_as_mainfile(filepath=str((options.blend_dir / (name + '.blend')).resolve()), compress=True)
+
+
+def finish(name, landmarks=None):
+    if options.blend_dir is not None:
+        save_blender_project(name, landmarks or {})
+        return
+    out.mkdir(exist_ok=True, parents=True)
     bpy.ops.object.select_all(action='SELECT')
     bpy.context.view_layer.objects.active=bpy.context.selected_objects[0]
     bpy.ops.object.join()
@@ -125,7 +194,7 @@ def person(sex):
     body=raw[:N].copy()
     # Relax the abducted arms using a blended shoulder pivot, slight elbow flexion.
     S=raw[list(groups['joint-l-shoulder'])].mean(axis=0)
-    for p in body:
+    def resting_pose(p):
         x,y,z=p/H
         side=1 if x>0 else -1
         x=abs(x)
@@ -144,7 +213,10 @@ def person(sex):
         if y<.47 and x<.15:
             x-=clip((.47-y)/.40)*(.049 if man else .044)
             z+=side*clip((.44-y)/.4)*.022
-        p[:]=[x*H*side,y*H,z*H]
+        return (x*H*side,y*H,z*H)
+
+    for p in body:
+        p[:] = resting_pose(p)
     # Cull internal torso faces completely occluded by the two-sided leather shell.
     mask=np.array([not (.426<y<.735 and abs(x)<(.115 if y<.53 else .103) and z<.116)
                    for x,y,z in body[np.array(faces)].mean(axis=1)/H])
@@ -193,7 +265,12 @@ def person(sex):
     hair.create('Lank locks and hand-combed fleece')
     hide.create('Hide bindings')
     gloss.create('Horn and eyes')
-    finish(sex)
+    landmarks = {}
+    if options.blend_dir is not None:
+        landmarks = {name.removeprefix('joint-'): resting_pose(raw[list(indices)].mean(axis=0))
+                     for name, indices in groups.items()
+                     if name.startswith('joint-') and not name.endswith('eye-target')}
+    finish(sex, landmarks)
 
 def clothes(H,man,tree):
     # Tailoring stations: height, half width, front projection, back projection.
@@ -558,12 +635,24 @@ def boar():
     hide.create('Muzzle and lip')
     gloss.create('Hooves tusks and eyes')
     hair.create('Bristles and ears')
-    finish('boar')
+    landmarks = {
+        'pelvis': (0, .64, -.43), 'withers': (0, .86, .19), 'neck': (0, .71, .50),
+        'head': (0, .63, .67), 'jaw': (0, .44, .74), 'tail': tail[0]
+    }
+    for index, (x, z) in enumerate(feet):
+        side = 'left' if x > 0 else 'right'
+        limb = 'fore' if index % 2 else 'hind'
+        landmarks[f'{side}-{limb}-hoof'] = (x, .057, z)
+        landmarks[f'{side}-{limb}-first-joint'] = (x, .217, z + (.0 if limb == 'fore' else -.061))
+        landmarks[f'{side}-{limb}-upper-joint'] = (x, .45, z + (-.099 if limb == 'fore' else .035))
+    finish('boar', landmarks)
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     global hide,hair,gloss
-    for subject in sys.argv[sys.argv.index('--')+2:] or ['male','female','boar']:
+    for subject in options.subjects or ['male','female','boar']:
+        if options.blend_dir is not None:
+            bpy.ops.wm.read_factory_settings(use_empty=True)
         rng.seed(129+len(subject))
         hide=Fabric(material('Oiled hide','buckskin',.85))
         hair=Fabric(material('Guard hairs','coat',.79))

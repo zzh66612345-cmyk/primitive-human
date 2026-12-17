@@ -1,0 +1,19 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+SURFACE male male-complexion lods=7
+SURFACE male Amber iris lods=4
+SURFACE male Oiled hide lods=7
+SURFACE male Guard hairs lods=5
+SURFACE male Polished keratin lods=3
+METRIC male [P: (-0.307093, 0.000695, -0.156403), S: (0.614263, 1.739677, 0.404546)] triangles=140340
+SURFACE female female-complexion lods=7
+SURFACE female Amber iris lods=4
+SURFACE female Oiled hide lods=7
+SURFACE female Guard hairs lods=5
+SURFACE female Polished keratin lods=3
+METRIC female [P: (-0.273466, 0.000978, -0.145749), S: (0.541129, 1.619265, 0.382162)] triangles=136153
+SURFACE boar Guard hairs lods=2
+SURFACE boar Oiled hide lods=5
+SURFACE boar Polished keratin lods=4
+METRIC boar [P: (-0.284945, 0.001, -0.739381), S: (0.573755, 1.071396, 1.808285)] triangles=64042
+STUDY_MESH failures=0

@@ -1,0 +1,15 @@
+BLEND boar parts=4 triangles=64042 packed_textures=2 rig_guides=18
+Blender 4.3.2
+Read blend: "/dev/shm/v129-work/art-source/v0129/modeled/boar.blend"
+
+Blender quit
+BLEND female parts=6 triangles=136153 packed_textures=4 rig_guides=123
+Blender 4.3.2
+Read blend: "/dev/shm/v129-work/art-source/v0129/modeled/female.blend"
+
+Blender quit
+BLEND male parts=6 triangles=140340 packed_textures=4 rig_guides=123
+Blender 4.3.2
+Read blend: "/dev/shm/v129-work/art-source/v0129/modeled/male.blend"
+
+Blender quit

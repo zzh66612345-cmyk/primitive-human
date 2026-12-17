@@ -1,0 +1,19 @@
+Verified OK
+INPUT male bd95c80e14b0ddbfade342482a5a3ae15a71544c1950e62da2843a8dd491318b
+INPUT female 2b52db3acd49f03495527a2c761fdd56eb4999f512c3b921ed47cdc186c4c9a3
+INPUT boar d6f18652c44b91e5bd5f0e5449ccd433eb8202d6bb2bbbbcec69cdbda87ec26a
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+DELTA_PCK_FILES 4
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+MOUNT V0.12.8
+MOUNT V0.12.9
+GLB male bd95c80e14b0ddbfade342482a5a3ae15a71544c1950e62da2843a8dd491318b
+GLB female 2b52db3acd49f03495527a2c761fdd56eb4999f512c3b921ed47cdc186c4c9a3
+GLB boar d6f18652c44b91e5bd5f0e5449ccd433eb8202d6bb2bbbbcec69cdbda87ec26a
+PASS study-only PCK over V0.12.8
+GLB male bd95c80e14b0ddbfade342482a5a3ae15a71544c1950e62da2843a8dd491318b
+GLB female 2b52db3acd49f03495527a2c761fdd56eb4999f512c3b921ed47cdc186c4c9a3
+GLB boar d6f18652c44b91e5bd5f0e5449ccd433eb8202d6bb2bbbbcec69cdbda87ec26a
+STUDY_PCK 14700664
