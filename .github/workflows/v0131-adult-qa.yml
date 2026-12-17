@@ -1,0 +1,93 @@
+name: V0.13.1 adult male candidate
+on:
+  push:
+    branches: [development-v0131]
+    paths-ignore: ['.github/release-requests/V0.13.1.json']
+permissions:
+  contents: read
+concurrency:
+  group: v0131-candidate
+  cancel-in-progress: true
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      QA_VERSION: V0.13.1
+      QA_KIND: pck
+      QA_BASE: V0.13
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify source asset and release scope
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' bd95c80e14b0ddbfade342482a5a3ae15a71544c1950e62da2843a8dd491318b assets/people/valley_adult_male.glb | sha256sum -c
+          git diff --exit-code V0.13 HEAD -- project.godot export_presets.cfg src/update src/ui android_bridge updates/public-key.pem
+      - uses: ./.github/actions/v01210-touch-check
+      - name: Build and inspect the Android candidate
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/v0131-evidence"
+          mkdir -p "$out"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36"
+          cp project.godot "$RUNNER_TEMP/original-project.godot"
+          cp export_presets.cfg "$RUNNER_TEMP/original-presets.cfg"
+          trap 'cp "$RUNNER_TEMP/original-project.godot" project.godot; cp "$RUNNER_TEMP/original-presets.cfg" export_presets.cfg' EXIT
+          sed -i 's/^config\/version=.*/config\/version="V0.13.1"/' project.godot
+          sed -i 's/^package\/signed=.*/package\/signed=false/; s/^version\/code=15$/version\/code=16/' export_presets.cfg
+          godot --headless --export-release Android "$out/candidate.apk" 2>&1 | tee "$out/export.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|Export failed' "$out/export.log"; then exit 1; fi
+          bash scripts/android/add-installer.sh "$out/candidate.apk"
+          "$ANDROID_BUILD_TOOLS/aapt" dump badging "$out/candidate.apk" > "$out/badging.txt"
+          grep -F "package: name='com.zzh66612345.primitivehuman' versionCode='16' versionName='V0.13.1'" "$out/badging.txt"
+          unzip -tq "$out/candidate.apk"
+      - name: Build the narrow PCK against the actual signed V0.13 APK
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/v0131-evidence"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/V0.13"
+          for file in V0.13.apk update.json; do
+            curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$base/$file" -o "$RUNNER_TEMP/$file"
+          done
+          export ANDROID_SIGNING_CERT_SHA256=90f33b2422246322aff9c00e444064b098d6065935690afec210ae65968e400e
+          bash scripts/android/verify-apk.sh "$RUNNER_TEMP/V0.13.apk" V0.13 15 | tee "$out/base-apk.log"
+          python3 scripts/update/manifest.py unwrap "$RUNNER_TEMP/update.json" "$RUNNER_TEMP/prior.json" "$RUNNER_TEMP/prior.sig"
+          openssl dgst -sha256 -verify updates/public-key.pem -signature "$RUNNER_TEMP/prior.sig" "$RUNNER_TEMP/prior.json"
+          hash=$(jq -er '.updates[]|select(.version=="V0.13" and .kind=="apk")|.sha256' "$RUNNER_TEMP/prior.json")
+          printf '%s  %s\n' "$hash" "$RUNNER_TEMP/V0.13.apk" | sha256sum -c
+          python3 scripts/update/valley_adult_delta.py "$RUNNER_TEMP/V0.13.apk" "$out/candidate.apk" "$RUNNER_TEMP/delta.zip" "$out/resource-index.json" | tee "$out/delta.log"
+          godot --headless --script scripts/update/pack_delta.gd -- "$RUNNER_TEMP/delta.zip" "$out/resources.pck"
+          test -s "$out/resources.pck"
+          test "$(stat -c %s "$out/resources.pck")" -lt "$(stat -c %s "$RUNNER_TEMP/V0.13.apk")"
+          python3 scripts/update/apk_test_pack.py "$RUNNER_TEMP/V0.13.apk" "$RUNNER_TEMP/base-test.zip" tests/v0131_valley_adult.gd
+      - name: Render the exact PCK mounted on the released game and check touch and ground contact
+        run: |
+          set -euo pipefail
+          export PEOPLE_MAP_CAPTURE="$RUNNER_TEMP/v0131-evidence" PRIMITIVE_ART_CANDIDATE=1 LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          cd "$RUNNER_TEMP"
+          export XDG_DATA_HOME="$RUNNER_TEMP/v0131-valley-data"
+          timeout 430 xvfb-run -a -s "-screen 0 1280x720x24" godot --display-driver x11 --rendering-method gl_compatibility --audio-driver Dummy --main-pack "$RUNNER_TEMP/base-test.zip" --script res://v081_release_mount.gd -- "$PEOPLE_MAP_CAPTURE/resources.pck" 2>&1 | tee "$PEOPLE_MAP_CAPTURE/valley.log"
+          grep -F 'VALLEY_ADULT_RESULT failures=0' "$PEOPLE_MAP_CAPTURE/valley.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$PEOPLE_MAP_CAPTURE/valley.log"; then exit 1; fi
+          test "$(find "$PEOPLE_MAP_CAPTURE" -name '*.png' | wc -l)" -eq 4
+      - name: Check update regression and record package hashes
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/v0131-evidence"
+          python3 tests/test_delta.py
+          timeout 120 bash tests/v012_patch_chain.sh 2>&1 | tee "$out/patch-chain.log"
+          grep -F 'PASS signed incremental layer reuses old bytes and mounts in order' "$out/patch-chain.log"
+          grep -F 'PASS corrupt incremental layer rolls back to last verified version' "$out/patch-chain.log"
+          cd "$out"
+          sha256sum resources.pck resource-index.json > package-sha256.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0131-candidate-evidence
+          path: |
+            ${{ runner.temp }}/v0131-evidence/
+            ${{ runner.temp }}/v01210-touch-evidence/*.log
+          if-no-files-found: error

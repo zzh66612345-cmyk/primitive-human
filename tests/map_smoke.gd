@@ -48,20 +48,14 @@ func _run() -> void:
 		return
 	var world: RefCounted = page.stream.world
 	expect(world.config.size_metres == 4000 and page.stream.chunks.size() == 256, "4,000 × 4,000 m and 256 chunks")
-	page.people_button.pressed.emit()
-	expect(is_instance_valid(page.people_preview) and page.people_preview.get_child_count()==6,"six real human preview models in valley")
-	if is_instance_valid(page.people_preview):
-		var unique:Dictionary={}
-		for actor:Node3D in page.people_preview.get_children():
-			unique[str(actor.name)]=true
-			var at:=actor.position
-			var body:MeshInstance3D=actor.get_node_or_null("Body") as MeshInstance3D
-			expect(body!=null and body.mesh!=null,"human mesh exists "+str(actor.name))
-			if body!=null and body.mesh!=null:
-				expect(not world.water_info(at.x,at.z).wet and absf(at.y+body.mesh.get_aabb().position.y-page.stream.ground_at_rendered(at.x,at.z))<0.01,"human feet follow rendered dry ground "+str(actor.name))
-		expect(unique.size()==6,"distinct male/female age models")
+	var adult := page.people_preview as MeshInstance3D
+	expect(is_instance_valid(adult) and adult.mesh != null,"one static adult male is present when the map opens")
+	if is_instance_valid(adult):
+		expect(adult.get_child_count()==0 and adult.name=="ValleyAdultMale","no six-actor lineup or motion nodes")
+		var at:=adult.position
+		expect(not world.water_info(at.x,at.z).wet,"adult stands on dry land")
 		page.people_button.pressed.emit()
-		expect(page.people_preview==null,"hide model preview")
+		expect(page.people_preview==null,"hide adult male")
 		await process_frame
 	var eco: Node3D = page.stream.ecosystem
 	expect(eco != null and eco.records.size() == 12, "twelve natural species")

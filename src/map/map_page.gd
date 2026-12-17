@@ -12,11 +12,10 @@ const FrameStats := preload("res://src/map/frame_stats.gd")
 const VisualTheme := preload("res://src/ui/theme.gd")
 const Modal := preload("res://src/ui/modal.gd")
 const MapSave := preload("res://src/map/map_save.gd")
-const Human := preload("res://src/people/human_model_natural.gd")
-const HumanRig := preload("res://src/people/human_rig_prototype.gd")
-const HumanMotion := preload("res://src/people/human_motion_prototype.gd")
-const PEOPLE_TEST_CLIPS := ["idle","walk","run","crouch"]
-const PEOPLE_TEST_NAMES := {"idle":"站立","walk":"行走","run":"奔跑","crouch":"蹲起"}
+const ADULT_MALE := "res://assets/people/valley_adult_male.glb"
+const ADULT_MALE_START := Vector2(-161.7893, 66.15)
+const FOOT_CONTACTS := [Vector2(-0.110, 0.125), Vector2(0.110, 0.085)]
+
 
 var seed_value := 0
 var resume_data: Dictionary = {}
@@ -42,11 +41,9 @@ var pause_overlay: ColorRect
 var pause_stack: VBoxContainer
 var settings_stack: VBoxContainer
 var _menu_open := false
-var people_preview: Node3D
+var people_preview: MeshInstance3D
 var people_button: Button
 var people_centre:=Vector2.ZERO
-var _people_time:=0.0
-var _people_tick:=0.0
 var map_id := ""
 var map_settings: Resource
 var quality_index := 1
@@ -257,7 +254,7 @@ func _make_hud() -> void:
 		if stream.ecosystem != null:
 			stream.advance_weather_for_test()
 	)
-	people_button=_button(debug_stack,"人物模型预览",_toggle_people)
+	people_button=_button(debug_stack,"显示成年男性",_toggle_people)
 	debug_panel.hide()
 	show_info.toggled.connect(func(on: bool):
 		debug_panel.visible=on
@@ -266,106 +263,74 @@ func _make_hud() -> void:
 			_hud_age=0.0
 	)
 
-# Optional model laboratory in the real valley, not a simulated population.
+# Static adult study. The former six rigged actors remain in their source files.
 func _toggle_people()->void:
 	if is_instance_valid(people_preview):
 		people_preview.queue_free()
-		people_preview=null
-		people_button.text="人物模型预览"
-		return
-	if controller==null or stream.ecosystem==null:
-		return
-	var world:RefCounted=stream.world
-	var eco:Node3D=stream.ecosystem
-	var origin:=Vector2(float(world.river(80.0).x)-65.0,80.0)
-	var found:=false
-	eco._rebuild_animal_cells()
-	for ring in range(0,18):
-		for k in (1 if ring==0 else 16):
-			var a:=TAU*float(k)/16.0
-			var candidate:=origin+Vector2(cos(a),sin(a))*float(ring)*8.0
-			if absf(candidate.x)>world.half-15.0 or absf(candidate.y)>world.half-15.0:
+		people_preview = null
+		people_button.text = "显示成年男性"
+	elif _show_adult_male():
+		controller.set_pose(people_centre,18.0,0.15,deg_to_rad(22.0))
+
+func _show_adult_male()->bool:
+	if not map_id in ["", "valley"] or controller == null or stream.ecosystem == null:
+		return false
+	var origin: Vector2 = ADULT_MALE_START if seed_value == 128304 else controller.initial_centre
+	var position := Vector2.INF
+	stream.ecosystem._rebuild_animal_cells()
+	for ring in range(8):
+		for sector in (1 if ring == 0 else 12):
+			var angle := TAU * float(sector) / 12.0
+			var candidate := origin + Vector2(cos(angle), sin(angle)) * float(ring) * 3.0
+			var world: RefCounted = stream.world
+			if absf(candidate.x) > world.half - 15.0 or absf(candidate.y) > world.half - 15.0:
 				continue
-			var clear:=true
-			for i in 6:
-				var point:=candidate+Vector2((float(i%3)-1.0)*1.45,(float(floori(float(i)/3.0))-0.5)*2.0)
-				if world.water_info(point.x,point.y).wet or world.bank_distance(point.x,point.y)<7.0 or world.normal_at(point.x,point.y).y<0.93 or not eco._space_clear(point,0.9,"",false):
-					clear=false
-					break
-			if clear:
-				people_centre=candidate
-				found=true
-				break
-		if found:
+			if world.water_info(candidate.x,candidate.y).wet or world.bank_distance(candidate.x,candidate.y) < 7.0:
+				continue
+			if world.normal_at(candidate.x,candidate.y).y < 0.997 or not stream.ecosystem._space_clear(candidate,1.0,"",false):
+				continue
+			position = candidate
 			break
-	if not found:
-		dialog.show_message("人物模型预览","附近未找到安全展示地面。","确定")
-		return
-	people_preview=Node3D.new()
-	people_preview.name="HumanModelPreview"
+		if position != Vector2.INF:
+			break
+	if position == Vector2.INF:
+		GameRuntime.log_event("WARN","人物","河谷没有找到合适的成年男性站立位置")
+		return false
+
+	var model := load(ADULT_MALE) as PackedScene
+	if model == null:
+		GameRuntime.log_event("ERROR","人物","成年男性模型无法载入")
+		return false
+	var imported := model.instantiate()
+	var mesh_node := imported as MeshInstance3D
+	if mesh_node == null:
+		var meshes := imported.find_children("*","MeshInstance3D",true,false)
+		mesh_node = meshes[0] as MeshInstance3D if meshes.size() == 1 else null
+	if mesh_node == null or mesh_node.mesh == null:
+		imported.free()
+		GameRuntime.log_event("ERROR","人物","成年男性模型缺少唯一的网格")
+		return false
+
+	people_preview = MeshInstance3D.new()
+	people_preview.name = "ValleyAdultMale"
+	people_preview.mesh = mesh_node.mesh
+	people_preview.lod_bias = 0.62
+	imported.free()
 	stream.add_child(people_preview)
-	var names:=["幼年","成年","老年"]
-	for sex_index in 2:
-		for stage_index in 3:
-			var actor:=HumanRig.build(Human.SEXES[sex_index],Human.STAGES[stage_index])
-			var body:MeshInstance3D=actor.get_node("Body")
-			var player:=HumanMotion.attach(actor)
-			player.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-			actor.set_meta("test_index",sex_index*3+stage_index)
-			people_preview.add_child(actor)
-			var point:=people_centre+Vector2((float(stage_index)-1.0)*1.45,(float(sex_index)-0.5)*2.0)
-			actor.position=Vector3(point.x,0,point.y)
-			var label:=Label3D.new()
-			label.text=("男" if sex_index==0 else "女")+"·"+names[stage_index]
-			label.name="TestLabel"
-			label.position.y=body.mesh.get_aabb().end.y+0.18
-			label.font=VisualTheme.shared().default_font
-			label.font_size=24
-			label.pixel_size=0.004
-			label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
-			label.outline_size=6
-			actor.add_child(label)
-	_people_time=0.0
-	_people_tick=0.0
+	people_centre = position
+	people_preview.position = Vector3(position.x, 0.0, position.y)
 	_update_people_ground()
-	controller.set_pose(people_centre,18.0,0.0,deg_to_rad(66.0))
-	_update_people_motion(0.05,true)
-	people_button.text="隐藏人物模型"
+	people_button.text = "隐藏成年男性"
+	return true
 
 func _update_people_ground()->void:
 	if not is_instance_valid(people_preview):
 		return
-	for actor:Node3D in people_preview.get_children():
-		var body:MeshInstance3D=actor.get_node("Body")
-		var p:=actor.position
-		p.y=stream.ground_at_rendered(p.x,p.z)-body.mesh.get_aabb().position.y
-		actor.position=p
-
-# Six optional test actors only. Manual sampling stops when the map is paused.
-# Far-away actors are hidden instead of continuously skinning invisible geometry.
-func _update_people_motion(delta:float,force:bool=false)->void:
-	if not is_instance_valid(people_preview) or controller==null:
-		return
-	_people_time+=delta
-	_people_tick+=delta
-	if not force and _people_tick<0.05:
-		return
-	_people_tick=0.0
-	var near:bool=controller.distance<85.0 and controller.centre.distance_to(people_centre)<90.0
-	people_preview.visible=near or force
-	if not people_preview.visible:
-		return
-	for actor:Node3D in people_preview.get_children():
-		var player:AnimationPlayer=actor.get_node("MotionPlayer")
-		var index:int=actor.get_meta("test_index")
-		var clip:String=PEOPLE_TEST_CLIPS[(floori(_people_time/4.0)+index)%PEOPLE_TEST_CLIPS.size()]
-		var local_time:=fposmod(_people_time+float(index)*0.17,float(HumanMotion.CLIPS[clip]))
-		if player.current_animation!=clip:
-			player.play(clip)
-			player.advance(0.0)
-		player.seek(local_time,true)
-		var label:Label3D=actor.get_node("TestLabel")
-		label.text=("男" if index<3 else "女")+"·"+["幼年","成年","老年"][index%3]+"\n"+str(PEOPLE_TEST_NAMES[clip])
+	var left: Vector2 = people_centre + FOOT_CONTACTS[0]
+	var right: Vector2 = people_centre + FOOT_CONTACTS[1]
+	# Both feet stay above the streamed terrain when the chunk changes LOD.
+	var ground := maxf(stream.ground_at_rendered(left.x,left.y),stream.ground_at_rendered(right.x,right.y))
+	people_preview.position.y = ground - people_preview.mesh.get_aabb().position.y
 
 # Work in logical viewport units, not physical Android pixels.
 func _safe_rect()->Rect2:
@@ -820,6 +785,8 @@ func _world_ready(_elapsed: int) -> void:
 	world_view.render_target_update_mode = SubViewport.UPDATE_DISABLED if _suspended else SubViewport.UPDATE_ALWAYS
 	stream.camera = camera
 	_restore_game()
+	if _show_adult_male() and resume_data.is_empty():
+		controller.set_pose(people_centre,18.0,0.15,deg_to_rad(22.0))
 	load_screen.hide()
 	if not map_id.is_empty() and Catalog.remember(map_id) != OK:
 		GameRuntime.log_event("WARN", "存档", "无法保存继续游戏的地图标记")
@@ -914,7 +881,6 @@ func _process(delta: float) -> void:
 				species_marker.queue_redraw()
 	stream.focus = Vector3(controller.centre.x, controller.ground_elevation, controller.centre.y)
 	_update_people_ground()
-	_update_people_motion(delta)
 	_hud_age -= delta
 	if diagnostics.is_visible_in_tree() and _hud_age <= 0.0:
 		_hud_age = 0.5
