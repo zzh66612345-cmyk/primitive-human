@@ -1,0 +1,150 @@
+name: V0.13.3 pair UI automatic release
+on:
+  push:
+    branches: [development-v0133-pair-ui]
+    paths: ['updates/content.json', 'tests/v0133_pair_ui.gd', 'scripts/update/pair_ui_delta.py', '.github/workflows/v0133-pair-release.yml', 'src/**', 'assets/people/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: primitive-human-android-release
+  cancel-in-progress: false
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      QA_VERSION: V0.13.3
+      QA_KIND: pck
+      QA_BASE: V0.13
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/v01210-touch-check
+      - name: Build cumulative and incremental PCK preserving signed adult assets
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/v0133-evidence"
+          mkdir -p "$out"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download"
+          fetch(){ curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$1" -o "$2"; }
+          fetch "$base/V0.13/V0.13.apk" "$RUNNER_TEMP/base.apk"
+          for file in update.json resources.pck resource-index.json; do
+            fetch "$base/V0.13.2/$file" "$RUNNER_TEMP/prior-$file"
+          done
+          python3 scripts/update/manifest.py unwrap "$RUNNER_TEMP/prior-update.json" "$RUNNER_TEMP/prior.json" "$RUNNER_TEMP/prior.sig"
+          openssl dgst -sha256 -verify updates/public-key.pem -signature "$RUNNER_TEMP/prior.sig" "$RUNNER_TEMP/prior.json"
+          jq -cer '.updates[]|select(.kind=="pck" and .version=="V0.13.2" and .base=="V0.13" and (.from//"")=="")' "$RUNNER_TEMP/prior.json" > "$RUNNER_TEMP/prior-record.json"
+          printf '%s  %s\n' "$(jq -er .sha256 "$RUNNER_TEMP/prior-record.json")" "$RUNNER_TEMP/prior-resources.pck" | sha256sum -c
+          printf '%s  %s\n' "$(jq -er .index_sha256 "$RUNNER_TEMP/prior-record.json")" "$RUNNER_TEMP/prior-resource-index.json" | sha256sum -c
+          printf '%s  %s\n' "$(jq -er '.updates[]|select(.kind=="apk" and .version=="V0.13")|.sha256' "$RUNNER_TEMP/prior.json")" "$RUNNER_TEMP/base.apk" | sha256sum -c
+          git diff --exit-code V0.13.2 HEAD -- project.godot export_presets.cfg android_bridge src/update updates/public-key.pem src/people assets/people/valley_adult_male.glb
+          test "$(git hash-object assets/people/valley_adult_female.glb)" = 4f58a87e9a807494134eea04f85f1b4a62fd8c63
+          godot --headless --export-pack Android "$RUNNER_TEMP/target.zip"
+          python3 scripts/update/pair_ui_delta.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/target.zip" "$RUNNER_TEMP/prior-resources.pck" "$RUNNER_TEMP/prior-resource-index.json" "$RUNNER_TEMP/cumulative.zip" "$RUNNER_TEMP/incremental.zip" "$out/resource-index.json" | tee "$out/delta.log"
+          godot --headless --script scripts/update/pack_delta.gd -- "$RUNNER_TEMP/cumulative.zip" "$out/resources.pck"
+          godot --headless --script scripts/update/pack_delta.gd -- "$RUNNER_TEMP/incremental.zip" "$out/incremental.pck"
+          test "$(stat -c %s "$out/incremental.pck")" -lt "$(stat -c %s "$out/resources.pck")"
+          printf '%s\n' V0.13.2 > "$out/incremental-from.txt"
+          python3 scripts/update/apk_test_pack.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/base-test.zip" tests/v0133_pair_ui.gd
+      - name: Test both exact update paths over the published APK
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/v0133-evidence"
+          export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          cd "$RUNNER_TEMP"
+          for mode in cumulative incremental; do
+            export PAIR_UI_CAPTURE="$out/$mode" XDG_DATA_HOME="$RUNNER_TEMP/data-$mode"
+            mkdir -p "$PAIR_UI_CAPTURE"
+            args=("$out/resources.pck")
+            if [[ "$mode" == incremental ]]; then args=("$RUNNER_TEMP/prior-resources.pck" "$out/incremental.pck"); fi
+            timeout 350 xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-method gl_compatibility --audio-driver Dummy --main-pack "$RUNNER_TEMP/base-test.zip" --script res://v081_release_mount.gd -- "${args[@]}" 2>&1 | tee "$PAIR_UI_CAPTURE/test.log"
+            grep -F 'PAIR_UI_RESULT failures=0' "$PAIR_UI_CAPTURE/test.log"
+            if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$PAIR_UI_CAPTURE/test.log"; then exit 1; fi
+            test -s "$PAIR_UI_CAPTURE/pair-start.png"
+            test -s "$PAIR_UI_CAPTURE/female-close.png"
+            test -s "$PAIR_UI_CAPTURE/selection-1536x698.png"
+            test "$(find "$PAIR_UI_CAPTURE" -name '*.png' | wc -l)" -eq 7
+          done
+          cd "$out"
+          sha256sum resources.pck incremental.pck resource-index.json incremental-from.txt > package-sha256.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0133-pair-candidate
+          path: ${{ runner.temp }}/v0133-evidence/
+          if-no-files-found: error
+  publish:
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: V0.13.3
+      RELEASE_TAG: V0.13.3
+      RESOURCE_VERSION_CODE: '13'
+      BASE_VERSION: V0.13
+      BASE_APK_RELEASE: V0.13
+      UPDATE_KIND: pck
+      TITLE: 原始人(V0.13.3)
+      SOURCE_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tested artifact and source
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          prior=$(git rev-parse 'V0.13.2^{commit}')
+          [[ "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" == "$prior" ]]
+          git merge-base --is-ancestor "$prior" HEAD
+          [[ "$(gh api "$api/git/ref/heads/development-v0133-pair-ui" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "$api/releases/latest" --jq .tag_name)" == V0.13.2 ]]
+          python3 scripts/update/release_guard.py "$VERSION" "$UPDATE_KIND" "$BASE_VERSION"
+          artifact=$(gh api "$api/actions/runs/$GITHUB_RUN_ID/artifacts" | jq -ec '[.artifacts[]|select(.name=="v0133-pair-candidate" and .expired==false)]|if length==1 then .[0] else error("candidate missing") end')
+          id=$(jq -er .id <<< "$artifact")
+          digest=$(jq -er '.digest|sub("^sha256:";"")|select(test("^[0-9a-f]{64}$"))' <<< "$artifact")
+          gh api "$api/actions/artifacts/$id/zip" > "$RUNNER_TEMP/evidence.zip"
+          printf '%s  %s\n' "$digest" "$RUNNER_TEMP/evidence.zip" | sha256sum -c
+          python3 - <<'PY'
+          import os, zipfile
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])
+          with zipfile.ZipFile(root/"evidence.zip") as z:
+              for name in ("resources.pck","incremental.pck","resource-index.json","incremental-from.txt","package-sha256.txt"):
+                  matches=[p for p in z.namelist() if Path(p).name==name]
+                  assert len(matches)==1,name
+                  (root/name).write_bytes(z.read(matches[0]))
+              for mode in ("cumulative","incremental"):
+                  matches=[p for p in z.namelist() if p.endswith(mode+"/test.log")]
+                  assert len(matches)==1,mode
+                  log=z.read(matches[0]).decode()
+                  assert "PAIR_UI_RESULT failures=0" in log and "PASS mounted V0.13.3 metadata" in log,mode
+          PY
+          (cd "$RUNNER_TEMP" && sha256sum -c package-sha256.txt)
+          grep -Fx V0.13.2 "$RUNNER_TEMP/incremental-from.txt"
+          jq -e '.version=="V0.13.3" and .base=="V0.13"' "$RUNNER_TEMP/resource-index.json"
+          printf '%s/bin\n' "$JAVA_HOME_21_X64" >> "$GITHUB_PATH"
+      - name: Sign publish verify and advance main
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          [[ "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" == "$(git rev-parse 'V0.13.2^{commit}')" ]]
+          [[ "$(gh api "$api/git/ref/heads/development-v0133-pair-ui" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "$api/releases/latest" --jq .tag_name)" == V0.13.2 ]]
+          bash scripts/update/distribute.sh
+          gh api "$api/releases/latest" | jq -e --arg title "$TITLE" '.tag_name=="V0.13.3" and .name==$title and .draft==false and ([.assets[].name]|sort)==["resource-index.json","resources-from-V0.13.2.pck","resources.pck","update.json"]'
+          gh api --method PATCH "$api/git/refs/heads/main" -f sha="$GITHUB_SHA" -F force=false --jq .object.sha | grep -Fx "$GITHUB_SHA"
+          echo "V0133_PAIR_RELEASE_VERIFIED"
