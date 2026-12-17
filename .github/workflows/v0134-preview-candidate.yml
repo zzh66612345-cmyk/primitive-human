@@ -22,6 +22,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Keep editable Blender source outside Godot import
+        run: |
+          set -euo pipefail
+          test -f art-source/.gdignore
+          test "$(find art-source/v0134/refined -name '*.blend' | wc -l)" -eq 5
+          test "$(find assets/animals/review -name '*.glb' | wc -l)" -eq 21
       - uses: ./.github/actions/v01210-touch-check
       - name: Build cumulative and incremental PCK preserving existing ecology and adult assets
         run: |
@@ -83,5 +89,7 @@ jobs:
         if: always()
         with:
           name: v0134-preview-candidate
-          path: ${{ runner.temp }}/v0134-evidence/
+          path: |
+            ${{ runner.temp }}/v0134-evidence/
+            ${{ runner.temp }}/v01210-touch-evidence/*.log
           if-no-files-found: error
