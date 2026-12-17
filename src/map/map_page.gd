@@ -13,6 +13,8 @@ const VisualTheme := preload("res://src/ui/theme.gd")
 const Modal := preload("res://src/ui/modal.gd")
 const MapSave := preload("res://src/map/map_save.gd")
 const AnimalReview := preload("res://src/map/animal_review.gd")
+const WorldScale := preload("res://src/map/world_scale.gd")
+const ScaleReview := preload("res://src/map/scale_review.gd")
 const ADULT_MALE := "res://assets/people/valley_adult_male.glb"
 const ADULT_FEMALE := "res://assets/people/valley_adult_female.glb"
 const ADULT_MALE_START := Vector2(-161.7893, 66.15)
@@ -49,6 +51,7 @@ var female_centre := Vector2.ZERO
 var female_foot_contacts: Array[Vector2] = []
 var people_button: Button
 var animal_review: Node3D
+var scale_review: Control
 var animal_review_button: Button
 var animal_review_select: OptionButton
 var people_centre:=Vector2.ZERO
@@ -270,6 +273,7 @@ func _make_hud() -> void:
 	animal_review_select.disabled=true
 	animal_review_select.item_selected.connect(_locate_review_animal)
 	debug_stack.add_child(animal_review_select)
+	_button(debug_stack,"比例测试场（树木与房屋）",_open_scale_review)
 	people_button=_button(debug_stack,"显示成年男女",_toggle_people)
 	debug_panel.hide()
 	show_info.toggled.connect(func(on: bool):
@@ -278,6 +282,24 @@ func _make_hud() -> void:
 			_layout_ui()
 			_hud_age=0.0
 	)
+
+func _open_scale_review() -> void:
+	if controller==null or is_instance_valid(scale_review):
+		return
+	var panel:=ScaleReview.new()
+	scale_review=panel
+	add_child(panel)
+	panel.setup(self)
+	debug_panel.hide()
+	stream.set_suspended(true)
+	world_view.render_target_update_mode=SubViewport.UPDATE_DISABLED
+
+func _close_scale_review() -> void:
+	if is_instance_valid(scale_review):
+		scale_review.queue_free()
+	scale_review=null
+	stream.set_suspended(_suspended or _menu_open)
+	world_view.render_target_update_mode=SubViewport.UPDATE_DISABLED if _suspended else SubViewport.UPDATE_ALWAYS
 
 func _toggle_animal_review() -> void:
 	if is_instance_valid(animal_review):
@@ -347,6 +369,7 @@ func _show_adult_male()->bool:
 	people_preview = MeshInstance3D.new()
 	people_preview.name = "ValleyAdultMale"
 	people_preview.mesh = mesh_node.mesh
+	people_preview.scale=Vector3.ONE*WorldScale.adult_scale(people_preview.mesh,WorldScale.MALE_HEIGHT)
 	people_preview.lod_bias = 0.62
 	imported.free()
 	stream.add_child(people_preview)
@@ -389,6 +412,7 @@ func _show_adult_female(anchor: Vector2) -> void:
 	female_preview=MeshInstance3D.new()
 	female_preview.name="ValleyAdultFemale"
 	female_preview.mesh=mesh_node.mesh
+	female_preview.scale=Vector3.ONE*WorldScale.adult_scale(female_preview.mesh,WorldScale.FEMALE_HEIGHT)
 	female_preview.lod_bias=0.62
 	imported.free()
 	female_centre=selected
@@ -422,17 +446,17 @@ func _show_adult_female(anchor: Vector2) -> void:
 func _update_people_ground()->void:
 	if not is_instance_valid(people_preview):
 		return
-	var left: Vector2 = people_centre + FOOT_CONTACTS[0]
-	var right: Vector2 = people_centre + FOOT_CONTACTS[1]
+	var left: Vector2 = people_centre + FOOT_CONTACTS[0]*people_preview.scale.x
+	var right: Vector2 = people_centre + FOOT_CONTACTS[1]*people_preview.scale.x
 	# Both feet stay above the streamed terrain when the chunk changes LOD.
 	var ground := maxf(stream.ground_at_rendered(left.x,left.y),stream.ground_at_rendered(right.x,right.y))
-	people_preview.position.y = ground - people_preview.mesh.get_aabb().position.y
+	people_preview.position.y = ground - people_preview.mesh.get_aabb().position.y*people_preview.scale.y
 	if is_instance_valid(female_preview):
 		var female_ground := -INF
 		for offset in female_foot_contacts:
-			var p := female_centre+offset
+			var p := female_centre+offset*female_preview.scale.x
 			female_ground=maxf(female_ground,stream.ground_at_rendered(p.x,p.y))
-		female_preview.position.y=female_ground-female_preview.mesh.get_aabb().position.y
+		female_preview.position.y=female_ground-female_preview.mesh.get_aabb().position.y*female_preview.scale.y
 
 # Work in logical viewport units, not physical Android pixels.
 func _safe_rect()->Rect2:
@@ -931,7 +955,7 @@ func _set_suspended(value: bool) -> void:
 		_thermal_age = 0.0
 
 func _process(delta: float) -> void:
-	if _suspended or _menu_open:
+	if _suspended or _menu_open or is_instance_valid(scale_review):
 		return
 	_tick_assist(delta)
 	_check_hold()

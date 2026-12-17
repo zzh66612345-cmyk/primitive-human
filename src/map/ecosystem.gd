@@ -4,6 +4,7 @@ extends Node3D
 # Animals persist throughout the year; only their activity changes.
 const Nature := preload("res://src/map/nature_meshes.gd")
 const SpeciesModels := preload("res://src/map/species_models.gd")
+const WorldScale := preload("res://src/map/world_scale.gd")
 const SPECIES := {
 	"cow": ["牛（原牛）", 96, "meadow"], "sheep": ["羊（野羊）", 144, "slope"],
 	"pig": ["猪（野猪）", 96, "forest"], "dog": ["狗", 48, "meadow"],
@@ -23,6 +24,7 @@ const DAY_SECONDS := 60.0
 var world: RefCounted
 var records := {}
 var batches := {}
+var _animal_metric_scale := {}
 var material := StandardMaterial3D.new()
 var day := 0.0
 var speed := 1.0
@@ -83,6 +85,9 @@ func start(data: RefCounted) -> void:
 		bundle.use_colors = kind in ANIMALS
 		bundle.use_custom_data = kind in ANIMALS
 		bundle.mesh = _model(str(kind), 0)
+		if kind in ANIMALS:
+			var bounds: AABB=bundle.mesh.get_aabb()
+			_animal_metric_scale[kind]=float(WorldScale.ANIMAL_LENGTH[kind])/maxf(maxf(bounds.size.x,bounds.size.z),0.001)
 		bundle.instance_count = items.size()
 		bundle.visible_instance_count = 0
 		bundle.custom_aabb = AABB(Vector3(-world.half, -15, -world.half), Vector3(world.half * 2, 450, world.half * 2))
@@ -180,7 +185,7 @@ func age_stage(item:Dictionary)->int:
 
 func individual_scale(kind:String,item:Dictionary)->float:
 	var age_factor:float=[0.56,1.0,0.91][age_stage(item)]
-	return float(item.scale)*age_factor if kind in ANIMALS else float(item.scale)
+	return float(item.scale)*age_factor*float(_animal_metric_scale.get(kind,1.0)) if kind in ANIMALS else float(item.scale)
 
 func individual_info(kind:String,index:int)->Dictionary:
 	if not records.has(kind) or index<0 or index>=records[kind].size():
@@ -323,7 +328,7 @@ func _build_solid_cells()->void:
 			for item:Vector4 in chunk[kind]:
 				var p:=Vector2(item.x,item.z)
 				var cell:=_collision_cell(p)
-				var radius:=item.w*(1.36 if kind=="rock" else 0.62)
+				var radius:=item.w*(1.36 if kind=="rock" else 0.28)
 				if not _solid_cells.has(cell):
 					_solid_cells[cell]=[]
 				_solid_cells[cell].append(Vector3(p.x,p.y,radius))

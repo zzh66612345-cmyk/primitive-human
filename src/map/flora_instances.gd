@@ -52,8 +52,9 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 			var scale_x := point.w
 			var scale_y := point.w
 			if kind in TREES:
-				scale_x *= 1.0 + sin(appearance.x*2.7)*0.10
-				scale_y *= 1.0 + cos(appearance.x*1.8)*0.08
+				scale_x *= 1.0 + sin(appearance.x*2.7)*0.06
+				# No extra random height multiplier: the record is authoritative.
+				scale_y = point.w
 			var c := cos(appearance.x) * scale_x
 			var s := sin(appearance.x) * scale_x
 			var k := i * 16
@@ -84,7 +85,7 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 			var levels := [PackedFloat32Array(),PackedFloat32Array(),PackedFloat32Array()]
 			for i in selected.size():
 				var point: Vector4 = selected[i]
-				var distance := eye.distance_squared_to(Vector3(point.x,point.y+6.4*point.w,point.z))
+				var distance := eye.distance_squared_to(Vector3(point.x,point.y+5.0*point.w,point.z))
 				var lod := 0
 				if distance < MIDDLE_TREE_RADIUS*MIDDLE_TREE_RADIUS:
 					lod = 1

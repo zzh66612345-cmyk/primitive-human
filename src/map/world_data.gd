@@ -1,4 +1,5 @@
 extends RefCounted
+const WorldScale := preload("res://src/map/world_scale.gd")
 
 const Config := preload("res://src/map/map_config.gd")
 const SAND := Color("#a99571")
@@ -281,6 +282,14 @@ func _grow_chunk(index: Vector2i) -> Dictionary:
 			if in_start_clearing(Vector2(plant.x,plant.z),buffer*plant.w):
 				kinds[kind].remove_at(i)
 				kinds[kind+"_look"].remove_at(i)
+	# Preserve coordinates, RNG order and clearing from the published world.
+	# A stable independent heading sample assigns four size classes.
+	for kind in ["oak","pine"]:
+		for i in kinds[kind].size():
+			var tree: Vector4 = kinds[kind][i]
+			var look: Vector2 = kinds[kind+"_look"][i]
+			tree.w=WorldScale.tree_scale(fposmod(look.x,TAU)/TAU)
+			kinds[kind][i]=tree
 	return kinds
 
 ## Continuous potential canopy cover, with sheltered shore groves and soft edges.
@@ -399,10 +408,10 @@ func camera_clearance(x: float, z: float) -> float:
 			var local := natural_objects(Vector2i(bx, bz))
 			for species in ["oak", "pine", "rock"]:
 				for item: Vector4 in local[species]:
-					var radius := (5.6 if species == "oak" else 3.6) * item.w
+					var radius := (4.3 if species == "oak" else (3.0 if species == "pine" else 3.6)) * item.w
 					var d:=world_point.distance_to(Vector2(item.x,item.z))
 					if d<radius*1.8:
 						var weight:=1.0-smoothstep(radius*0.82,radius*1.8,d)
-						var peak:=maxf(floor_height,item.y+item.w*(13.0 if species!="rock" else 2.0))
+						var peak:=maxf(floor_height,item.y+item.w*(WorldScale.TREE_REFERENCE_HEIGHT if species!="rock" else 2.0))
 						floor_height=maxf(floor_height,lerpf(floor_height,peak,weight))
 	return floor_height + 3.7

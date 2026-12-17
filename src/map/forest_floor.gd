@@ -27,7 +27,7 @@ static func bake(world: RefCounted, permitted: Callable) -> Image:
 	return image
 
 static func _stamp(pixels: PackedByteArray, centre: Vector2, scale_on_map: float, heading: float, pine: bool) -> void:
-	var radius := maxf(2.0, scale_on_map * (4.4 if pine else 5.15))
+	var radius := maxf(2.0, scale_on_map * (3.2 if pine else 3.9))
 	var reach := ceili(radius * 1.34)
 	var origin := Vector2i(centre)
 	var cs := cos(heading)

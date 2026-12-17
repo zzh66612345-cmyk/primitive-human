@@ -23,6 +23,7 @@ const Floor := preload("res://src/map/forest_floor.gd")
 const FLOOR_DETAIL := preload("res://assets/terrain/v0124/forest_floor.png")
 const FLORA_CELL_METRES := 24.0
 const SourceArt := preload("res://src/map/source_art.gd")
+const WorldScale := preload("res://src/map/world_scale.gd")
 const SOURCE_ART_DEFAULT := true
 const StreamCache := preload("res://src/map/stream_cache.gd")
 const TYPES := Flora.TYPES
@@ -131,6 +132,9 @@ func begin(seed_value: int, quality_value: int, settings: Resource = null) -> vo
 	for type in TYPES:
 		if type in ["oak","pine","shrub"]:
 			_prop_models[type] = [Nature.forest_lod(type, 0), Nature.forest_lod(type, 1), Nature.forest_lod(type, 2)]
+			if type in Flora.TREES:
+				for lod in 3:
+					_prop_models[type][lod]=WorldScale.normalize_tree(_prop_models[type][lod],type)
 			var leaves := ShaderMaterial.new()
 			leaves.shader = FOLIAGE_SHADER
 			leaves.set_shader_parameter("silhouette", PINE_SPRAY if type == "pine" else OAK_SPRAY)

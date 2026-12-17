@@ -2,6 +2,7 @@ extends RefCounted
 ## Development candidate import. Keep source surface materials and bake local transforms once,
 ## then reuse a single ArrayMesh per species/LOD across every streaming chunk.
 const VolumetricTree := preload("res://src/map/volumetric_tree.gd")
+const WorldScale := preload("res://src/map/world_scale.gd")
 const LEAF_SURFACE := preload("res://assets/terrain/v0124/leaf_surface.png")
 const ROOT := "res://assets/art/v011/candidates/"
 const SPECIES := {"pine":"pine","oak":"broadleaf","rock":"rock"}
@@ -24,7 +25,7 @@ static func load_library() -> Dictionary:
 				if tree.get_surface_count() != 2 or tree.get_aabb().size.z < 2.0:
 					push_error("Invalid volumetric tree " + kind)
 					return {}
-				modes.append(tree)
+				modes.append(WorldScale.normalize_tree(tree,kind))
 				continue
 			var path := ROOT+"%s_lod%d.glb" % [SPECIES[kind],lod]
 			if not ResourceLoader.exists(path,"PackedScene"):

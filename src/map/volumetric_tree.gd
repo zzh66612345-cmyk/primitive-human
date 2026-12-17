@@ -17,10 +17,10 @@ static func create(kind: String, lod: int, bark: Material, foliage: Material) ->
 		Vector3(-0.16,height*0.76,0.14), Vector3(-0.18,height,0.03),
 	]
 	var radii := [0.63,0.61,0.39,0.27,0.17,0.09,0.013] if pine else [0.77,0.75,0.48,0.34,0.22,0.12,0.014]
-	if lod == 0:
-		_taper(wood, [stem[0], stem[2], stem[4], stem[6]], [radii[0],radii[2],radii[4],radii[6]], 4, 0.0)
-	else:
-		_taper(wood, stem, radii, 9 if lod == 2 else 6, 0.0)
+	# Keep trunk profile consistent across all visual LODs.
+	for i in radii.size():
+		radii[i] *= 0.65
+	_taper(wood, stem, radii, 9 if lod == 2 else (6 if lod == 1 else 4), 0.0)
 	if lod > 0:
 		var root_rng := RandomNumberGenerator.new()
 		root_rng.seed = rng.seed ^ 43391
@@ -66,7 +66,7 @@ static func _roots(mesh: SurfaceTool, pine: bool, lod: int, rng: RandomNumberGen
 		var tip := dir*reach+side*rng.randf_range(-0.21,0.25)-Vector3.UP*0.12
 		var root := dir*0.29 + Vector3.UP*rng.randf_range(0.17,0.32)
 		var bend := dir*reach*0.58 + side*rng.randf_range(-0.13,0.11)+Vector3.UP*0.018
-		_taper(mesh, [root,bend,tip], [0.19,0.108,0.020], 5 if lod == 2 else 4, a)
+		_taper(mesh, [root,bend,tip], [0.1235,0.0702,0.013], 5 if lod == 2 else 4, a)
 		if lod == 2 and i % 2 == 0:
 			var fork := bend + dir*0.31 + side*0.38 - Vector3.UP*0.10
 			_taper(mesh, [bend,fork], [0.064,0.012], 4, a+0.31)

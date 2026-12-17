@@ -2,7 +2,8 @@ extends Node3D
 ## Isolated static art review. No replacement of simulated animals.
 const KINDS := ["pig","cow","sheep","wolf","dog","rabbit","fish"]
 const LABELS := ["野猪","原牛候选","野羊候选","狼候选","早期犬候选","野兔候选","河鱼"]
-const TARGET := {"pig":1.81,"cow":1.85,"sheep":1.05,"wolf":0.84,"dog":0.55,"rabbit":0.48,"fish":0.55}
+const WorldScale := preload("res://src/map/world_scale.gd")
+const TARGET := WorldScale.ANIMAL_LENGTH
 const ROOT := "res://assets/animals/review/"
 var entries: Dictionary = {}
 var stream: Node3D
@@ -28,7 +29,7 @@ static func path_for(kind: String,lod: int) -> String:
 	return ROOT+"%s_lod%d.glb" % [kind,lod]
 
 static func scale_for(kind: String,bounds: AABB) -> float:
-	var size := maxf(bounds.size.x,bounds.size.z) if kind in ["fish","pig"] else bounds.size.y
+	var size := maxf(bounds.size.x,bounds.size.z)
 	return float(TARGET[kind])/maxf(size,0.0001)
 
 static func configure_meshes(node: Node,lod: int,kind: String) -> void:
