@@ -47,7 +47,7 @@ func open_review(world_stream: Node3D,anchor: Vector2) -> bool:
 		if kind=="fish":
 			# The current water shader is opaque; display the review fish at the
 			# water surface, not on dry land and not as a simulated fish.
-			var nearest: Vector3=stream.ecosystem.nearest("fish",Vector3(anchor.x,0,anchor.y))
+			var nearest: Vector3=stream.ecosystem.nearest("fish",anchor)
 			if nearest.is_finite() and world.water_info(nearest.x,nearest.z).wet:
 				p=Vector2(nearest.x,nearest.z)
 		else:
