@@ -270,29 +270,12 @@ func _toggle_people()->void:
 		people_preview = null
 		people_button.text = "显示成年男性"
 	elif _show_adult_male():
-		controller.set_pose(people_centre,18.0,0.15,deg_to_rad(22.0))
+		controller.reset_view()
 
 func _show_adult_male()->bool:
 	if not map_id in ["", "valley"] or controller == null or stream.ecosystem == null:
 		return false
-	var origin: Vector2 = ADULT_MALE_START if seed_value == 128304 else controller.initial_centre
-	var position := Vector2.INF
-	stream.ecosystem._rebuild_animal_cells()
-	for ring in range(8):
-		for sector in (1 if ring == 0 else 12):
-			var angle := TAU * float(sector) / 12.0
-			var candidate := origin + Vector2(cos(angle), sin(angle)) * float(ring) * 3.0
-			var world: RefCounted = stream.world
-			if absf(candidate.x) > world.half - 15.0 or absf(candidate.y) > world.half - 15.0:
-				continue
-			if world.water_info(candidate.x,candidate.y).wet or world.bank_distance(candidate.x,candidate.y) < 7.0:
-				continue
-			if world.normal_at(candidate.x,candidate.y).y < 0.997 or not stream.ecosystem._space_clear(candidate,1.0,"",false):
-				continue
-			position = candidate
-			break
-		if position != Vector2.INF:
-			break
+	var position: Vector2 = stream.world.adult_start
 	if position == Vector2.INF:
 		GameRuntime.log_event("WARN","人物","河谷没有找到合适的成年男性站立位置")
 		return false
@@ -318,6 +301,10 @@ func _show_adult_male()->bool:
 	imported.free()
 	stream.add_child(people_preview)
 	people_centre = position
+	controller.initial_centre = position
+	controller.initial_distance = 5.5
+	controller.initial_yaw = 0.15
+	controller.initial_pitch = deg_to_rad(20.0)
 	people_preview.position = Vector3(position.x, 0.0, position.y)
 	_update_people_ground()
 	people_button.text = "隐藏成年男性"
@@ -786,7 +773,9 @@ func _world_ready(_elapsed: int) -> void:
 	stream.camera = camera
 	_restore_game()
 	if _show_adult_male() and resume_data.is_empty():
-		controller.set_pose(people_centre,18.0,0.15,deg_to_rad(22.0))
+		controller.set_initial_view(people_centre,5.5,0.15,deg_to_rad(20.0))
+		controller.update(1.0,size.y)
+		stream.focus=Vector3(people_centre.x,controller.ground_elevation,people_centre.y)
 	load_screen.hide()
 	if not map_id.is_empty() and Catalog.remember(map_id) != OK:
 		GameRuntime.log_event("WARN", "存档", "无法保存继续游戏的地图标记")

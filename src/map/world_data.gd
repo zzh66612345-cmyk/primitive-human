@@ -16,6 +16,8 @@ var side: int
 var axis_samples: int
 var heights := PackedFloat32Array()
 var populations: Array[Dictionary] = []
+const START_CLEAR_RADIUS := 3.5
+var adult_start := Vector2.INF
 var cave := Vector3.ZERO
 var cave_heading := 0.0
 var _noise := FastNoiseLite.new()
@@ -50,6 +52,7 @@ func generate(report: Callable, permitted := Callable()) -> bool:
 		if row % 12 == 0:
 			report.call(0.62 * (row + 1) / axis_samples)
 	_place_cave()
+	_choose_adult_start()
 	for z in side:
 		if permitted.is_valid() and not permitted.call():
 			return false
@@ -57,6 +60,24 @@ func generate(report: Callable, permitted := Callable()) -> bool:
 			populations.append(_grow_chunk(Vector2i(x, z)))
 		report.call(0.62 + 0.38 * (z + 1) / side)
 	return true
+
+func _choose_adult_start() -> void:
+	if config.profile_id not in ["","valley"]:
+		return
+	var origin := Vector2(-161.7893,66.15) if map_seed == 128304 else Vector2(float(river(80.0).x)-65.0,80.0)
+	for ring in range(16):
+		for sector in (1 if ring == 0 else 16):
+			var a := TAU*float(sector)/16.0
+			var p := origin+Vector2(cos(a),sin(a))*float(ring)*3.0
+			if absf(p.x)>half-15.0 or absf(p.y)>half-15.0 or bank_distance(p.x,p.y)<8.0:
+				continue
+			if water_info(p.x,p.y).wet or normal_at(p.x,p.y).y<0.997 or p.distance_to(Vector2(cave.x,cave.z))<30.0:
+				continue
+			adult_start=p
+			return
+
+func in_start_clearing(p: Vector2, margin: float = 0.0) -> bool:
+	return adult_start.is_finite() and p.distance_squared_to(adult_start)<pow(START_CLEAR_RADIUS+margin,2)
 
 func chunk_origin(index: Vector2i) -> Vector2:
 	return Vector2(index) * config.chunk_metres - Vector2(half, half)
@@ -252,6 +273,14 @@ func _grow_chunk(index: Vector2i) -> Dictionary:
 				kinds[extra] = []
 			kinds[extra].append(Vector2(heading, tint))
 	_add_woodland(index,kinds)
+	# Keep the fixed clearing independent of camera position and chunk LOD.
+	for kind in ["oak","pine","shrub","grass","herb","reed","rock"]:
+		var buffer: float = 7.0 if kind in ["oak","pine"] else (1.8 if kind in ["shrub","rock"] else 0.7)
+		for i in range(kinds[kind].size()-1,-1,-1):
+			var plant: Vector4 = kinds[kind][i]
+			if in_start_clearing(Vector2(plant.x,plant.z),buffer*plant.w):
+				kinds[kind].remove_at(i)
+				kinds[kind+"_look"].remove_at(i)
 	return kinds
 
 ## Continuous potential canopy cover, with sheltered shore groves and soft edges.

@@ -14,7 +14,10 @@ var yaw := -0.60
 var desired_yaw := yaw
 var pitch := deg_to_rad(55.0)
 var desired_pitch := pitch
-var minimum_zoom := 14.0
+var minimum_zoom := 0.65
+var initial_distance := 180.0
+var initial_yaw := -0.60
+var initial_pitch := deg_to_rad(55.0)
 var maximum_zoom := 2850.0
 var _touch := {}
 var _gesture := Gesture.NONE
@@ -56,7 +59,19 @@ static func save_preferences(values:Dictionary)->Error:
 	return cfg.save(TOUCH_PATH)
 
 func reset_view()->void:
-	set_pose(initial_centre,180.0,-0.60,deg_to_rad(55.0))
+	set_pose(initial_centre,initial_distance,initial_yaw,initial_pitch)
+
+func set_initial_view(target: Vector2, zoom_value: float, bearing: float, angle: float) -> void:
+	initial_centre = target
+	initial_distance = zoom_value
+	initial_yaw = bearing
+	initial_pitch = angle
+	reset_view()
+	centre = desired_centre
+	distance = desired_distance
+	yaw = desired_yaw
+	pitch = desired_pitch
+	_pose_applied = false
 
 func set_pose(target: Vector2, zoom: float, bearing: float, angle: float) -> void:
 	desired_centre = _limit(target)
@@ -86,20 +101,21 @@ func update(delta: float, viewport_height: float) -> void:
 	var coord := _limit(centre + horizontal, 2.5)
 	var ground: float = world.height_at(coord.x, coord.y)
 	var desired_elevation := focus.y + distance * sin(pitch)
-	var clearance: float = ground+8.0
+	var close_weight := smoothstep(3.0,18.0,distance)
+	var clearance: float = ground+lerpf(0.20,8.0,close_weight)
 	# Blend the obstacle envelope instead of dropping it at a zoom threshold.
 	var clearance_weight:=1.0-smoothstep(28.0,64.0,desired_elevation-ground)
 	if clearance_weight>0.0:
-		clearance=lerpf(clearance,world.camera_clearance(coord.x,coord.y),clearance_weight)
+		clearance=lerpf(clearance,maxf(clearance,world.camera_clearance(coord.x,coord.y)-3.7+lerpf(0.20,3.7,close_weight)),clearance_weight)
 	var elevation := maxf(desired_elevation, clearance)
 	# Raise the camera above intervening terrain along the view ray, including ridges.
 	for i in range(1, 11):
 		var t := float(i) / 11.0
 		var sample := centre.lerp(coord, t)
-		var obstacle: float = world.height_at(sample.x, sample.y) + 0.95
+		var obstacle: float = world.height_at(sample.x, sample.y) + lerpf(0.06,0.95,close_weight)
 		elevation = maxf(elevation, focus.y + (obstacle - focus.y) / t)
 	# Keep depth precision at strategic zoom without cutting off nearby geometry.
-	camera.near=clampf(distance*0.006,0.30,5.0)
+	camera.near=clampf(distance*0.006,0.025,5.0)
 	camera.position = Vector3(coord.x, elevation, coord.y)
 	camera.look_at(focus, Vector3.UP)
 	_pose_applied = true
@@ -179,7 +195,7 @@ func focus_at(point:Vector2)->void:
 	_input_dirty=true
 
 func pan(screen_delta: Vector2) -> void:
-	var amount := clampf(distance * 0.94 / _viewport_height, 0.016, 8.0)
+	var amount := clampf(distance * 0.94 / _viewport_height, 0.001, 8.0)
 	var rotation := Vector2(screen_delta.x, screen_delta.y / maxf(0.41, sin(pitch))).rotated(-yaw)
 	desired_centre = _limit(desired_centre - rotation * amount * float(preferences.pan))
 	_input_dirty = true

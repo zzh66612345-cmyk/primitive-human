@@ -457,6 +457,8 @@ func _render() -> void:
 		for index in records[kind].size():
 			var item:Dictionary=records[kind][index]
 			var p: Vector3 = item.position
+			if kind not in ANIMALS and world.in_start_clearing(Vector2(p.x,p.z),5.0 if kind=="apple" else 0.7):
+				continue
 			if Vector2(p.x - _focus.x, p.z - _focus.z).length_squared() > limit * limit:
 				continue
 			var scale_f: float = individual_scale(kind,item)

@@ -6,6 +6,8 @@ const TYPES := ["oak", "pine", "shrub", "grass", "herb", "reed", "rock"]
 const GROUND := ["grass", "herb", "reed"]
 const NEAR_TREE_RADIUS := 29.0
 const MIDDLE_TREE_RADIUS := 100.0
+const SHORT_GRASS_RADIUS := 24.0
+const SHORT_GRASS_STEP := 1.15
 
 static func tree_index(i: int, size: int, count: int) -> int:
 	return mini(size-1,int(float(i)*size/count))
@@ -63,10 +65,32 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 				var z: float=centre.z+sin(angle)*distance
 				if x<origin.x+0.3 or z<origin.y+0.3 or x>origin.x+world.config.chunk_metres-0.3 or z>origin.y+world.config.chunk_metres-0.3:
 					continue
-				if _near_root(x,z,roots) or world.bank_distance(x,z)<1.0 or world.normal_at(x,z).y<0.77 or Vector2(x-world.cave.x,z-world.cave.z).length_squared()<625.0:
+				if world.in_start_clearing(Vector2(x,z),0.7) or _near_root(x,z,roots) or world.bank_distance(x,z)<1.0 or world.normal_at(x,z).y<0.77 or Vector2(x-world.cave.x,z-world.cave.z).length_squared()<625.0:
 					continue
 				selected.append(Vector4(x,world.height_at(x,z)-0.12,z,centre.w*(0.67+0.12*j)))
 				selected_looks.append(Vector2(angle,clampf(look.y+0.05*(j-1),0.78,1.16)))
+		# Small near-field ground cover, bounded to one local camera neighbourhood.
+		if kind == "grass" and mode == 2 and eye.is_finite():
+			var span: float = world.config.chunk_metres
+			var low := Vector2(maxf(origin.x+0.5,eye.x-SHORT_GRASS_RADIUS),maxf(origin.y+0.5,eye.z-SHORT_GRASS_RADIUS))
+			var high := Vector2(minf(origin.x+span-0.5,eye.x+SHORT_GRASS_RADIUS),minf(origin.y+span-0.5,eye.z+SHORT_GRASS_RADIUS))
+			var rng := RandomNumberGenerator.new()
+			rng.seed = int(world.map_seed) ^ (coordinate.x*73856093) ^ (coordinate.y*19349663)
+			for iz in range(ceili(low.y/SHORT_GRASS_STEP),floori(high.y/SHORT_GRASS_STEP)+1):
+				for ix in range(ceili(low.x/SHORT_GRASS_STEP),floori(high.x/SHORT_GRASS_STEP)+1):
+					var p := Vector2(ix,iz)*SHORT_GRASS_STEP
+					p += Vector2(sin(ix*12.73+iz*3.17),cos(iz*9.21+ix*2.41))*0.27
+					if p.distance_squared_to(Vector2(eye.x,eye.z))>SHORT_GRASS_RADIUS*SHORT_GRASS_RADIUS or world.in_start_clearing(p,0.7):
+						continue
+					if p.x<origin.x+0.3 or p.y<origin.y+0.3 or p.x>origin.x+span-0.3 or p.y>origin.y+span-0.3:
+						continue
+					if _near_root(p.x,p.y,roots) or world.bank_distance(p.x,p.y)<2.0 or world.normal_at(p.x,p.y).y<0.82:
+						continue
+					if p.distance_squared_to(Vector2(world.cave.x,world.cave.z))<625.0:
+						continue
+					var variation := 0.5+0.5*sin(ix*5.23+iz*7.19)
+					selected.append(Vector4(p.x,world.height_at(p.x,p.y),p.y,lerpf(0.35,0.58,variation)))
+					selected_looks.append(Vector2(variation*TAU,lerpf(0.82,1.08,variation)))
 		var data := PackedFloat32Array()
 		data.resize(selected.size() * 16)
 		for i in selected.size():
@@ -76,7 +100,7 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 			var scale_y := point.w
 			if kind == "grass":
 				scale_x *= 1.35
-				scale_y *= 1.10
+				scale_y *= 0.48
 			elif kind in TREES:
 				scale_x *= 1.0 + sin(appearance.x*2.7)*0.10
 				scale_y *= 1.0 + cos(appearance.x*1.8)*0.08
@@ -87,7 +111,7 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 			data[k + 2] = s
 			data[k + 3] = point.x - origin.x
 			data[k + 5] = scale_y
-			data[k + 7] = TERRAIN.ground_at(world,origin,terrain_step,Vector2(point.x,point.z))-0.08
+			data[k + 7] = TERRAIN.ground_at(world,origin,terrain_step,Vector2(point.x,point.z))-(0.012 if kind == "grass" else 0.08)
 			if kind in TREES:
 				var location := Vector2(point.x,point.z)
 				var ground := TERRAIN.ground_at(world,origin,terrain_step,location)
