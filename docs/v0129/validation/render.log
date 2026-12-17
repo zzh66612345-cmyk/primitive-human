@@ -1,0 +1,40 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+WARNING: Could not set V-Sync mode, as changing V-Sync mode is not supported by the graphics driver.
+     at: set_use_vsync (platform/linuxbsd/x11/gl_manager_x11.cpp:372)
+OpenGL API 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1 - Compatibility - Using Device: Mesa - llvmpipe (LLVM 19.1.7, 256 bits)
+
+SURFACE male male-complexion lods=7
+SURFACE male Amber iris lods=4
+SURFACE male Oiled hide lods=7
+SURFACE male Guard hairs lods=5
+SURFACE male Polished keratin lods=3
+METRIC male [P: (-0.307093, 0.000695, -0.156403), S: (0.614263, 1.739677, 0.404546)] triangles=140340
+FRAME male-front visible primitives=105708
+FRAME male-side visible primitives=105708
+FRAME male-back visible primitives=88956
+FRAME male-near visible primitives=137942
+FRAME male-medium visible primitives=88956
+FRAME male-far visible primitives=23874
+SURFACE female female-complexion lods=7
+SURFACE female Amber iris lods=4
+SURFACE female Oiled hide lods=7
+SURFACE female Guard hairs lods=5
+SURFACE female Polished keratin lods=3
+METRIC female [P: (-0.273466, 0.000978, -0.145749), S: (0.541129, 1.619265, 0.382162)] triangles=136153
+FRAME female-front visible primitives=101295
+FRAME female-side visible primitives=101295
+FRAME female-back visible primitives=101295
+FRAME female-near visible primitives=133755
+FRAME female-medium visible primitives=101295
+FRAME female-far visible primitives=35382
+SURFACE boar Guard hairs lods=2
+SURFACE boar Oiled hide lods=5
+SURFACE boar Polished keratin lods=4
+METRIC boar [P: (-0.284945, 0.001, -0.739381), S: (0.573755, 1.071396, 1.808285)] triangles=64042
+FRAME boar-front visible primitives=62636
+FRAME boar-side visible primitives=62636
+FRAME boar-back visible primitives=62636
+FRAME boar-near visible primitives=64044
+FRAME boar-medium visible primitives=62636
+FRAME boar-far visible primitives=31318
+STUDIO failures=0

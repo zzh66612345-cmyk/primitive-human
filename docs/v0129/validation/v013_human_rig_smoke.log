@@ -1,0 +1,15 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+WEIGHT_DIAGNOSTIC male_child invalid_entries=0 bad_sums=0 max_error=0.00001528859138
+RIG_CASE male_child bones=17 weighted_vertices=93372 forearm_influences=756
+WEIGHT_DIAGNOSTIC male_adult invalid_entries=0 bad_sums=0 max_error=0.00001528859138
+RIG_CASE male_adult bones=17 weighted_vertices=101820 forearm_influences=1986
+WEIGHT_DIAGNOSTIC male_elder invalid_entries=0 bad_sums=0 max_error=0.00001528859138
+RIG_CASE male_elder bones=17 weighted_vertices=103260 forearm_influences=1986
+WEIGHT_DIAGNOSTIC female_child invalid_entries=0 bad_sums=0 max_error=0.00001528859138
+RIG_CASE female_child bones=17 weighted_vertices=101004 forearm_influences=756
+WEIGHT_DIAGNOSTIC female_adult invalid_entries=0 bad_sums=0 max_error=0.00001528859138
+RIG_CASE female_adult bones=17 weighted_vertices=101748 forearm_influences=2064
+WEIGHT_DIAGNOSTIC female_elder invalid_entries=0 bad_sums=0 max_error=0.00001528859138
+RIG_CASE female_elder bones=17 weighted_vertices=103188 forearm_influences=2526
+HUMAN_RIG_RESULT failures=0

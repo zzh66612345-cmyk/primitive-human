@@ -1,0 +1,25 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+WARNING: Could not set V-Sync mode, as changing V-Sync mode is not supported by the graphics driver.
+     at: set_use_vsync (platform/linuxbsd/x11/gl_manager_x11.cpp:372)
+OpenGL API 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1 - Compatibility - Using Device: Mesa - llvmpipe (LLVM 19.1.7, 256 bits)
+
+SURFACE male male-complexion lods=7
+SURFACE male Amber iris lods=4
+SURFACE male Oiled hide lods=7
+SURFACE male Guard hairs lods=5
+SURFACE male Polished keratin lods=3
+METRIC male [P: (-0.307093, 0.000695, -0.156403), S: (0.614263, 1.739677, 0.404546)] triangles=140340
+ZOOM male coverage={ 0: 13873, 1: 8837, 2: 5581, 3: 3549, 4: 2254, 5: 1444, 6: 926, 7: 585, 8: 376, 9: 237, 10: 159, 11: 95, 12: 64 } normalized max/min=1.07752286540873
+SURFACE female female-complexion lods=7
+SURFACE female Amber iris lods=4
+SURFACE female Oiled hide lods=7
+SURFACE female Guard hairs lods=5
+SURFACE female Polished keratin lods=3
+METRIC female [P: (-0.273466, 0.000978, -0.145749), S: (0.541129, 1.619265, 0.382162)] triangles=136153
+ZOOM female coverage={ 0: 14596, 1: 9265, 2: 5867, 3: 3742, 4: 2401, 5: 1507, 6: 964, 7: 612, 8: 391, 9: 246, 10: 159, 11: 101, 12: 68 } normalized max/min=1.0688543115626
+SURFACE boar Guard hairs lods=2
+SURFACE boar Oiled hide lods=5
+SURFACE boar Polished keratin lods=4
+METRIC boar [P: (-0.284945, 0.001, -0.739381), S: (0.573755, 1.071396, 1.808285)] triangles=64042
+ZOOM boar coverage={ 0: 48148, 1: 29690, 2: 18661, 3: 11821, 4: 7535, 5: 4768, 6: 3053, 7: 1945, 8: 1241, 9: 795, 10: 515, 11: 332, 12: 209 } normalized max/min=1.09205940198748
+ZOOM failures=0

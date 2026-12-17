@@ -1,0 +1,15 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+DELTA_PCK_FILES 2
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+DELTA_PCK_FILES 2
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+DELTA_PCK_FILES 4
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+PASS signed incremental layer reuses old bytes and mounts in order
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+PASS corrupt incremental layer rolls back to last verified version
