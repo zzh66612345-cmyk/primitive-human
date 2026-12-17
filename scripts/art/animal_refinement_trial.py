@@ -1,5 +1,5 @@
 """Non-destructive art trials on existing textured meshes. Not anatomical certification."""
-import bpy, math, sys, json
+import bpy, math, sys, json, struct
 from pathlib import Path
 from mathutils import Vector
 import numpy as np
@@ -26,6 +26,8 @@ def geometry(kind,p,lo,span):
         ruff=smooth(.48,.64,front)*(1-smooth(.76,.88,front))*smooth(.39,.58,h)*(1-smooth(.80,.96,h))
         x-=xc*span.x*.18*ruff
         y-=span.y*.045*smooth(.72,.94,front)*smooth(.48,.57,h)*(1-smooth(.70,.85,h))
+        # Lower the raised distal tail gradually without changing the hind leg base.
+        z-=span.z*.11*(1-smooth(.05,.25,front))*smooth(.30,.50,h)
     elif kind=="dog":
         # More robust trunk and muzzle; do not claim an accurate prehistoric breed.
         trunk=smooth(.22,.38,front)*(1-smooth(.66,.81,front))*smooth(.30,.48,h)*(1-smooth(.67,.82,h))
@@ -54,7 +56,8 @@ def select(objects):
 def export(path,objects):
     select(objects)
     bpy.ops.export_scene.gltf(filepath=str(path),export_format="GLB",use_selection=True,export_animations=False,export_skins=False)
-def render(path,objects):
+def render(path,objects,tag=""):
+    path.mkdir(parents=True,exist_ok=True)
     lo,hi=bounds(objects); center=(lo+hi)*.5; size=max(hi-lo)
     scene=bpy.context.scene
     scene.world=bpy.data.worlds.new("Review sky");scene.world.use_nodes=True
@@ -72,7 +75,7 @@ def render(path,objects):
     scene.render.image_settings.file_format="PNG"
     for name,offset in [("three-quarter",(2.2,-2.8,.95)),("side",(3.8,0,.5))]:
         cam.location=center+Vector(offset)*size;cam.rotation_euler=(center-cam.location).to_track_quat("-Z","Y").to_euler()
-        scene.render.filepath=str(path/(name+".png"));bpy.ops.render.render(write_still=True)
+        scene.render.filepath=str(path/(tag+name+".png"));bpy.ops.render.render(write_still=True)
 
 def tone_coat(kind,objects,folder):
     settings={"cow":(.94,.96,.91,.90),"wolf":(1.0,.90,.73,.70),"dog":(.88,.91,.79,.62),"sheep":(.96,.94,.88,.90),"rabbit":(.96,.93,.85,.92)}
@@ -95,17 +98,27 @@ def tone_coat(kind,objects,folder):
                     luminance=rgb@np.array([.2126,.7152,.0722],dtype=np.float32)
                     rgb=luminance[:,None]+(rgb-luminance[:,None])*sat
                     pixels[:,:3]=np.clip(rgb*np.array([r,g,b],dtype=np.float32),0.,1.)
-                    adjusted=bpy.data.images.new("refined_"+kind,width=img.size[0],height=img.size[1],alpha=True)
+                    opaque=bool(np.min(pixels[:,3])>=.999)
+                    # Original five animals have fully opaque coats. Keep 2K detail
+                    # without storing an unnecessary alpha channel or lossless PNG.
+                    adjusted=bpy.data.images.new("refined_"+kind,width=img.size[0],height=img.size[1],alpha=not opaque)
                     adjusted.colorspace_settings.name=img.colorspace_settings.name
                     adjusted.pixels.foreach_set(values);adjusted.update()
-                    target=folder/("coat-"+str(len(processed))+".png")
-                    adjusted.filepath_raw=str(target);adjusted.file_format="PNG";adjusted.save()
+                    extension=".jpg" if opaque else ".png"
+                    target=folder/("coat-"+str(len(processed))+extension)
+                    bpy.context.scene.render.image_settings.quality=94
+                    adjusted.filepath_raw=str(target);adjusted.file_format="JPEG" if opaque else "PNG";adjusted.save()
                     adjusted.pack()
                     processed[img.name]=adjusted
                 tex.image=processed[img.name]
 
 for kind in ["cow","sheep","wolf","dog","rabbit"]:
     folder=out/kind;folder.mkdir(exist_ok=True)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=str(root/"assets/animals/review"/(kind+"_lod0.glb")))
+    objects=meshes();assert objects
+    # Identical studio settings for source and trial; save baseline before edits.
+    render(folder,objects,"original-")
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(root/"assets/animals/review"/(kind+"_lod0.glb")))
     objects=meshes();assert objects
@@ -134,6 +147,18 @@ for kind in ["cow","sheep","wolf","dog","rabbit"]:
         for obj in duplicates:bpy.data.objects.remove(obj,do_unlink=True)
     assert before>stats[0]>stats[1]>0
     render(folder,objects)
+    size_report=[]
+    for level in range(3):
+        name=kind+"_lod"+str(level)+".glb"
+        binary=(folder/name).read_bytes()
+        length,=struct.unpack_from("<I",binary,12)
+        gltf=json.loads(binary[20:20+length])
+        source_size=(root/"assets/animals/review"/name).stat().st_size
+        candidate_size=len(binary)
+        images=[{"name":im.get("name",""),"mime":im.get("mimeType",""),"bytes":gltf["bufferViews"][im["bufferView"]]["byteLength"]} for im in gltf.get("images",[])]
+        assert any("coat-" in im["name"] and im["mime"]=="image/jpeg" for im in images),images
+        size_report.append({"lod":level,"original_bytes":source_size,"trial_bytes":candidate_size,"images":images})
+        print("ART_SIZE",kind,level,source_size,candidate_size,flush=True)
     print("ART_TRIAL",kind,"faces",before,stats,flush=True)
-    (folder/"metrics.json").write_text(json.dumps({"kind":kind,"faces":before,"lod_faces":stats,"status":"unreviewed"}))
+    (folder/"metrics.json").write_text(json.dumps({"kind":kind,"faces":before,"lod_faces":stats,"size_report":size_report,"status":"unreviewed"}))
 print("ANIMAL_ART_TRIAL_DONE",flush=True)
