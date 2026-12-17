@@ -1,0 +1,47 @@
+name: V0.13.3 pair and map selection QA
+on:
+  push:
+    branches: [development-v0133-pair-ui]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pair-ui-qa
+  cancel-in-progress: true
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      QA_VERSION: V0.13.2
+      QA_KIND: pck
+      QA_BASE: V0.13
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check original art identity
+        run: |
+          set -euo pipefail
+          test "$(git hash-object assets/people/valley_adult_female.glb)" = 4f58a87e9a807494134eea04f85f1b4a62fd8c63
+          git diff --exit-code V0.13.2 HEAD -- assets/people/valley_adult_male.glb
+      - uses: ./.github/actions/v01210-touch-check
+      - name: Test selection layout, both adults and absence of grass
+        run: |
+          set -euo pipefail
+          export PAIR_UI_CAPTURE="$RUNNER_TEMP/pair-ui-evidence"
+          mkdir -p "$PAIR_UI_CAPTURE"
+          export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          XDG_DATA_HOME="$RUNNER_TEMP/pair-ui-data" timeout 350 xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v0133_pair_ui.gd 2>&1 | tee "$PAIR_UI_CAPTURE/test.log"
+          grep -F 'PAIR_UI_RESULT failures=0' "$PAIR_UI_CAPTURE/test.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$PAIR_UI_CAPTURE/test.log"; then exit 1; fi
+          test "$(find "$PAIR_UI_CAPTURE" -name '*.png' | wc -l)" -eq 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0133-pair-ui-evidence
+          path: |
+            ${{ runner.temp }}/pair-ui-evidence/
+            ${{ runner.temp }}/v01210-touch-evidence/*.log
+          if-no-files-found: warn
