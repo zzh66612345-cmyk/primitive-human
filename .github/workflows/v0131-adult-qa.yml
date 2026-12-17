@@ -2,7 +2,7 @@ name: V0.13.1 adult male candidate
 on:
   push:
     branches: [development-v0131]
-    paths-ignore: ['.github/release-requests/V0.13.1.json']
+    paths-ignore: ['.github/release-requests/V0.13.1.json', '.github/workflows/v0131-adult-release.yml', 'CHANGELOG.md', 'docs/V0131_ADULT.md', 'docs/v0131/**']
 permissions:
   contents: read
 concurrency:
@@ -78,7 +78,7 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/v0131-evidence"
           python3 tests/test_delta.py
-          timeout 120 bash tests/v012_patch_chain.sh 2>&1 | tee "$out/patch-chain.log"
+          PATCH_TEST_BASE=V0.13 timeout 120 bash tests/v012_patch_chain.sh 2>&1 | tee "$out/patch-chain.log"
           grep -F 'PASS signed incremental layer reuses old bytes and mounts in order' "$out/patch-chain.log"
           grep -F 'PASS corrupt incremental layer rolls back to last verified version' "$out/patch-chain.log"
           cd "$out"

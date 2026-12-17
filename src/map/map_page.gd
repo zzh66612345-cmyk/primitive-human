@@ -14,7 +14,7 @@ const Modal := preload("res://src/ui/modal.gd")
 const MapSave := preload("res://src/map/map_save.gd")
 const ADULT_MALE := "res://assets/people/valley_adult_male.glb"
 const ADULT_MALE_START := Vector2(-161.7893, 66.15)
-const FOOT_CONTACTS := [Vector2(-0.110, 0.125), Vector2(0.110, 0.085)]
+const FOOT_CONTACTS := [Vector2(-0.118, 0.097), Vector2(0.118, 0.172)]
 
 
 var seed_value := 0
