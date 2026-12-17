@@ -96,7 +96,13 @@ func update(delta: float, viewport_height: float) -> void:
 	var water: Dictionary = world.water_info(centre.x, centre.y)
 	if water.wet:
 		base_height = maxf(base_height, water.level)
-	var focus := Vector3(centre.x, base_height + 1.0, centre.y)
+	var focus_height := 1.0
+	# When zooming directly into the adult's anchor, ease toward the face.
+	# Ordinary map pan/zoom remains unconstrained by the character.
+	if world.adult_start.is_finite():
+		var anchor_weight := 1.0-smoothstep(0.25,1.25,centre.distance_to(world.adult_start))
+		focus_height += 0.44*anchor_weight*(1.0-smoothstep(1.5,3.5,distance))
+	var focus := Vector3(centre.x, base_height + focus_height, centre.y)
 	var horizontal := Vector2(sin(yaw), cos(yaw)) * (distance * cos(pitch))
 	var coord := _limit(centre + horizontal, 2.5)
 	var ground: float = world.height_at(coord.x, coord.y)

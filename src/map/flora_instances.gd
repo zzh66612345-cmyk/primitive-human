@@ -7,7 +7,7 @@ const GROUND := ["grass", "herb", "reed"]
 const NEAR_TREE_RADIUS := 29.0
 const MIDDLE_TREE_RADIUS := 100.0
 const SHORT_GRASS_RADIUS := 24.0
-const SHORT_GRASS_STEP := 1.15
+const SHORT_GRASS_STEP := 0.72
 
 static func tree_index(i: int, size: int, count: int) -> int:
 	return mini(size-1,int(float(i)*size/count))
@@ -69,6 +69,7 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 					continue
 				selected.append(Vector4(x,world.height_at(x,z)-0.12,z,centre.w*(0.67+0.12*j)))
 				selected_looks.append(Vector2(angle,clampf(look.y+0.05*(j-1),0.78,1.16)))
+		var regular_count := selected.size()
 		# Small near-field ground cover, bounded to one local camera neighbourhood.
 		if kind == "grass" and mode == 2 and eye.is_finite():
 			var span: float = world.config.chunk_metres
@@ -97,7 +98,7 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 			var scale_x := point.w
 			var scale_y := point.w
 			if kind == "grass":
-				scale_x *= 1.35
+				scale_x *= 2.15 if i >= regular_count else 1.35
 				scale_y *= 0.48
 			elif kind in TREES:
 				scale_x *= 1.0 + sin(appearance.x*2.7)*0.10
@@ -142,6 +143,12 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 			for lod in levels.size():
 				if not levels[lod].is_empty():
 					batches[kind+":"+str(lod)]=levels[lod]
+		elif kind == "grass" and selected.size()>regular_count:
+			# Dense low grass uses the eight-blade middle mesh (24 triangles)
+			# rather than the 26-blade near mesh, keeping the extra geometry bounded.
+			if regular_count>0:
+				batches[kind]=data.slice(0,regular_count*16)
+			batches["grass:1"]=data.slice(regular_count*16)
 		else:
 			batches[kind] = data
 	return batches

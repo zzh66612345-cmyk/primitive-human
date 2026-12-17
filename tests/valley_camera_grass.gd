@@ -49,6 +49,8 @@ func _run() -> void:
 	var near: Dictionary=Flora.prepare(world,coord,2,0.54,10,eye)
 	var middle: Dictionary=Flora.prepare(world,coord,1,0.54,10,eye)
 	var grass: PackedFloat32Array=near.get("grass",PackedFloat32Array())
+	var short_grass: PackedFloat32Array=near.get("grass:1",PackedFloat32Array())
+	grass.append_array(short_grass)
 	var middle_grass: PackedFloat32Array=middle.get("grass",PackedFloat32Array())
 	var origin: Vector2=world.chunk_origin(coord)
 	var grass_clean:=true
@@ -60,7 +62,7 @@ func _run() -> void:
 		if grass[i+5]<0.30:
 			low_grass+=1
 	check(grass_clean,"near grass satellites and new dense grass respect clearing")
-	check(grass.size()>middle_grass.size() and low_grass>40,"short dense near-field grass generated")
+	check(grass.size()>middle_grass.size() and low_grass>40 and short_grass.size()>0,"short dense near-field grass generated")
 	for i in 35:
 		cam.zoom(0.8)
 	cam.update(1.0,720.0)
