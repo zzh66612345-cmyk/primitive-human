@@ -34,9 +34,9 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 			continue
 		var locations: Array = objects[kind]
 		var count := ceili(locations.size() * density)
-		if count == 0:
+		if count == 0 and not (kind == "grass" and mode == 2 and eye.is_finite()):
 			continue
-		var looks: Array = objects[kind + "_look"]
+		var looks: Array = objects.get(kind + "_look",[])
 		# Near-only satellite tufts form irregular grass patches without changing
 		# the deterministic saved world population or adding far-view batches.
 		var selected: Array[Vector4] = []
@@ -74,8 +74,6 @@ static func prepare(world: RefCounted, coordinate: Vector2i, mode: int, density:
 			var span: float = world.config.chunk_metres
 			var low := Vector2(maxf(origin.x+0.5,eye.x-SHORT_GRASS_RADIUS),maxf(origin.y+0.5,eye.z-SHORT_GRASS_RADIUS))
 			var high := Vector2(minf(origin.x+span-0.5,eye.x+SHORT_GRASS_RADIUS),minf(origin.y+span-0.5,eye.z+SHORT_GRASS_RADIUS))
-			var rng := RandomNumberGenerator.new()
-			rng.seed = int(world.map_seed) ^ (coordinate.x*73856093) ^ (coordinate.y*19349663)
 			for iz in range(ceili(low.y/SHORT_GRASS_STEP),floori(high.y/SHORT_GRASS_STEP)+1):
 				for ix in range(ceili(low.x/SHORT_GRASS_STEP),floori(high.x/SHORT_GRASS_STEP)+1):
 					var p := Vector2(ix,iz)*SHORT_GRASS_STEP
