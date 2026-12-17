@@ -12,6 +12,7 @@ const FrameStats := preload("res://src/map/frame_stats.gd")
 const VisualTheme := preload("res://src/ui/theme.gd")
 const Modal := preload("res://src/ui/modal.gd")
 const MapSave := preload("res://src/map/map_save.gd")
+const AnimalReview := preload("res://src/map/animal_review.gd")
 const ADULT_MALE := "res://assets/people/valley_adult_male.glb"
 const ADULT_FEMALE := "res://assets/people/valley_adult_female.glb"
 const ADULT_MALE_START := Vector2(-161.7893, 66.15)
@@ -47,6 +48,9 @@ var female_preview: MeshInstance3D
 var female_centre := Vector2.ZERO
 var female_foot_contacts: Array[Vector2] = []
 var people_button: Button
+var animal_review: Node3D
+var animal_review_button: Button
+var animal_review_select: OptionButton
 var people_centre:=Vector2.ZERO
 var map_id := ""
 var map_settings: Resource
@@ -258,6 +262,14 @@ func _make_hud() -> void:
 		if stream.ecosystem != null:
 			stream.advance_weather_for_test()
 	)
+	animal_review_button=_button(debug_stack,"开启动物候选预览",_toggle_animal_review)
+	animal_review_select=OptionButton.new()
+	animal_review_select.add_item("动物候选定位")
+	for i in AnimalReview.KINDS.size():
+		animal_review_select.add_item(AnimalReview.LABELS[i])
+	animal_review_select.disabled=true
+	animal_review_select.item_selected.connect(_locate_review_animal)
+	debug_stack.add_child(animal_review_select)
 	people_button=_button(debug_stack,"显示成年男女",_toggle_people)
 	debug_panel.hide()
 	show_info.toggled.connect(func(on: bool):
@@ -266,6 +278,37 @@ func _make_hud() -> void:
 			_layout_ui()
 			_hud_age=0.0
 	)
+
+func _toggle_animal_review() -> void:
+	if is_instance_valid(animal_review):
+		animal_review.queue_free()
+		animal_review=null
+		animal_review_button.text="开启动物候选预览"
+		animal_review_select.disabled=true
+		animal_review_select.select(0)
+		return
+	if controller==null or stream.ecosystem==null or not stream.world.adult_start.is_finite():
+		return
+	var study:=AnimalReview.new()
+	study.name="StaticAnimalReview"
+	stream.add_child(study)
+	if not study.open_review(stream,stream.world.adult_start):
+		study.queue_free()
+		GameRuntime.log_event("WARN","动物评审","候选模型或展示点不完整")
+		return
+	animal_review=study
+	animal_review.refresh(camera.global_position)
+	animal_review_button.text="关闭动物候选预览"
+	animal_review_select.disabled=false
+
+func _locate_review_animal(index: int) -> void:
+	if index<1 or not is_instance_valid(animal_review) or controller==null:
+		return
+	var kind: String=AnimalReview.KINDS[index-1]
+	var point: Vector2=animal_review.focus_point(kind)
+	if point.is_finite():
+		controller.set_pose(point,4.0 if kind in ["cow","pig"] else 2.8,0.15,deg_to_rad(25.0))
+	debug_panel.hide()
 
 # Static adult study. The former six rigged actors remain in their source files.
 func _toggle_people()->void:
@@ -942,6 +985,8 @@ func _process(delta: float) -> void:
 				species_marker.queue_redraw()
 	stream.focus = Vector3(controller.centre.x, controller.ground_elevation, controller.centre.y)
 	_update_people_ground()
+	if is_instance_valid(animal_review):
+		animal_review.refresh(camera.global_position,delta)
 	_hud_age -= delta
 	if diagnostics.is_visible_in_tree() and _hud_age <= 0.0:
 		_hud_age = 0.5
