@@ -5,3 +5,9 @@
 游戏使用原建模评审分支的男性 GLB，几何与材质没有重新建模。连续人体网格源自 MakeHuman CC0 数据，使用 Toigo CC0 肤色贴图，兽皮、毛发和虹膜由项目制作。 [素材来源、可编辑工程和建模记录](https://github.com/zzh66612345-cmyk/primitive-human/blob/d974f2cb3e53b10c7409a5831359a6a349d3d3f7/docs/v0129/README.md)
 
 在线更新以已发行 V0.13 APK 为基础。GitHub Actions 编译一次 V0.13.1 APK 候选，从中提取实际变化的地图脚本和新资产生成 PCK，用旧 APK 内容挂载该 PCK 并实际进入河谷平原。Release 由通过测试及视觉检查的 PCK 和现有证书签名的更新清单组成。V0.13 用户可在游戏内完成下载，不需要再次安装 APK。
+
+## 游戏实拍和验收
+
+- [河谷站立全身](v0131/standing.png) · [脸部及服饰近景](v0131/face.png) · [侧面贴地](v0131/side.png) · [地图视角](v0131/map.png)。
+- 云端实景通过贴地、单人显示、地图拖动缩放、显示开关和返回菜单检查。站立对照帧测得单人增加 83,406 个可见图元。这个数字来自软件渲染测试，未测 Android 真机帧率。
+- 实际差量资源包为 10,468,716 字节。GitHub Actions 已通过 Android APK 导出及包信息检查，以及已签名测试补丁的连续挂载和损坏回滚。 [完整运行记录](https://github.com/zzh66612345-cmyk/primitive-human/actions/runs/49992638144)。
