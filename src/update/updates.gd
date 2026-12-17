@@ -33,11 +33,14 @@ var _download_started := 0
 var _resume_at := 0
 var _final_path := ""
 
+func _is_scale_preview() -> bool:
+	return OS.has_feature("scale_preview") or str(ProjectSettings.get_setting("application/config/name","")).contains("V0.13.5测试版")
+
 func _ready() -> void:
 	_installed_version = str(ProjectSettings.get_setting("application/config/version"))
 	_base = Protocol.base_version(_installed_version)
 	current_version = _installed_version
-	if OS.has_feature("scale_preview"):
+	if _is_scale_preview():
 		message="独立比例测试版：正式在线更新已停用"
 		set_process(false)
 		return
@@ -67,7 +70,7 @@ func _trace(level: String, action: String, detail: String) -> void:
 		diagnostic.emit(entry)
 
 func check() -> void:
-	if OS.has_feature("scale_preview"):
+	if _is_scale_preview():
 		_status("独立比例测试版：正式在线更新已停用")
 		return
 	if phase != Phase.IDLE or reboot_required:
@@ -122,7 +125,7 @@ func _network_problem(reason: String, code: int, download: bool) -> String:
 	return "网络请求失败，请稍后重试。"
 
 func download_update() -> void:
-	if OS.has_feature("scale_preview"):
+	if _is_scale_preview():
 		return
 	if phase != Phase.IDLE or offer.is_empty():
 		return

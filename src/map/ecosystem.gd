@@ -60,6 +60,10 @@ func start(data: RefCounted) -> void:
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	for kind in SPECIES:
 		var items: Array[Dictionary] = []
+		var species_mesh:=_model(str(kind),0)
+		if kind in ANIMALS:
+			var bounds: AABB=species_mesh.get_aabb()
+			_animal_metric_scale[kind]=float(WorldScale.ANIMAL_LENGTH[kind])/maxf(maxf(bounds.size.x,bounds.size.z),0.001)
 		_group_anchor = Vector3.INF
 		var group_size: int = int(GROUP_SIZE.get(kind,14))
 		for i in int(SPECIES[kind][1]):
@@ -84,10 +88,7 @@ func start(data: RefCounted) -> void:
 		bundle.transform_format = MultiMesh.TRANSFORM_3D
 		bundle.use_colors = kind in ANIMALS
 		bundle.use_custom_data = kind in ANIMALS
-		bundle.mesh = _model(str(kind), 0)
-		if kind in ANIMALS:
-			var bounds: AABB=bundle.mesh.get_aabb()
-			_animal_metric_scale[kind]=float(WorldScale.ANIMAL_LENGTH[kind])/maxf(maxf(bounds.size.x,bounds.size.z),0.001)
+		bundle.mesh = species_mesh
 		bundle.instance_count = items.size()
 		bundle.visible_instance_count = 0
 		bundle.custom_aabb = AABB(Vector3(-world.half, -15, -world.half), Vector3(world.half * 2, 450, world.half * 2))

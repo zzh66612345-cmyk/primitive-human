@@ -42,6 +42,7 @@ static func normalize_tree(mesh: ArrayMesh, kind: String) -> ArrayMesh:
 	var out := ArrayMesh.new()
 	for surface in mesh.get_surface_count():
 		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		st.append_from(mesh,surface,Transform3D(basis,Vector3.ZERO))
 		st.set_material(mesh.surface_get_material(surface))
 		st.commit(out)
