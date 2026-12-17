@@ -1,0 +1,75 @@
+name: V0.13.4 refined animal game acceptance
+on:
+  push:
+    branches: [development-v0134-animal-review]
+    paths: ['.github/workflows/v0134-refined-game-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v0134-refined-game-qa
+  cancel-in-progress: true
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      QA_VERSION: V0.13.3
+      QA_KIND: pck
+      QA_BASE: V0.13
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch exact reviewed round four artifact and overlay only approved trial paths
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          gh api "$api/actions/runs/50119348860" | jq -e '.conclusion=="success" and .head_sha=="08d8071c2b3697360dadfc147d82b195fe327508"'
+          gh api "$api/actions/artifacts/17146142760" | jq -e '.name=="v0134-animal-art-trials" and .expired==false and .digest=="sha256:6ce3de141d25576f51b5a27553e63cd3d1742edde86e7f21c0d3fcaed58753b2"'
+          gh api "$api/actions/artifacts/17146142760/zip" > "$RUNNER_TEMP/refined.zip"
+          printf '%s  %s\n' 6ce3de141d25576f51b5a27553e63cd3d1742edde86e7f21c0d3fcaed58753b2 "$RUNNER_TEMP/refined.zip" | sha256sum -c
+          python3 - <<'PY'
+          import os, zipfile, hashlib, json
+          from pathlib import Path
+          root=Path("assets/animals/review")
+          evidence=Path(os.environ["RUNNER_TEMP"])/"refined-game-evidence"
+          evidence.mkdir()
+          manifest={}
+          with zipfile.ZipFile(Path(os.environ["RUNNER_TEMP"])/"refined.zip") as z:
+              for kind in ("cow","sheep","wolf","dog","rabbit"):
+                  for lod in range(3):
+                      name=f"{kind}_lod{lod}.glb"
+                      data=z.read(f"{kind}/{name}")
+                      assert data[:4]==b"glTF" and len(data)<4_000_000
+                      (root/name).write_bytes(data)
+                      manifest[name]=hashlib.sha256(data).hexdigest()
+          (evidence/"refined-sha256.json").write_text(json.dumps(manifest,indent=2))
+          assert len(manifest)==15
+          PY
+          test "$(find assets/animals/review -name '*.glb' | wc -l)" -eq 21
+          test "$(git hash-object assets/animals/review/pig_lod0.glb)" = aaff43e66300af01a3af2104a0a9575d09106dbf
+          git diff --exit-code V0.13.3 -- assets/people src/map/ecosystem.gd src/map/species_models.gd src/map/flora_instances.gd
+      - uses: ./.github/actions/v01210-touch-check
+      - name: Test exact refined models inside the river valley at all three LODs
+        run: |
+          set -euo pipefail
+          export ANIMAL_REVIEW_CAPTURE="$RUNNER_TEMP/refined-game-evidence"
+          export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          XDG_DATA_HOME="$RUNNER_TEMP/refined-game-data" timeout 500 xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v0134_animal_review.gd 2>&1 | tee "$ANIMAL_REVIEW_CAPTURE/test.log"
+          grep -F 'ANIMAL_REVIEW_RESULT failures=0' "$ANIMAL_REVIEW_CAPTURE/test.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$ANIMAL_REVIEW_CAPTURE/test.log"; then exit 1; fi
+          test "$(find "$ANIMAL_REVIEW_CAPTURE" -name '*.png' | wc -l)" -eq 28
+          mkdir -p "$ANIMAL_REVIEW_CAPTURE/models"
+          cp assets/animals/review/*.glb "$ANIMAL_REVIEW_CAPTURE/models/"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0134-refined-game-evidence
+          path: |
+            ${{ runner.temp }}/refined-game-evidence/
+            ${{ runner.temp }}/v01210-touch-evidence/*.log
+          if-no-files-found: error
