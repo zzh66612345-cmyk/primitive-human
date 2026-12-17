@@ -1,0 +1,28 @@
+{
+  "status": "technical_preview_only",
+  "art_run": 50119348860,
+  "game_run": 50121282333,
+  "sha256": {
+    "cow_lod0.glb": "90cbb63d524b3d04af689d815999118998942bd1971f858b2fcf1a187cb4cae8",
+    "cow_lod1.glb": "fa7ac2edb8f575d6c2c132659f36166d8665c80854b8a8341ebf6d879a0ac268",
+    "cow_lod2.glb": "bc7041fc934c8d0cb16d3cbaf1d1ad5224c1d7a33588796724fedae2ddb90c0c",
+    "sheep_lod0.glb": "e5cb5b65be187888b5edc154096262919ca3b93a0a9fce080f4c8a266fba2ee2",
+    "sheep_lod1.glb": "42f6e4e7cdad554f1a83bdd6dd8020420a1ad47400f9b068a9d870cda7f84a8c",
+    "sheep_lod2.glb": "20093cdc79bffb74c9e4230321dcb3ae94eb188e52b5b698cc57cc3e88a1e229",
+    "wolf_lod0.glb": "be9576daf0438bc6d1fae63f6d01916287439cfeedfaa2739920bef4e6acd17a",
+    "wolf_lod1.glb": "bf17d8d7a3d2d0c37eee3ae1fe53bf2092104774346e834e7187efeac43ab400",
+    "wolf_lod2.glb": "3db32b13cedc6b949294a6549b39f3f62ab9ce63265bd36dad7b747e7f42bb7f",
+    "dog_lod0.glb": "c1a6f6db068d3ac107c047ace8ed18803acb71664bbdc340a6133908ba8dd54a",
+    "dog_lod1.glb": "4503c59fa4597af9a2617355e8058e24d46a317709d2ba37a49543aa65df7596",
+    "dog_lod2.glb": "089d9ee8f6e829a9055aeb5577f221601df47a86ddac195c20ec08d392769501",
+    "rabbit_lod0.glb": "d3fed43da9fc72a0546a69ec29f3535dec581dff720a85c23e5063fe7261f54a",
+    "rabbit_lod1.glb": "ab616d530701ffe56c74b9279437e3373bfd2ce98a98f3be0f0ee5b4f3432860",
+    "rabbit_lod2.glb": "c7584783bf7a30407fc14db5b816afd88474d569f86b2df0021471d4df56f31b",
+    "pig_lod0.glb": "d6f18652c44b91e5bd5f0e5449ccd433eb8202d6bb2bbbbcec69cdbda87ec26a",
+    "pig_lod1.glb": "9d6f234117ebb7672da0c825dcac2564bad69b7e0a721f835574905d7bd4d200",
+    "pig_lod2.glb": "98bae8d80577fa1b2295ee79a05c5a63a64ad9bbfb7e982cfa139679a7997924",
+    "fish_lod0.glb": "822cd7e9a9f2af2ab8683cbc86e20e66efb6f530065a3974eb30289652b8abbf",
+    "fish_lod1.glb": "27a892cd3e1fd1ca5444378e4378b935ce5b73946be184129b0b60b7a1f4adf7",
+    "fish_lod2.glb": "1afbc957d28fabedd8ceafc122b57cbd0d6f68c6bf43a376fcf2cecb59b8583c"
+  }
+}
