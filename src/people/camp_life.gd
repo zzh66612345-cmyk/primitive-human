@@ -213,7 +213,7 @@ func _add_actor(body:MeshInstance3D,sex:String,stage:String,slot:int,spawn_point
 	body.rotation.y=atan2(dir.x,dir.y)
 	var a:={"body":body,"skeleton":ske,"sex":sex,"stage":stage,"point":point,
 		"target":point,"slot":slot,"goal_slot":-1,"depart_slot":-1,"state":"idle" if slot<0 else ("sit" if slot%2==0 else "stand"),
-		"timer":rng.randf_range(3.3,7.3),"phase":0.0,"walk":0.0,"sit":0.0,"blocked":0.0,
+		"timer":rng.randf_range(3.3,7.3),"phase":0.0,"walk":0.0,"sit":0.0,"blocked":0.0,"replan_wait":0.0,
 		"path":PackedVector2Array(),"waypoint":0,"velocity":Vector2.ZERO,"action":0.0,"job":-1,"bend":0.0,"carry":0.0,"grip_wait":0.0,"face_goal":body.rotation.y,
 		"look":rng.randf_range(-0.65,0.65),"id":body.get_instance_id()}
 	actors.append(a)
@@ -316,6 +316,7 @@ func _plan(i:int,target:Vector2,state:String,slot:=-1)->bool:
 	a.waypoint=0
 	a.state=state
 	a.blocked=0.0
+	a.replan_wait=0.0
 	return true
 
 func _release_job(a:Dictionary)->void:
@@ -356,7 +357,9 @@ func _make_jobs()->void:
 		var node:=Node3D.new()
 		node.name="Firewood"+str(i)
 		add_child(node)
-		_log(node,Vector3.ZERO,0.36,0.043,float(i),Color("#6e5137"))
+		# Grip calculations and the visible cylinder must share the same axis.
+		# Keep the local cylinder on X; only the parent controls its world yaw.
+		_log(node,Vector3.ZERO,0.36,0.043,0.0,Color("#6e5137"))
 		var direction:Vector2=source-anchor
 		var job:={"node":node,"source":source,"dest":dest,"owner":-1,"held":false,"done":false,"ground_yaw":atan2(direction.x,direction.y)}
 		jobs.append(job)
@@ -477,10 +480,9 @@ func _move_actor(i:int,dt:float)->Vector2:
 		n+=1
 		a.waypoint=n
 		vector=path[n]-current
-	if n==path.size()-1 and vector.length()<0.065 and _safe(path[n],i,a.goal_slot):
-		a.point=path[n]
+	if n==path.size()-1 and vector.length_squared()<0.00000001:
 		_arrive(i)
-		return path[n]-current
+		return Vector2.ZERO
 	a.face_goal=atan2(vector.x,vector.y)
 	var body:MeshInstance3D=a.body
 	if absf(angle_difference(body.rotation.y,float(a.face_goal)))>deg_to_rad(48.0):
@@ -513,12 +515,21 @@ func _move_actor(i:int,dt:float)->Vector2:
 	a.velocity=moved/maxf(dt,0.001)
 	if int(a.depart_slot)>=0 and (a.point as Vector2).distance_to(slots[int(a.depart_slot)])>0.95:
 		a.depart_slot=-1
-	if moved.length()<0.008:
+	# Arrive only after the normal collision-checked velocity step, never
+	# teleport the remaining centimetres (especially apparent at 120 FPS).
+	if n==path.size()-1 and (a.point as Vector2).distance_squared_to(path[n])<0.00000001:
+		_arrive(i)
+		return moved
+	if moved.length()<dt*0.16:
 		a.blocked=float(a.blocked)+dt
 	else:
 		a.blocked=maxf(0.0,float(a.blocked)-dt*0.25)
 	# Replan against the live positions if local steering cannot progress.
-	if a.blocked>0.65:
+	a.replan_wait=maxf(0.0,float(a.replan_wait)-dt)
+	if a.blocked>0.65 and a.replan_wait<=0.0:
+		# During a deadlock do not run A* every display frame. A 250 ms
+		# retry is fast enough to react to moving bodies at walking pace.
+		a.replan_wait=0.25
 		replans+=1
 		var route:=nav.route(a.point,a.target,others,a.goal_slot,a.depart_slot)
 		if not route.is_empty():

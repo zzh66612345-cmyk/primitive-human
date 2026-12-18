@@ -306,7 +306,7 @@ func advance(delta: float, focus_position: Vector3, tier: int, workload := 0) ->
 	_visual_interval=0.20+workload*0.06
 	_distant_interval=1.25+workload*0.4
 	if _distant_age>=_distant_interval:
-		_move_animals(minf(_distant_age,3.0)*speed,false)
+		_move_animals(minf(floorf(_distant_age/_distant_interval)*_distant_interval,3.0)*speed,false)
 		_distant_age=fposmod(_distant_age,_distant_interval)
 	if _render_age>=_visual_interval:
 		_move_animals(minf(floorf(_render_age/_visual_interval)*_visual_interval,1.0)*speed,true)
