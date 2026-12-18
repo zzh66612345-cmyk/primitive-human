@@ -1,0 +1,142 @@
+name: V0.13.8 cross-version online update channel repair
+on:
+  push:
+    branches: [repair-v0138-cross-version-feed]
+    paths: ['.github/workflows/v0138-cross-version-feed.yml']
+permissions:
+  contents: write
+concurrency:
+  group: primitive-human-android-release
+  cancel-in-progress: false
+jobs:
+  repair-channel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    env:
+      PRIOR: a95ee01b7109872c3ec190ae2a9a23eb00fab7ac
+      GH_TOKEN: ${{ github.token }}
+      XDG_DATA_HOME: ${{ runner.temp }}/cross-data
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Authenticate existing official releases and exact resources
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          [[ "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" == "$PRIOR" ]]
+          [[ "$(gh api "$api/releases/latest" --jq .tag_name)" == V0.13.8 ]]
+          d="$RUNNER_TEMP/cross"; mkdir -p "$d"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download"
+          fetch(){ curl -fsSL --retry 3 --retry-all-errors --proto '=https' --proto-redir '=https' "$1" -o "$2"; }
+          for v in V0.13 V0.13.6 V0.13.8; do
+            fetch "$base/$v/update.json" "$d/$v-envelope.json"
+            python3 scripts/update/manifest.py unwrap "$d/$v-envelope.json" "$d/$v-payload.json" "$d/$v.sig"
+            openssl dgst -sha256 -verify updates/public-key.pem -signature "$d/$v.sig" "$d/$v-payload.json"
+          done
+          fetch "$base/V0.13/V0.13.apk" "$d/base.apk"
+          printf '%s  %s\n' "$(jq -er '.updates[]|select(.version=="V0.13" and .kind=="apk")|.sha256' "$d/V0.13-payload.json")" "$d/base.apk" | sha256sum -c
+          for v in V0.13.6 V0.13.8; do
+            for name in resources.pck resource-index.json; do fetch "$base/$v/$name" "$d/$v-$name"; done
+            jq -cer --arg v "$v" '.updates[]|select(.kind=="pck" and .version==$v and .base=="V0.13" and (.from//"")=="")' "$d/$v-payload.json" > "$d/$v-record.json"
+            printf '%s  %s\n' "$(jq -er .sha256 "$d/$v-record.json")" "$d/$v-resources.pck" | sha256sum -c
+            printf '%s  %s\n' "$(jq -er .index_sha256 "$d/$v-record.json")" "$d/$v-resource-index.json" | sha256sum -c
+          done
+          # Refuse to accidentally process an already modified channel.
+          jq -e '([.updates[]|select(.from=="V0.13.6")]|length)==0 and ([.updates[]|select(.from=="V0.13.7")]|length)==1' "$d/V0.13.8-payload.json"
+      - name: Produce and test exact cross-version patch
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/cross"
+          base=https://github.com/godotengine/godot/releases/download/4.7.2-stable
+          curl -fsSL --retry 3 "$base/Godot_v4.7.2-stable_linux.x86_64.zip" -o "$d/editor.zip"
+          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  $d/editor.zip" | sha256sum -c
+          unzip -qo "$d/editor.zip" -d "$d"
+          install -m 755 "$d/Godot_v4.7.2-stable_linux.x86_64" "$d/godot"
+          python3 scripts/update/cross_version_delta.py "$d/base.apk" "$d/V0.13.6-resources.pck" "$d/V0.13.6-resource-index.json" "$d/V0.13.8-resources.pck" "$d/V0.13.8-resource-index.json" "$d/direct.zip"
+          "$d/godot" --headless --script scripts/update/pack_delta.gd -- "$d/direct.zip" "$d/resources-from-V0.13.6.pck"
+          test "$(stat -c %s "$d/resources-from-V0.13.6.pck")" -lt 1048576
+          python3 scripts/update/apk_test_pack.py "$d/base.apk" "$d/base-test.zip" tests/v0138_contact_mounted.gd
+          XDG_DATA_HOME="$d/mount-data" timeout 300 "$d/godot" --headless --main-pack "$d/base-test.zip" --script res://v081_release_mount.gd -- "$d/V0.13.6-resources.pck" "$d/resources-from-V0.13.6.pck" 2>&1 | tee "$d/mount.log"
+          grep -F 'CAMP_LIFE_RESULT failures=0' "$d/mount.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$d/mount.log"; then exit 1; fi
+          stat -c '%n %s bytes' "$d/resources-from-V0.13.6.pck"
+      - name: Sign and validate the compatible manifest before live change
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$RUNNER_TEMP/cross"
+          patch="$d/resources-from-V0.13.6.pck"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/V0.13.8/$(basename "$patch")"
+          python3 scripts/update/manifest.py payload V0.13.8 13 pck V0.13 "$url" "$patch" "$d/new-entry.json"
+          jq -c '.updates[0].from="V0.13.6"' "$d/new-entry.json" > "$d/new-entry-from.json"
+          jq -cs '{format:1,updates:map(.updates)|add}' "$d/V0.13.8-payload.json" "$d/new-entry-from.json" > "$d/new-payload.json"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$d/key.p12"
+          trap 'rm -f "$d/key.p12"' EXIT
+          unset ANDROID_KEYSTORE_BASE64
+          java scripts/update/ManifestSignature.java "$d/key.p12" "$d/new-payload.json" "$d/new.sig"
+          openssl dgst -sha256 -verify updates/public-key.pem -signature "$d/new.sig" "$d/new-payload.json"
+          python3 scripts/update/manifest.py wrap "$d/new-payload.json" "$d/new.sig" "$d/update-next.json"
+          python3 scripts/update/apk_test_pack.py "$d/base.apk" "$d/selection-test.zip" tests/v0138_cross_selection.gd
+          XDG_DATA_HOME="$d/selection-data" "$d/godot" --headless --main-pack "$d/selection-test.zip" --script res://v081_release_mount.gd -- "$d/update-next.json" | tee "$d/selection.log"
+          grep -F 'success=true' "$d/selection.log"
+      - name: Stage, verify and safely switch public manifest
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/cross"; api="repos/$GITHUB_REPOSITORY"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/V0.13.8"
+          [[ "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" == "$PRIOR" ]]
+          [[ "$(gh api "$api/releases/latest" --jq .tag_name)" == V0.13.8 ]]
+          release=$(gh api "$api/releases/tags/V0.13.8" --jq .id)
+          asset(){ gh api "$api/releases/$release/assets" | jq -r --arg name "$1" '.[]|select(.name==$name and .state=="uploaded")|.id'; }
+          stage(){
+            local name=$1 id
+            id=$(asset "$name")
+            if [[ -z "$id" ]]; then
+              id=$(curl -fsS --max-time 120 --config <(printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN") --header 'Content-Type: application/octet-stream' --data-binary "@$d/$name" "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$release/assets?name=$name" | jq -er .id)
+            fi
+            gh api -H 'Accept: application/octet-stream' "$api/releases/assets/$id" > "$d/check-$name"
+            cmp "$d/$name" "$d/check-$name"
+          }
+          stage resources-from-V0.13.6.pck
+          stage update-next.json
+          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$base/resources-from-V0.13.6.pck" -o "$d/public-direct.pck"
+          cmp "$d/resources-from-V0.13.6.pck" "$d/public-direct.pck"
+          code=$(curl -fsSL --range 0-31 --proto '=https' --proto-redir '=https' -o "$d/first32" -w '%{http_code}' "$base/resources-from-V0.13.6.pck")
+          [[ "$code" == 206 && "$(wc -c < "$d/first32")" == 32 ]]
+          old=$(asset update.json); new=$(asset update-next.json)
+          [[ -n "$old" && -n "$new" && -z "$(asset update-before-cross-version.json)" ]]
+          gh api -H 'Accept: application/octet-stream' "$api/releases/assets/$old" > "$d/current-envelope.json"
+          cmp "$d/current-envelope.json" "$d/V0.13.8-envelope.json"
+          gh api --method PATCH "$api/releases/assets/$old" -f name=update-before-cross-version.json --jq .name
+          switched=false
+          rollback(){
+            if [[ "$switched" != true ]]; then
+              gh api --method PATCH "$api/releases/assets/$new" -f name=update-next.json >/dev/null || true
+              gh api --method PATCH "$api/releases/assets/$old" -f name=update.json >/dev/null || true
+            fi
+          }
+          trap rollback EXIT
+          gh api --method PATCH "$api/releases/assets/$new" -f name=update.json --jq .name
+          for i in {1..10}; do
+            if curl -fsSL --proto '=https' --proto-redir '=https' "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/update.json" -o "$d/latest.json" && cmp "$d/latest.json" "$d/update-next.json"; then break; fi
+            sleep 3
+          done
+          cmp "$d/latest.json" "$d/update-next.json"
+          switched=true
+          echo 'V0138_CROSS_CHANNEL_VERIFIED'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0138-cross-update-evidence
+          path: |
+            ${{ runner.temp }}/cross/mount.log
+            ${{ runner.temp }}/cross/selection.log
+            ${{ runner.temp }}/cross/resources-from-V0.13.6.pck
+            ${{ runner.temp }}/cross/update-next.json
+          if-no-files-found: warn
