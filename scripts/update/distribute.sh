@@ -83,6 +83,22 @@ if [[ "$kind" != apk ]]; then
     entries+=("$work/step-from.json")
     names+=("$patch")
   fi
+  if [[ -d "$RUNNER_TEMP/incremental-extra" ]]; then
+    shopt -s nullglob
+    for extra in "$RUNNER_TEMP/incremental-extra/"resources-from-V*.pck; do
+      patch=$(basename "$extra")
+      from=${patch#resources-from-}; from=${from%.pck}
+      [[ "$from" =~ ^V[0-9]+\.[0-9]+\.[0-9]+$ && "$from" != "${version}" ]]
+      [[ ! -e "$work/$patch" ]] || { echo "Duplicate extra predecessor" >&2; exit 1; }
+      cp "$extra" "$work/$patch"
+      python3 scripts/update/manifest.py payload "$version" "$RESOURCE_VERSION_CODE" pck "$BASE_VERSION" \
+        "$base_url/$tag/$patch" "$work/$patch" "$work/extra-$from.json"
+      jq -c --arg from "$from" '.updates[0].from = $from' "$work/extra-$from.json" > "$work/extra-from-$from.json"
+      entries+=("$work/extra-from-$from.json")
+      names+=("$patch")
+    done
+    shopt -u nullglob
+  fi
   jq -cs '{format:1,updates:map(.updates)|add}' "${entries[@]}" > "$work/payload.json"
   names+=(resources.pck)
 else
@@ -134,7 +150,8 @@ if [[ "$tag" != V0.2.1-r2 ]]; then
   public_download "https://github.com/$repo/releases/latest/download/update.json" -o "$work/latest.json"
   cmp "$work/update.json" "$work/latest.json"
 fi
-download_url=$(jq -r '.updates[0].url' "$work/payload.json")
-partial_status=$(public_download --range 0-31 -o "$work/partial" -w '%{http_code}' "$download_url")
-[[ "$partial_status" == 206 && "$(wc -c < "$work/partial")" == 32 ]]
+while IFS= read -r download_url; do
+  partial_status=$(public_download --range 0-31 -o "$work/partial" -w '%{http_code}' "$download_url")
+  [[ "$partial_status" == 206 && "$(wc -c < "$work/partial")" == 32 ]]
+done < <(jq -r 'if any(.updates[];.kind=="pck") then .updates[]|select(.kind=="pck")|.url else .updates[0].url end' "$work/payload.json")
 echo "公开 HTTPS 渠道验证通过，支持分段下载。"

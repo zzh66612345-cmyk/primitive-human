@@ -2,6 +2,7 @@ extends Control
 
 const VisualTheme := preload("res://src/ui/theme.gd")
 const Modal := preload("res://src/ui/modal.gd")
+const UpdateTransport := preload("res://src/ui/update_transport.gd")
 const Catalog := preload("res://src/map/map_catalog.gd")
 const MapSelection := preload("res://src/ui/map_selection.gd")
 const MapPage := preload("res://src/map/map_page.gd")
@@ -88,6 +89,7 @@ func _ready() -> void:
 	modal = Modal.new()
 	add_child(modal)
 	Updates.changed.connect(_refresh_update)
+	_install_update_transport()
 	boot_ready = true
 
 func _process(delta: float) -> void:
@@ -212,13 +214,30 @@ func _update_action() -> void:
 		modal.show_progress("下载 " + Updates.offer.version, "正在准备下载…", Updates.cancel_download)
 		Updates.download_update()
 
+func _install_update_transport() -> void:
+	# Updates is an APK autoload, already alive before PCK mounting. Swap
+	# its transport only when idle, leaving signature/state/rollback intact.
+	if Updates.phase != Updates.Phase.IDLE or not is_instance_valid(Updates._transport):
+		return
+	if Updates._transport.get_script() == UpdateTransport:
+		return
+	var prior:Node=Updates._transport
+	var replacement:=UpdateTransport.new()
+	Updates.add_child(replacement)
+	Updates._transport=replacement
+	prior.queue_free()
+	Updates._trace("INFO", "更新传输", "已启用自动重试与分段恢复")
+
 func _refresh_update_modal() -> void:
 	if not _interactive_download:
 		if is_instance_valid(modal) and modal.visible and Updates.phase == Updates.Phase.RESTART and modal.heading.text == "资源更新已下载":
 			modal.body.text = Updates.message
 		return
 	if Updates.phase == Updates.Phase.DOWNLOADING:
-		modal.set_progress(Updates.percent, "%.1f%%\n%s" % [Updates.percent, Updates.message])
+		var progress_text: String="%.1f%%\n%s" % [Updates.percent, Updates.message]
+		var status:Variant=Updates._transport.get("retry_label")
+		if status is String and not status.is_empty():progress_text+="\n"+status
+		modal.set_progress(Updates.percent, progress_text)
 		return
 	_interactive_download = false
 	match Updates.phase:
@@ -235,6 +254,7 @@ func _refresh_update_modal() -> void:
 			_show_notice("下载状态", Updates.message)
 
 func _refresh_update() -> void:
+	_install_update_transport()
 	_refresh_update_modal()
 	if not is_instance_valid(version_label) or not version_label.is_inside_tree():
 		return
@@ -247,11 +267,11 @@ func _refresh_update() -> void:
 	latest_label.text = "最新版本  %s" % latest
 	details_label.text = ""
 	if not update.is_empty():
-		var type_name := "资源更新" if update.kind == "pck" else "完整 APK"
+		var type_name := ("增量资源" if not str(update.get("from", "")).is_empty() else "累计资源") if update.kind == "pck" else "完整 APK"
 		details_label.text = "%s · %s · %s\n%s" % [update.version, type_name, String.humanize_size(update.size), update.notes]
 	check_button.disabled = Updates.phase in [Updates.Phase.CHECKING, Updates.Phase.DOWNLOADING, Updates.Phase.RESTART, Updates.Phase.INSTALL]
 	download_button.visible = not update.is_empty() and Updates.phase != Updates.Phase.DOWNLOADING
-	download_button.text = "重启游戏" if Updates.phase == Updates.Phase.RESTART else ("重试安装" if Updates.phase == Updates.Phase.INSTALL else ("下载差量资源" if update.get("kind") == "pck" else "下载完整APK"))
+	download_button.text = "重启游戏" if Updates.phase == Updates.Phase.RESTART else ("重试安装" if Updates.phase == Updates.Phase.INSTALL else (("下载增量资源" if not str(update.get("from", "")).is_empty() else "下载累计资源") if update.get("kind") == "pck" else "下载完整APK"))
 	cancel_button.visible = Updates.phase in [Updates.Phase.DOWNLOADING, Updates.Phase.RESTART]
 	cancel_button.text = "退出并手动重启" if Updates.phase == Updates.Phase.RESTART else "取消下载"
 	progress_bar.visible = Updates.phase == Updates.Phase.DOWNLOADING
