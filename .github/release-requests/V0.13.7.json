@@ -1,0 +1,13 @@
+{
+  "version": "V0.13.7",
+  "previous": "V0.13.6",
+  "approval": "publish-v0137-motion-fix",
+  "source_candidate_commit": "8d95dfab9b9d15f4e307bc13631e4184691f00ae",
+  "source_candidate_run": 50374883389,
+  "artifact_id": 17261846674,
+  "artifact_sha256": "aae3ee53438012874c485306f11a4c678a7049a36b9b8890709b1b942829248f",
+  "android_device_qa": "not_performed",
+  "close_visual_commit": "3c762cf8948eea875b2ee92640d67c76839219f9",
+  "close_visual_run": 50376625624,
+  "close_visual_review": "inspected"
+}
