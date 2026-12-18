@@ -888,6 +888,7 @@ func _restore_game()->void:
 			dialog.show_message("读取存档","存档生态数据与当前地图不匹配，已保留原存档。","确定")
 			return
 	eco.records=resume_data.records.duplicate(true)
+	eco.reset_visuals()
 	eco.set_day(float(resume_data.day))
 	eco.speed=float(resume_data.speed)
 	controller.set_pose(resume_data.centre,resume_data.distance,resume_data.yaw,resume_data.pitch)

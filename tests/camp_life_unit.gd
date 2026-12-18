@@ -73,7 +73,7 @@ func _run()->void:
 		for s in orig.get_surface_count():
 			check(orig.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]==body.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX],"original vertices "+a.sex+" "+str(s))
 			check(orig.surface_get_material(s)==body.mesh.surface_get_material(s),"original material "+a.sex+" "+str(s))
-		check(a.skeleton.get_bone_count()==17,"17 bones "+a.sex)
+		check(a.skeleton.get_bone_count()==23,"23 bones including cloth and finger guides "+a.sex)
 		check(body.skin!=null and body.get_node_or_null(body.skeleton)!=null,"skin and skeleton resolve "+a.sex)
 	for i in 30:
 		camp.tick(0.05)
@@ -108,6 +108,10 @@ func _run()->void:
 	check(safe,"no fire crossing or outside navigation radius")
 	check(camp.deliveries>0 and seen.has("pickup") and seen.has("to_drop") and seen.has("drop"),"real finite pickup carry delivery cycle")
 	check(camp.deliveries<=camp.jobs.size(),"no duplicate or infinite spawned logs")
+	print("GRIP_METRICS samples=",camp.grip_samples," max_error_m=",camp.grip_error_max," rejected=",camp.rejected_grasps," deliveries=",camp.deliveries)
+	check(camp.grip_samples>100,"many held wood contact frames")
+	check(camp.grip_error_max<0.040,"both hands remain within 4cm of wood grip surface")
+
 	var fire_before:float=camp.fire_strength
 	stream.ecosystem.weather=2
 	for j in 120: camp.tick(0.05)

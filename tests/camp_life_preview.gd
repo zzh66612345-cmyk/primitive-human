@@ -14,6 +14,15 @@ func _capture(page:Control,name:String)->void:
 	await RenderingServer.frame_post_draw
 	var img:Image=page.world_view.get_texture().get_image()
 	check(img!=null and not img.is_empty() and img.save_png(capture_dir.path_join(name+".png"))==OK,"capture "+name)
+func _focus_capture(page:Control,target:Vector2,name:String,zoom:float=4.5)->void:
+	if DisplayServer.get_name()=="headless" or capture_dir.is_empty():return
+	page.controller.set_pose(target,zoom,0.85,deg_to_rad(23.0))
+	for frame in 12:
+		page.controller.update(0.10,page.size.y)
+		page.stream.focus=Vector3(target.x,page.controller.ground_elevation,target.y)
+		await process_frame
+	await _capture(page,name)
+
 func _run()->void:
 	root.size=Vector2i(1536,698)
 	var menu:=load("res://src/ui/menu.tscn").instantiate() as Control
@@ -49,7 +58,7 @@ func _run()->void:
 		for surface in original.get_surface_count():
 			check(original.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]==model.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX],"adult exact vertices "+a.sex+" "+str(surface))
 			check(original.surface_get_material(surface)==model.mesh.surface_get_material(surface),"adult source material "+str(surface))
-		check(a.skeleton.get_bone_count()==17 and model.skin!=null,"actual rig "+a.sex)
+		check(a.skeleton.get_bone_count()==23 and model.skin!=null,"actual rig "+a.sex)
 		check(absf(model.mesh.get_aabb().size.y*model.scale.y-float(Person.HEIGHTS[a.sex][a.stage]))<0.005,"adult metric height "+a.sex)
 	for i in 30:
 		camp.tick(0.05)
@@ -83,11 +92,21 @@ func _run()->void:
 	var states:={}
 	var safe:=true
 	var min_separation:=INF
+	var captures:Dictionary={}
 	for step in 2200:
 		camp.tick(0.05)
 		for i in camp.actors.size():
 			var a:Dictionary=camp.actors[i]
 			states[a.state]=true
+			if not captures.has("walk") and a.state=="walk" and float(a.walk)>0.8:
+				captures.walk=true
+				await _focus_capture(page,a.point,"motion-walk",3.8)
+			if not captures.has("pickup") and a.state=="pickup" and float(a.bend)>0.95:
+				captures.pickup=true
+				await _focus_capture(page,a.point,"motion-pickup",3.8)
+			if not captures.has("carry") and a.state=="to_drop" and a.job>=0 and camp.jobs[a.job].held and float(a.walk)>0.5:
+				captures.carry=true
+				await _focus_capture(page,a.point,"motion-carry",3.8)
 			var p:Vector2=a.point
 			var id:int=a.body.get_instance_id()
 			max_move[id]=maxf(max_move[id],p.distance_to(starts[id]))
@@ -101,6 +120,9 @@ func _run()->void:
 	for id in max_move:
 		check(float(max_move[id])>0.55,"individual autonomously moves "+str(id))
 	check(camp.deliveries>0,"firewood actually transported to stockpile")
+	check(camp.grip_samples>100 and camp.grip_error_max<0.055,"actual map two-hand contact remains within 5.5cm")
+	check(captures.has("walk") and captures.has("pickup") and captures.has("carry"),"walk crouch and carry evidence")
+	print("LIVE_GRIP samples=",camp.grip_samples," max_error_m=",camp.grip_error_max," rejected=",camp.rejected_grasps)
 	page.controller.set_pose(camp.anchor,24.0,0.15,deg_to_rad(36.0))
 	for i in 10:
 		page.controller.update(0.05,page.size.y)
@@ -119,6 +141,11 @@ func _run()->void:
 		for visual in eco.rendered_instances[kind]:
 			valid=valid and int(visual.stage)==eco.age_stage(eco.records[kind][visual.index])
 		check(valid and eco.visible_mesh_count(kind)>0,"live reviewed mesh and age binding "+kind)
+	var cow_target:Vector3=eco.nearest("cow",camp.anchor)
+	if cow_target.is_finite():
+		eco.camera_eye=cow_target+Vector3(0,3,0)
+		eco.advance(0.2,cow_target,3)
+		await _focus_capture(page,Vector2(cow_target.x,cow_target.z),"motion-live-cow",6.0)
 	camp.set_demo(false)
 	await process_frame
 	check(camp.actors.size()==2,"age preview removes only temporary four")

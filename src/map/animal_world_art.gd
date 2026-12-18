@@ -6,6 +6,32 @@ const Scale:=preload("res://src/map/world_scale.gd")
 const MOTION:=preload("res://src/map/shaders/animal_world.gdshader")
 const AGE_SCALES:=[0.56,1.0,0.91]
 const STRIDES:={"cow":0.95,"sheep":0.57,"pig":0.49,"wolf":0.85,"dog":0.66,"rabbit":0.43,"fish":0.26}
+# The reviewed meshes all face +Z. These metric pivots are measured from their
+# actual foot/leg profiles (ear and horn height is not leg length).
+const LEG_TOP:={"cow":0.67,"sheep":0.40,"pig":0.31,"wolf":0.39,"dog":0.32,"rabbit":0.16,"fish":0.0}
+const LEG_DIVIDER:={"cow":-0.32,"sheep":-0.13,"pig":-0.20,"wolf":0.06,"dog":-0.10,"rabbit":0.0,"fish":0.0}
+const STANCE:=0.68
+
+static func foot_cycle(phase:float,stride:float,lift:float)->Vector2:
+	var t:=fposmod(phase,1.0)
+	var span:=stride*STANCE
+	if t<STANCE:return Vector2(lerpf(span*0.5,-span*0.5,t/STANCE),0)
+	var u:float=(t-STANCE)/(1.0-STANCE)
+	return Vector2(lerpf(-span*0.5,span*0.5,smoothstep(0,1,u)),sin(PI*u)*lift)
+
+static func step_presentation(state:Dictionary,delta:float,stride:float)->float:
+	var before:Vector3=state.position
+	state.elapsed=minf(float(state.elapsed)+maxf(delta,0.0),float(state.duration))
+	var alpha:=clampf(float(state.elapsed)/maxf(float(state.duration),0.001),0.0,1.0)
+	state.position=(state.from as Vector3).lerp(state.target,alpha)
+	state.heading=lerp_angle(float(state.from_heading),float(state.target_heading),alpha)
+	var after:Vector3=state.position
+	var distance:=Vector2(after.x-before.x,after.z-before.z).length()
+	state.phase=fposmod(float(state.phase)+distance/maxf(stride*float(state.scale),0.02),1.0)
+	var move:=1.0 if distance/maxf(delta,0.00001)>0.025 else 0.0
+	state.weight=move_toward(float(state.weight),move,maxf(delta,0.0)*5.0)
+	return distance
+
 var meshes:Dictionary={}
 var sources:Dictionary={}
 
@@ -43,6 +69,8 @@ func _material(source:Material,kind:String,stage:int,height:float,length:float)-
 	m.set_shader_parameter("height_m",height)
 	m.set_shader_parameter("length_m",length)
 	m.set_shader_parameter("stride_m",STRIDES[kind])
+	m.set_shader_parameter("leg_top",float(LEG_TOP[kind])*(0.90 if stage==0 else 1.0))
+	m.set_shader_parameter("leg_divider",LEG_DIVIDER[kind])
 	m.set_shader_parameter("age_stage",stage)
 	if source is StandardMaterial3D:
 		m.set_shader_parameter("base_color",source.albedo_color)

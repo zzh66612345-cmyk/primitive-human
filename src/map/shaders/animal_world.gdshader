@@ -16,27 +16,43 @@ uniform int gait = 0;
 uniform float height_m = 1.0;
 uniform float length_m = 1.0;
 uniform float stride_m = 0.5;
+uniform float leg_top = 0.4;
+uniform float leg_divider = 0.0;
 varying vec3 local_pos;
+// Phase is integrated from actual interpolated travel distance, not TIME
+// multiplied by changing speed. Positive Z is forward on every source mesh.
+vec2 foot_cycle(float phase, float stride, float lift) {
+    float t = fract(phase);
+    float span = stride * 0.68;
+    if (t < 0.68) {
+        return vec2(mix(span*0.5,-span*0.5,t/0.68),0.0);
+    }
+    float u = (t-0.68)/0.32;
+    return vec2(mix(-span*0.5,span*0.5,smoothstep(0.0,1.0,u)),sin(3.14159265*u)*lift);
+}
 void vertex() {
     local_pos = VERTEX;
-    float pace = max(0.0, INSTANCE_CUSTOM.y);
-    float moving = smoothstep(0.02,0.18,pace);
-    float cycle = TIME * 6.2831853 * pace / max(stride_m,0.1) + INSTANCE_CUSTOM.x * 6.2831853;
+    float phase = INSTANCE_CUSTOM.x;
+    float moving = clamp(INSTANCE_CUSTOM.y,0.0,1.0);
     if (gait == 2) {
         float tail = smoothstep(0.05,0.50,-VERTEX.z/max(length_m,0.01));
-        VERTEX.x += sin(cycle*1.7-VERTEX.z*14.0) * tail * length_m * 0.12 * moving;
-        VERTEX.y += sin(cycle*0.45) * length_m * 0.025;
+        VERTEX.x += sin(phase*6.2831853-VERTEX.z*14.0)*tail*length_m*0.10*moving;
     } else if (gait == 1) {
-        float hop = max(0.0,sin(cycle));
-        VERTEX.y += hop * hop * height_m * 0.19 * moving;
-        VERTEX.z *= 1.0 + 0.065*sin(cycle) * moving;
+        float hop = max(0.0,sin(phase*6.2831853));
+        float leg = 1.0-smoothstep(0.025,leg_top,VERTEX.y);
+        vec2 step = foot_cycle(phase+(VERTEX.z>leg_divider?0.55:0.0),stride_m*0.75,leg_top*0.16);
+        VERTEX.z += step.x*leg*moving;
+        VERTEX.y += step.y*leg*moving+hop*hop*height_m*0.10*moving;
     } else {
-        float leg = 1.0-smoothstep(height_m*0.12,height_m*0.43,VERTEX.y);
-        float diagonal = VERTEX.x * VERTEX.z > 0.0 ? 0.0 : 3.14159265;
-        float t = cycle+diagonal;
-        VERTEX.z += cos(t)*stride_m*0.21*leg*moving;
-        VERTEX.y += max(0.0,sin(t))*height_m*0.10*leg*moving;
-        VERTEX.y += 0.009*sin(cycle*2.0)*height_m*moving*smoothstep(height_m*0.4,height_m,VERTEX.y);
+        float leg = 1.0-smoothstep(0.02,leg_top,VERTEX.y);
+        bool front = VERTEX.z > leg_divider;
+        bool right = VERTEX.x > 0.0;
+        // Four-beat walk. Each hoof is planted through 68% of its cycle,
+        // travelling backwards relative to the ground in the stance phase.
+        float offset = (front ? 0.0 : 0.75) + (right ? 0.5 : 0.0);
+        vec2 step = foot_cycle(phase+offset,stride_m,leg_top*0.18);
+        VERTEX.z += step.x*leg*moving;
+        VERTEX.y += step.y*leg*moving;
     }
 }
 void fragment() {

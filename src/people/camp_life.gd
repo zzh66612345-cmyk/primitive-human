@@ -19,6 +19,9 @@ var jobs:Array[Dictionary]=[]
 var fire_strength:=1.0
 var deliveries:=0
 var replans:=0
+var grip_error_max:=0.0
+var grip_samples:=0
+var rejected_grasps:=0
 var _label_age:=0.0
 var demo:=false
 var age:=0.0
@@ -211,7 +214,7 @@ func _add_actor(body:MeshInstance3D,sex:String,stage:String,slot:int,spawn_point
 	var a:={"body":body,"skeleton":ske,"sex":sex,"stage":stage,"point":point,
 		"target":point,"slot":slot,"goal_slot":-1,"depart_slot":-1,"state":"idle" if slot<0 else ("sit" if slot%2==0 else "stand"),
 		"timer":rng.randf_range(3.3,7.3),"phase":0.0,"walk":0.0,"sit":0.0,"blocked":0.0,
-		"path":PackedVector2Array(),"waypoint":0,"velocity":Vector2.ZERO,"action":0.0,"job":-1,"bend":0.0,"carry":0.0,
+		"path":PackedVector2Array(),"waypoint":0,"velocity":Vector2.ZERO,"action":0.0,"job":-1,"bend":0.0,"carry":0.0,"grip_wait":0.0,"face_goal":body.rotation.y,
 		"look":rng.randf_range(-0.65,0.65),"id":body.get_instance_id()}
 	actors.append(a)
 	_ground_actor(a)
@@ -354,22 +357,28 @@ func _make_jobs()->void:
 		node.name="Firewood"+str(i)
 		add_child(node)
 		_log(node,Vector3.ZERO,0.36,0.043,float(i),Color("#6e5137"))
-		var job:={"node":node,"source":source,"dest":dest,"owner":-1,"held":false,"done":false}
+		var direction:Vector2=source-anchor
+		var job:={"node":node,"source":source,"dest":dest,"owner":-1,"held":false,"done":false,"ground_yaw":atan2(direction.x,direction.y)}
 		jobs.append(job)
 		_place_job(job,source)
 
 func _place_job(job:Dictionary,p:Vector2)->void:
 	var node:Node3D=job.node
 	node.position=Vector3(p.x,stream.ground_at_rendered(p.x,p.y)+0.055,p.y)
-	node.rotation=Vector3.ZERO
+	node.rotation=Vector3(0,float(job.ground_yaw),0)
 
-func _approach(i:int,p:Vector2,state:String)->bool:
-	var from:Vector2=actors[i].point
-	var dir:Vector2=(from-p).normalized()
+func _approach(i:int,p:Vector2,state:String,ground_yaw:float=INF)->bool:
+	var start:Vector2=actors[i].point
+	var dir:Vector2=(start-p).normalized()
 	if dir.length_squared()<0.001:
 		dir=Vector2.RIGHT
-	for offset:float in [0.0,0.65,-0.65,1.3,-1.3,PI]:
-		var goal:=p+dir.rotated(offset)*0.48
+	if is_finite(ground_yaw):
+		var normal:=Vector2(sin(ground_yaw),cos(ground_yaw))
+		if normal.dot(dir)<0.0:normal=-normal
+		dir=normal
+	var reach:=0.37 if actors[i].stage=="youth" else 0.40
+	for offset:float in [0.0,0.30,-0.30,PI,PI+0.30,PI-0.30,0.75,-0.75]:
+		var goal:=p+dir.rotated(offset)*reach
 		if _plan(i,goal,state):
 			return true
 	return false
@@ -382,7 +391,7 @@ func _assign_work(i:int)->bool:
 		var job:Dictionary=jobs[j]
 		if job.done or job.owner!=-1:
 			continue
-		if _approach(i,job.source,"to_pickup"):
+		if _approach(i,job.source,"to_pickup",float(job.ground_yaw)):
 			job.owner=a.id
 			a.job=j
 			return true
@@ -419,6 +428,14 @@ func _ground_actor(a:Dictionary)->void:
 		var sample:Vector2=p+(off as Vector2).rotated(-body.rotation.y)
 		ground=maxf(ground,stream.ground_at_rendered(sample.x,sample.y))
 	body.position=Vector3(p.x,ground-body.mesh.get_aabb().position.y*body.scale.y,p.y)
+	# The smaller characters cannot use the adult pelvis height on the same
+	# 40cm seat. Raise them to the seat top instead of embedding their hips.
+	if float(a.sit)>0.001 and int(a.slot)>=0 and int(a.slot)%2==0:
+		var ske:Skeleton3D=a.skeleton
+		ske.force_update_all_bone_transforms()
+		var hip_y:float=(ske.global_transform*ske.get_bone_global_pose(0).origin).y
+		var seat_hip:float=ground+0.40+float(Person.HEIGHTS[a.sex][a.stage])*0.073
+		body.position.y+=maxf(0.0,seat_hip-hip_y)*smoothstep(0.0,1.0,float(a.sit))
 
 func snap_ground()->void:
 	for a in actors:
@@ -442,6 +459,7 @@ func _arrive(i:int)->void:
 	elif next=="to_pickup" or next=="to_drop":
 		a.state="pickup" if next=="to_pickup" else "drop"
 		a.action=0.0
+		a.grip_wait=0.0
 	else:
 		a.state="idle"
 		a.timer=rng.randf_range(1.0,3.3)
@@ -462,6 +480,11 @@ func _move_actor(i:int,dt:float)->Vector2:
 	if n==path.size()-1 and vector.length()<0.065 and _safe(path[n],i,a.goal_slot):
 		a.point=path[n]
 		_arrive(i)
+		return path[n]-current
+	a.face_goal=atan2(vector.x,vector.y)
+	var body:MeshInstance3D=a.body
+	if absf(angle_difference(body.rotation.y,float(a.face_goal)))>deg_to_rad(48.0):
+		a.velocity=Vector2.ZERO
 		return Vector2.ZERO
 	var speed:float=0.78 if a.stage=="elder" else (1.28 if a.stage=="youth" else 1.12)
 	if a.job>=0 and jobs[a.job].held:
@@ -482,10 +505,11 @@ func _move_actor(i:int,dt:float)->Vector2:
 		# same travel target and persistent path instead of oscillating.
 		for angle:float in [0.65,-0.65,1.15,-1.15,1.57,-1.57]:
 			var alt:=step.rotated(angle)*0.8
-			if alt.dot(vector)>-0.001 and nav.segment_clear(current,current+alt,others,a.goal_slot,a.depart_slot):
+			if alt.dot(vector)>0.0 and absf(angle_difference(body.rotation.y,atan2(alt.x,alt.y)))<deg_to_rad(58.0) and nav.segment_clear(current,current+alt,others,a.goal_slot,a.depart_slot):
 				moved=alt
 				break
 	a.point=current+moved
+	if moved.length_squared()>0.000001:a.face_goal=atan2(moved.x,moved.y)
 	a.velocity=moved/maxf(dt,0.001)
 	if int(a.depart_slot)>=0 and (a.point as Vector2).distance_to(slots[int(a.depart_slot)])>0.95:
 		a.depart_slot=-1
@@ -510,6 +534,10 @@ func _move_actor(i:int,dt:float)->Vector2:
 			a.velocity=Vector2.ZERO
 	return moved
 
+const WORK_SECONDS:=2.6
+const LOG_RADIUS:=0.043
+const GRIP_SPAN:=0.105
+
 func _work_action(i:int,dt:float)->void:
 	var a:Dictionary=actors[i]
 	var j:int=a.job
@@ -518,29 +546,119 @@ func _work_action(i:int,dt:float)->void:
 		a.timer=1.0
 		return
 	var job:Dictionary=jobs[j]
-	a.action=float(a.action)+dt
-	var t:float=clampf(float(a.action)/1.65,0.0,1.0)
-	a.bend=sin(t*PI)
-	if t>=0.5:
-		if a.state=="pickup" and not job.held:
+	var waiting:bool=(a.state=="pickup" and not job.held) or (a.state=="drop" and job.held)
+	a.action=minf(float(a.action)+dt,WORK_SECONDS*(0.50 if waiting else 1.0))
+	if waiting and float(a.action)>=WORK_SECONDS*0.50:
+		a.grip_wait=float(a.grip_wait)+dt
+	var t:float=float(a.action)/WORK_SECONDS
+	a.bend=smoothstep(0.02,0.45,t)*(1.0-smoothstep(0.55,0.98,t))
+
+func _carry_centre(body:MeshInstance3D)->Vector3:
+	var b:=body.mesh.get_aabb()
+	return body.global_transform*Vector3(0,b.position.y+b.size.y*0.60,b.size.y*0.205)
+
+func _ground_centre(p:Vector2)->Vector3:
+	return Vector3(p.x,stream.ground_at_rendered(p.x,p.y)+0.055,p.y)
+
+func _grip_axis(yaw:float,body_yaw:float)->Vector3:
+	var axis:=Vector3(cos(yaw),0,-sin(yaw))
+	if axis.dot(Vector3(cos(body_yaw),0,-sin(body_yaw)))<0.0:axis=-axis
+	return axis
+
+func _minimum_log_y(a:Dictionary,centre:Vector3,axis:Vector3)->float:
+	var ske:Skeleton3D=a.skeleton
+	ske.force_update_all_bone_transforms()
+	var scale_f:float=(a.body as Node3D).scale.x
+	var result:float=-INF
+	for side in 2:
+		var arm:=8 if side==0 else 14
+		var shoulder:Vector3=ske.global_transform*ske.get_bone_global_pose(arm).origin
+		var target:=centre+axis*GRIP_SPAN*(-1.0 if side==0 else 1.0)
+		var offset:Vector3=ske.global_transform.basis*(Person.grip_basis(side)*Person.palm_offset(ske))
+		var wrist:=target-offset
+		var reach:float=(ske.get_bone_rest(arm+1).origin.length()+ske.get_bone_rest(arm+2).origin.length())*scale_f-0.009
+		var flat:=Vector2(wrist.x-shoulder.x,wrist.z-shoulder.z).length()
+		var minimum:=shoulder.y-sqrt(maxf(0.0001,reach*reach-flat*flat))+offset.y-LOG_RADIUS
+		result=maxf(result,minimum)
+	return result
+
+func _apply_grip(a:Dictionary,centre:Vector3,yaw:float,amount:float)->float:
+	var body:MeshInstance3D=a.body
+	var ske:Skeleton3D=a.skeleton
+	var axis:=_grip_axis(yaw,body.rotation.y)
+	var err:=0.0
+	for side in 2:
+		var target:=centre+axis*GRIP_SPAN*(-1.0 if side==0 else 1.0)+Vector3.UP*LOG_RADIUS
+		err=maxf(err,Person.reach_hand(ske,side,target,amount))
+	return err
+
+func _animate_job(i:int)->void:
+	var a:Dictionary=actors[i]
+	if int(a.job)<0:return
+	var job:Dictionary=jobs[int(a.job)]
+	var body:MeshInstance3D=a.body
+	var node:Node3D=job.node
+	var carry:=_carry_centre(body)
+	var yaw:=body.rotation.y
+	var centre:=carry
+	var amount:=1.0
+	var working:bool=a.state in ["pickup","drop"]
+	var t:float=clampf(float(a.action)/WORK_SECONDS,0.0,1.0)
+	if working:
+		var pick:bool=a.state=="pickup"
+		var location:Vector2=job.source if pick else job.dest
+		var ground:=_ground_centre(location)
+		var ground_yaw:float=float(job.ground_yaw) if pick else body.rotation.y
+		var blend:float=smoothstep(0.50,0.98,t) if pick else (1.0-smoothstep(0.02,0.50,t))
+		centre=ground.lerp(carry,blend)
+		yaw=lerp_angle(ground_yaw,body.rotation.y,blend)
+		amount=smoothstep(0.16,0.43,t) if pick else (1.0-smoothstep(0.60,0.88,t))
+		if pick and not job.held:
+			centre=ground
+			yaw=ground_yaw
+		elif not pick and not job.held:
+			centre=ground
+			yaw=float(job.ground_yaw)
+		elif job.held:
+			# A continuous reachable lift trajectory: do not make the arms chase a
+			# separately animated prop, and never move the log before contact.
+			centre.y=maxf(centre.y,_minimum_log_y(a,centre,_grip_axis(yaw,body.rotation.y)))
+		var err:=_apply_grip(a,centre,yaw,amount)
+		if t>=0.49 and pick and not job.held and err<=0.042:
 			job.held=true
-		elif a.state=="drop" and job.held:
+		if t>=0.49 and not pick and job.held and centre.distance_to(ground)<=0.045 and err<=0.042:
 			job.held=false
 			job.done=true
 			job.owner=-1
+			job.ground_yaw=yaw
 			_place_job(job,job.dest)
 			deliveries+=1
-	if t>=1.0:
-		a.bend=0.0
-		if a.state=="pickup":
-			if not _approach(i,job.dest,"to_drop"):
-				_release_job(a)
-				a.state="idle"
-				a.timer=1.0
-		else:
-			a.job=-1
+		if float(a.grip_wait)>1.2:
+			rejected_grasps+=1
+			_release_job(a)
+			a.state="idle"
+			a.timer=1.0
+			a.bend=0.0
+			return
+		if job.held:
+			node.global_position=centre
+			node.rotation=Vector3(0,yaw,0)
+			if amount>0.98:
+				grip_samples+=1
+				grip_error_max=maxf(grip_error_max,err)
+		if t>=1.0:
+			a.bend=0.0
+			if pick and job.held and _approach(i,job.dest,"to_drop"):
+				return
+			_release_job(a)
 			a.state="idle"
 			a.timer=1.5
+	elif job.held:
+		var err:=_apply_grip(a,carry,yaw,1.0)
+		node.global_position=carry
+		node.rotation=Vector3(0,yaw,0)
+		grip_samples+=1
+		grip_error_max=maxf(grip_error_max,err)
 
 func _weather(dt:float)->void:
 	var eco:Variant=stream.get("ecosystem")
@@ -582,6 +700,7 @@ func tick(delta:float)->void:
 				_choose_walk(i)
 		elif a.state in ["walk","gather","to_pickup","to_drop"]:
 			var moved:=_move_actor(i,dt)
+			heading=float(a.face_goal)
 			if moved.length()>0.001:
 				heading=atan2(moved.x,moved.y)
 				desired_walk=clampf(moved.length()/maxf(dt,0.001)/(0.78 if a.stage=="elder" else 1.12),0.0,1.0)
@@ -596,17 +715,10 @@ func tick(delta:float)->void:
 		a.sit=move_toward(float(a.sit),desired_sit,dt*1.25)
 		var carrying:bool=a.job>=0 and jobs[int(a.job)].held
 		a.carry=move_toward(float(a.carry),1.0 if carrying else 0.0,dt*3.0)
-		body.rotation.y=lerp_angle(body.rotation.y,heading,1.0-exp(-dt*5.5))
+		body.rotation.y=rotate_toward(body.rotation.y,heading,dt*3.7)
 		Person.pose(a.skeleton,float(a.phase),float(a.walk),float(a.sit),a.stage,age+float(i),float(a.bend),float(a.carry))
 		_ground_actor(a)
-		if carrying:
-			var j:Dictionary=jobs[int(a.job)]
-			var ske:Skeleton3D=a.skeleton
-			ske.force_update_all_bone_transforms()
-			var grip:Transform3D=ske.global_transform*ske.get_bone_global_pose(16)
-			var node:Node3D=j.node
-			node.global_position=grip.origin+grip.basis*Vector3(0,-0.055,0.035)
-			node.rotation=Vector3(0,body.rotation.y+PI*0.5,0)
+		_animate_job(i)
 		var label:=body.get_node_or_null("AgeLabel") as Label3D
 		if label!=null:
 			label.position.y=body.mesh.get_aabb().end.y+0.13-float(a.sit)*0.19+float(i%3)*0.045

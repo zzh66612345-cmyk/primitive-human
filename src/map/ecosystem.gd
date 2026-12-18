@@ -30,6 +30,10 @@ var animal_art:=AnimalArt.new()
 var animal_batches:Dictionary={}
 var rendered_instances:Dictionary={}
 var camera_eye:=Vector3.INF
+var visual_motion:Dictionary={}
+var avoid_turn:Dictionary={}
+var _visual_interval:=0.20
+var _distant_interval:=1.25
 var material := StandardMaterial3D.new()
 var day := 0.0
 var speed := 1.0
@@ -57,6 +61,8 @@ func start(data: RefCounted) -> void:
 	world = data
 	_build_solid_cells()
 	_animal_cells.clear()
+	visual_motion.clear()
+	avoid_turn.clear()
 	_rng.seed = int(world.map_seed) ^ 381721
 	var river: Dictionary = world.river(80.0)
 	_start = Vector2(river.x - 65.0, 80.0)
@@ -291,17 +297,28 @@ func advance(delta: float, focus_position: Vector3, tier: int, workload := 0) ->
 	_quality = tier
 	day += delta * speed / DAY_SECONDS
 	var changed := _refresh_climate()
+	# Simulation remains a bounded fixed-rate collision pass; presentation
+	# interpolates every rendered frame, including between simulation ticks.
+	_animate_animals(delta)
 	_render_age += delta
 	_distant_age += delta
 	_simulation_reach = 425.0 - workload * 52.0
-	if _render_age >= 0.20 + workload * 0.06:
-		_move_animals(minf(_render_age, 1.0) * speed, true)
-		_render_age = 0.0
+	_visual_interval=0.20+workload*0.06
+	_distant_interval=1.25+workload*0.4
+	if _distant_age>=_distant_interval:
+		_move_animals(minf(_distant_age,3.0)*speed,false)
+		_distant_age=fposmod(_distant_age,_distant_interval)
+	if _render_age>=_visual_interval:
+		_move_animals(minf(floorf(_render_age/_visual_interval)*_visual_interval,1.0)*speed,true)
+		_render_age=fposmod(_render_age,_visual_interval)
 		_render()
-	if _distant_age >= 1.25 + workload * 0.4:
-		_move_animals(_distant_age * speed, false)
-		_distant_age = 0.0
 	return changed
+
+func reset_visuals()->void:
+	visual_motion.clear()
+	avoid_turn.clear()
+	rendered_instances.clear()
+
 
 func _refresh_climate(force := false) -> bool:
 	var next := mini(3, floori(fposmod(day, _year_days()) / DAYS_PER_SEASON))
@@ -433,24 +450,36 @@ func _move_animals(dt: float, nearby: bool) -> void:
 			var heading:float=group_heading+sin(float(item.phase)+day*7.0)*0.35
 			if toward.length()>8.0:
 				heading=atan2(toward.x,toward.y)
-			heading=lerp_angle(float(item.heading),heading,clampf(dt*0.8,0.0,0.8))
+			var old_heading:float=item.heading
+			var turn_limit:=clampf(dt*1.8,0.04,0.48)
+			var key:="%s:%d"%[kind,int(item.id)]
+			var turn:Dictionary=avoid_turn.get(key,{})
+			if not turn.is_empty():
+				heading=float(turn.heading)
+				turn.left=float(turn.left)-dt
+				if turn.left<=0.0:avoid_turn.erase(key)
+			heading=rotate_toward(old_heading,heading,turn_limit)
 			var age_pace:float=[0.72,1.0,0.65][age_stage(item)]
 			var length:=minf(dt*pace*factor*age_pace,4.0)
 			var q:=Vector3.INF
 			var chosen:=heading
-			# Try a small detour instead of entering another body, rock or tree.
-			for offset in [0.0,0.65,-0.65,1.35,-1.35,PI]:
-				chosen=heading+float(offset)
+			# No instantaneous 180-degree reversal. If the route is blocked,
+			# turn gradually in place, then resume forward progress.
+			for offset in [0.0,0.16,-0.16,0.32,-0.32]:
+				chosen=rotate_toward(old_heading,heading+float(offset),turn_limit)
 				q=_walk_candidate(kind,item,chosen,length)
 				if q!=Vector3.INF:
 					break
 			if q==Vector3.INF:
-				item.heading=heading+0.8
+				var side:float=1.0 if int(item.id)%2==0 else -1.0
+				var detour:float=old_heading+side*1.65 if turn.is_empty() else float(turn.heading)
+				avoid_turn[key]={"heading":detour,"left":0.9}
+				item.heading=rotate_toward(old_heading,detour,turn_limit)
 				continue
+
 			var old_cell:=_collision_cell(Vector2(p.x,p.z))
 			var new_cell:=_collision_cell(Vector2(q.x,q.z))
 			if old_cell!=new_cell:
-				var key:String="%s:%d"%[kind,int(item.id)]
 				var bucket:Array=_animal_cells.get(old_cell,[])
 				for n in range(bucket.size()-1,-1,-1):
 					if bucket[n].key==key:
@@ -498,6 +527,48 @@ func visible_mesh_count(kind:String)->int:
 		return count
 	return batches[kind].visible_instance_count if batches.has(kind) else 0
 
+func _visual_state(kind:String,item:Dictionary,p:Vector3,scale_f:float)->Dictionary:
+	var key:="%s:%d"%[kind,int(item.id)]
+	var target:=display_position(kind,p)
+	var heading:float=item.heading
+	if not visual_motion.has(key):
+		visual_motion[key]={"position":target,"from":target,"target":target,"heading":heading,"from_heading":heading,"target_heading":heading,"elapsed":0.0,"duration":_visual_interval,"phase":fposmod(float(item.phase)/TAU,1.0),"weight":0.0,"scale":scale_f,"pending":0.0}
+	var state:Dictionary=visual_motion[key]
+	state.scale=scale_f
+	if state.target.distance_squared_to(target)>0.0000001 or absf(angle_difference(float(state.target_heading),heading))>0.0001:
+		state.from=state.position
+		state.from_heading=state.heading
+		state.target=target
+		state.target_heading=heading
+		state.elapsed=0.0
+		var close:=Vector2(p.x-_focus.x,p.z-_focus.z).length_squared()<=_simulation_reach*_simulation_reach
+		state.duration=_visual_interval if close else _distant_interval
+	return state
+
+
+func _write_visual(visual:Dictionary)->void:
+	var state:Dictionary=visual.state
+	var bundle:MultiMesh=visual.batch
+	var pose:=Transform3D(Basis(Vector3.UP,float(state.heading)).scaled(Vector3.ONE*float(state.scale)),state.position)
+	visual.pose=pose
+	bundle.set_instance_transform(int(visual.slot),pose)
+	bundle.set_instance_custom_data(int(visual.slot),Color(float(state.phase),float(state.weight),0.0,1.0))
+
+func _animate_animals(delta:float)->void:
+	if delta<=0.0:return
+	for kind in ANIMALS:
+		for visual:Dictionary in rendered_instances.get(kind,[]):
+			var state:Dictionary=visual.state
+			if float(state.elapsed)>=float(state.duration) and float(state.weight)<=0.001:continue
+			state.pending=float(state.get("pending",0.0))+delta
+			# Far, low-detail instances only need 30 visual updates/sec. Near
+			# and mid LODs track the actual display frame rate.
+			if int(visual.lod)==2 and float(state.pending)<1.0/30.0:continue
+			var elapsed:float=state.pending
+			state.pending=0.0
+			AnimalArt.step_presentation(state,elapsed,float(AnimalArt.STRIDES[kind]))
+			_write_visual(visual)
+
 func _render_animals(kind:String,reach:float)->void:
 	var ids:Array[int]=[]
 	var visuals:Array=[]
@@ -533,13 +604,12 @@ func _render_animals(kind:String,reach:float)->void:
 		var key:=Vector2i(stage,lod)
 		var n:int=counts.get(key,0)
 		var scale_f:=individual_scale(kind,item)
-		var basis:=Basis(Vector3.UP,float(item.heading)).scaled(Vector3.ONE*scale_f)
-		var pose:=Transform3D(basis,display_position(kind,p))
-		mesh.set_instance_transform(n,pose)
-		mesh.set_instance_custom_data(n,Color(float(item.phase)/TAU,float(item.motion)*speed/ maxf(scale_f,0.01),0.0,1.0))
+		var state:=_visual_state(kind,item,p,scale_f)
+		var visual:Dictionary={"index":index,"pose":Transform3D.IDENTITY,"bounds":mesh.mesh.get_aabb(),"stage":stage,"lod":lod,"state":state,"batch":mesh,"slot":n}
+		_write_visual(visual)
 		counts[key]=n+1
 		ids.append(index)
-		visuals.append({"index":index,"pose":pose,"bounds":mesh.mesh.get_aabb(),"stage":stage,"lod":lod})
+		visuals.append(visual)
 	for key in animal_batches[kind]:
 		animal_batches[kind][key].visible_instance_count=int(counts.get(key,0))
 	visible_ids[kind]=ids

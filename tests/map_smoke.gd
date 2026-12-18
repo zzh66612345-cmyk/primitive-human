@@ -131,6 +131,7 @@ func _run() -> void:
 		var lod_target:Vector3=eco.records["pig"][0].position
 		var previous_pigs:Array=eco.records["pig"]
 		var previous_age:float=previous_pigs[0].born_day
+		var previous_heading:float=previous_pigs[0].heading
 		eco.records["pig"]=[previous_pigs[0]]
 		var previous_eye:Vector3=eco.camera_eye
 		var previous_focus:Vector3=eco._focus
@@ -147,7 +148,26 @@ func _run() -> void:
 					if int(visual.index)==0:
 						found=int(visual.stage)==stage_index and int(visual.lod)==lod_index
 				expect(found,"actual pig record selects age %d LOD %d"%[stage_index,lod_index])
+		# Check the actual MultiMesh pose between simulation ticks, not only
+		# the mathematical interpolation helper.
+		eco.camera_eye=lod_target+Vector3(0,3,0)
+		eco.visual_motion.erase("pig:%d"%int(eco.records["pig"][0].id))
+		eco.records["pig"][0].position=lod_target
+		eco.records["pig"][0].heading=0.0
+		eco._render_animals("pig",620.0)
+		var start_visual:Dictionary=eco.rendered_instances["pig"][0]
+		var start_pose:Vector3=start_visual.pose.origin
+		eco.records["pig"][0].position=lod_target+Vector3(0,0,0.20)
+		eco._render_animals("pig",620.0)
+		eco._animate_animals(0.04)
+		var live_visual:Dictionary=eco.rendered_instances["pig"][0]
+		var live_step:float=live_visual.pose.origin.z-start_pose.z
+		expect(live_step>0.01 and live_step<0.15,"actual live pig renders intermediate positions instead of jumping")
+		expect(live_visual.pose.basis.z.normalized().dot(Vector3.BACK)>0.95,"actual mesh faces forward along motion")
+		eco.records["pig"][0].position=lod_target
+		eco.reset_visuals()
 		previous_pigs[0].born_day=previous_age
+		previous_pigs[0].heading=previous_heading
 		eco.records["pig"]=previous_pigs
 		eco.camera_eye=previous_eye
 		eco._focus=previous_focus
