@@ -1,0 +1,10 @@
+{
+  "version": "V0.13.6",
+  "previous": "V0.13.5",
+  "approval": "publish-v0136-life-ecosystem",
+  "source_candidate_commit": "e21286d32f2aeeb798fb96c28c5ce9ca44b5f8c8",
+  "source_candidate_run": 50363146252,
+  "artifact_id": 17256646624,
+  "artifact_sha256": "d4eeb7c6818591f47db40fa12624d6b352a70fff7a97fe3de08c9fbb685e71b3",
+  "android_device_qa": "not_performed"
+}
