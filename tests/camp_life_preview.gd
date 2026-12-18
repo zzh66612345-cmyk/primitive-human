@@ -1,0 +1,116 @@
+extends SceneTree
+const Person:=preload("res://src/people/camp_person.gd")
+var failures:=0
+var capture_dir:=OS.get_environment("CAMP_CAPTURE")
+func _initialize()->void:
+	call_deferred("_run")
+func check(ok:bool,what:String)->void:
+	print("PASS " if ok else "FAIL ",what)
+	if not ok:
+		failures+=1
+func _capture(page:Control,name:String)->void:
+	if DisplayServer.get_name()=="headless" or capture_dir.is_empty():
+		return
+	await RenderingServer.frame_post_draw
+	var img:Image=page.world_view.get_texture().get_image()
+	check(img!=null and not img.is_empty() and img.save_png(capture_dir.path_join(name+".png"))==OK,"capture "+name)
+func _run()->void:
+	root.size=Vector2i(1536,698)
+	var menu:=load("res://src/ui/menu.tscn").instantiate() as Control
+	root.add_child(menu)
+	await process_frame
+	menu._create_map("valley")
+	var page:Control
+	for child in root.get_children():
+		if child.get("seed_value")==128304:
+			page=child as Control
+			break
+	if page==null:
+		quit(2)
+		return
+	var deadline:=Time.get_ticks_msec()+180000
+	while page.controller==null or not is_instance_valid(page.camp_life):
+		await process_frame
+		if Time.get_ticks_msec()>deadline:
+			quit(3)
+			return
+	var camp:Node3D=page.camp_life
+	page.stream.ecosystem.speed=0.0
+	page.stream.ecosystem.weather=0
+	page.stream._apply_climate()
+	page.set_process(false)
+	check(camp.actors.size()==2,"two adults at start")
+	check(is_instance_valid(camp.fire) and is_instance_valid(camp.fire_light),"visible campfire and fire light")
+	check(camp.fire.has_node("Flames") and camp.fire.has_node("Smoke"),"fire and smoke particles")
+	for a in camp.actors:
+		var model:MeshInstance3D=a.body
+		var original:Mesh=Person._source(a.sex)
+		check(original.get_surface_count()==model.mesh.get_surface_count(),"adult preserves all source materials")
+		for surface in original.get_surface_count():
+			check(original.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]==model.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX],"adult exact vertices "+a.sex+" "+str(surface))
+			check(original.surface_get_material(surface)==model.mesh.surface_get_material(surface),"adult source material "+str(surface))
+		check(a.skeleton.get_bone_count()==17 and model.skin!=null,"actual rig "+a.sex)
+		check(absf(model.mesh.get_aabb().size.y*model.scale.y-float(Person.HEIGHTS[a.sex][a.stage]))<0.005,"adult metric height "+a.sex)
+	for i in 30:
+		camp.tick(0.05)
+	page.controller.set_pose(camp.anchor,7.5,0.15,deg_to_rad(25.0))
+	for i in 10:
+		page.controller.update(0.05,page.size.y)
+		page.stream.focus=Vector3(camp.anchor.x,page.controller.ground_elevation,camp.anchor.y)
+		await process_frame
+	check(float(camp.actors[1].sit)>0.8,"seated adult bends hips and knees")
+	await _capture(page,"camp-two-adults")
+	camp.set_demo(true)
+	check(camp.actors.size()==6,"six age/sex combinations in test")
+	var seen:={}
+	for a in camp.actors:
+		var model:MeshInstance3D=a.body
+		var id:String=a.sex+"/"+a.stage
+		check(not seen.has(id),"unique "+id)
+		seen[id]=true
+		var h:=model.mesh.get_aabb().size.y*model.scale.y
+		print("AGE_MODEL ",id," m=",h)
+		check(absf(h-float(Person.HEIGHTS[a.sex][a.stage]))<0.005,"age height "+id)
+		check(model.has_node("AgeLabel"),"test age label "+id)
+	for i in 24:
+		camp.tick(0.05)
+	await _capture(page,"camp-six-ages")
+	var starts:={}
+	var max_move:={}
+	for a in camp.actors:
+		starts[a.body.get_instance_id()]=a.point
+		max_move[a.body.get_instance_id()]=0.0
+	var states:={}
+	var safe:=true
+	var min_separation:=INF
+	for step in 900:
+		camp.tick(0.05)
+		for i in camp.actors.size():
+			var a:Dictionary=camp.actors[i]
+			states[a.state]=true
+			var p:Vector2=a.point
+			var id:int=a.body.get_instance_id()
+			max_move[id]=maxf(max_move[id],p.distance_to(starts[id]))
+			safe=safe and p.distance_to(camp.anchor)>1.17 and p.distance_to(camp.anchor)<3.08 and not page.stream.world.water_info(p.x,p.y).wet
+			for j in range(i):
+				min_separation=minf(min_separation,p.distance_to(camp.actors[j].point))
+	check(safe,"45s in dry clearing outside fire")
+	check(min_separation>0.58,"no actor overlaps")
+	print("CAMP_STATES ",states," min_sep=",min_separation," movement=",max_move)
+	check(states.has("walk") and states.has("sit") and states.has("stand") and states.has("rise") and states.has("gather"),"walk, stand, sit, rise, gather all occur")
+	for id in max_move:
+		check(float(max_move[id])>0.55,"individual autonomously moves "+str(id))
+	await _capture(page,"camp-activity")
+	camp.set_demo(false)
+	await process_frame
+	check(camp.actors.size()==2,"age preview removes only temporary four")
+	page._toggle_people()
+	await process_frame
+	check(page.people_preview==null and page.female_preview==null and page.camp_life==null,"hide camp and actors")
+	page._toggle_people()
+	await process_frame
+	check(is_instance_valid(page.camp_life) and page.camp_life.actors.size()==2,"restore camp default pair")
+	page._return()
+	await process_frame
+	print("CAMP_LIFE_RESULT failures=",failures)
+	quit(0 if failures==0 else 1)

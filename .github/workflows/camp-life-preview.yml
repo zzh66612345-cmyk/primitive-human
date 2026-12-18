@@ -1,0 +1,89 @@
+name: Independent camp life preview APK
+on:
+  push:
+    branches: [development-camp-life-preview]
+    paths: ['src/**','tests/**','.github/workflows/camp-life-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: camp-life-preview
+  cancel-in-progress: true
+jobs:
+  camp-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      QA_VERSION: V0.13.5
+      QA_KIND: pck
+      QA_BASE: V0.13
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify original art and map generation unchanged
+        run: |
+          set -euo pipefail
+          git diff --exit-code a3cceff712ac01d6cbd3ffade6c7beaf560969bd HEAD -- assets art-source src/map/world_data.gd src/map/world_scale.gd src/map/world_stream.gd src/map/performance_policy.gd project.godot export_presets.cfg
+      - uses: ./.github/actions/v01210-touch-check
+      - name: Test camp AI, original human geometry, real map and render
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/camp-life-evidence"
+          mkdir -p "$out"
+          export CAMP_CAPTURE="$out"
+          XDG_DATA_HOME="$RUNNER_TEMP/camp-unit-data" timeout 150 godot --headless --script res://tests/camp_life_unit.gd 2>&1 | tee "$out/camp-unit.log"
+          grep -F 'CAMP_UNIT_RESULT failures=0' "$out/camp-unit.log"
+          export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          XDG_DATA_HOME="$RUNNER_TEMP/camp-game-data" timeout 400 xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/camp_life_preview.gd 2>&1 | tee "$out/camp-map.log"
+          grep -F 'CAMP_LIFE_RESULT failures=0' "$out/camp-map.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$out/"*.log; then exit 1; fi
+          test "$(find "$out" -name '*.png' | wc -l)" -eq 3
+      - name: Export an independent test APK (no formal release)
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/camp-life-evidence"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36"
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          p=Path("project.godot")
+          s=p.read_text().replace('config/name="原始人"','config/name="原始人(V0.13.5营地测试版)"').replace('config/version="V0.13"','config/version="V0.13.5"')
+          assert 'config/name="原始人(V0.13.5营地测试版)"' in s
+          p.write_text(s)
+          p=Path("export_presets.cfg")
+          s=p.read_text().replace('custom_features=""','custom_features="camp_preview"',1).replace('package/unique_name="com.zzh66612345.primitivehuman"','package/unique_name="com.zzh66612345.primitivehuman.camp135"',1).replace('package/name=""','package/name="原始人(V0.13.5营地测试版)"',1).replace('version/code=15','version/code=16',1).replace('package/signed=true','package/signed=false',1)
+          p.write_text(s)
+          Path("updates/content.json").write_text(json.dumps({"version":"V0.13.5","base":"V0.13.5","format":1}))
+          Path("updates/channel.json").write_text(json.dumps({"url":""}))
+          PY
+          godot --headless --export-release Android "$RUNNER_TEMP/camp-unsigned.apk" 2>&1 | tee "$out/export.log"
+          bash scripts/android/add-installer.sh "$RUNNER_TEMP/camp-unsigned.apk"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/camp-test.p12" -storetype PKCS12 -storepass camp-test-only -alias camp-test -keyalg RSA -keysize 2048 -validity 365 -dname "CN=Primitive Human Camp Preview"
+          "$ANDROID_BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/camp-test.p12" --ks-key-alias camp-test --ks-pass pass:camp-test-only --out "$out/PrimitiveHuman-V0.13.5-camp-test.apk" "$RUNNER_TEMP/camp-unsigned.apk"
+          "$ANDROID_BUILD_TOOLS/apksigner" verify --verbose --print-certs "$out/PrimitiveHuman-V0.13.5-camp-test.apk" | tee "$out/signature.txt"
+          "$ANDROID_BUILD_TOOLS/aapt" dump badging "$out/PrimitiveHuman-V0.13.5-camp-test.apk" | tee "$out/badging.txt"
+          grep -F "package: name='com.zzh66612345.primitivehuman.camp135' versionCode='16' versionName='V0.13.5'" "$out/badging.txt"
+          grep -F "原始人(V0.13.5营地测试版)" "$out/badging.txt"
+          python3 - <<'PY'
+          import os,zipfile,json
+          from pathlib import Path
+          p=Path(os.environ["RUNNER_TEMP"])/"camp-life-evidence/PrimitiveHuman-V0.13.5-camp-test.apk"
+          with zipfile.ZipFile(p) as z:
+              n=set(z.namelist())
+              for f in ("camp_life","camp_person"): assert f"assets/src/people/{f}.gdc" in n
+              assert json.loads(z.read("assets/updates/content.json"))["version"]=="V0.13.5"
+              assert json.loads(z.read("assets/updates/channel.json"))["url"]==""
+              assert not any("art-source/" in name for name in n)
+          PY
+          (cd "$out" && sha256sum PrimitiveHuman-V0.13.5-camp-test.apk > apk-sha256.txt)
+          echo CAMP_ISOLATED_APK_VERIFIED
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: camp-life-test-apk
+          path: |
+            ${{ runner.temp }}/camp-life-evidence/
+            ${{ runner.temp }}/v01210-touch-evidence/*.log
+          if-no-files-found: warn

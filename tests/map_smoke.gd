@@ -49,9 +49,10 @@ func _run() -> void:
 	var world: RefCounted = page.stream.world
 	expect(world.config.size_metres == 4000 and page.stream.chunks.size() == 256, "4,000 × 4,000 m and 256 chunks")
 	var adult := page.people_preview as MeshInstance3D
-	expect(is_instance_valid(adult) and adult.mesh != null,"one static adult male is present when the map opens")
+	expect(is_instance_valid(adult) and adult.mesh != null,"approved adult male is present when the map opens")
 	if is_instance_valid(adult):
-		expect(adult.get_child_count()==0 and adult.name=="ValleyAdultMale","no six-actor lineup or motion nodes")
+		expect(adult.has_node("CampSkeleton") and adult.name=="ValleyAdultMale","approved adult has an actual skeletal rig")
+		expect(is_instance_valid(page.camp_life) and page.camp_life.actors.size()==2 and is_instance_valid(page.camp_life.fire),"only two adult citizens and their initial fire")
 		var at:=adult.position
 		expect(not world.water_info(at.x,at.z).wet,"adult stands on dry land")
 		page.people_button.pressed.emit()

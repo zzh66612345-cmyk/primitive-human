@@ -1,0 +1,91 @@
+extends SceneTree
+const Person:=preload("res://src/people/camp_person.gd")
+const Camp:=preload("res://src/people/camp_life.gd")
+class DryWorld:
+	extends RefCounted
+	var map_seed:=128304
+	func water_info(_x:float,_z:float)->Dictionary:
+		return {"wet":false}
+	func normal_at(_x:float,_z:float)->Vector3:
+		return Vector3.UP
+class DryStream:
+	extends Node3D
+	var world:=DryWorld.new()
+	func ground_at_rendered(_x:float,_z:float)->float:
+		return 0.0
+var failures:=0
+func _initialize()->void:
+	call_deferred("_run")
+func check(condition:bool,label:String)->void:
+	print("PASS " if condition else "FAIL ",label)
+	if not condition:
+		failures+=1
+func _run()->void:
+	var stream:=DryStream.new()
+	root.add_child(stream)
+	var male:=MeshInstance3D.new()
+	male.mesh=Person._source("male")
+	stream.add_child(male)
+	var female:=MeshInstance3D.new()
+	female.mesh=Person._source("female")
+	stream.add_child(female)
+	var camp:=Camp.new()
+	stream.add_child(camp)
+	camp.setup(stream,Vector2.ZERO,male,female)
+	check(camp.actors.size()==2,"two default adults")
+	for a in camp.actors:
+		var orig:=Person._source(a.sex)
+		var body:MeshInstance3D=a.body
+		check(orig.get_surface_count()==body.mesh.get_surface_count(),"adult five surfaces "+a.sex)
+		var source_surfaces:Variant=orig.get("_surfaces")
+		var rig_surfaces:Variant=body.mesh.get("_surfaces")
+		if source_surfaces is Array and rig_surfaces is Array:
+			for i in source_surfaces.size():
+				check(source_surfaces[i].get("lods",[]).size()==rig_surfaces[i].get("lods",[]).size(),"source LOD count "+str(i))
+		for s in orig.get_surface_count():
+			check(orig.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]==body.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX],"original vertices "+a.sex+" "+str(s))
+			check(orig.surface_get_material(s)==body.mesh.surface_get_material(s),"original material "+a.sex+" "+str(s))
+		check(a.skeleton.get_bone_count()==17,"17 bones "+a.sex)
+		check(body.skin!=null and body.get_node_or_null(body.skeleton)!=null,"skin and skeleton resolve "+a.sex)
+	for i in 30:
+		camp.tick(0.05)
+	check(camp.actors[1].sit>0.95,"sitting responds")
+	camp.set_demo(true)
+	check(camp.actors.size()==6,"six test actors")
+	var starts:={}
+	var max_move:={}
+	for a in camp.actors:
+		var body:MeshInstance3D=a.body
+		var id:int=body.get_instance_id()
+		starts[id]=a.point
+		max_move[id]=0.0
+		var height:=body.mesh.get_aabb().size.y*body.scale.y
+		print("AGE ",a.sex,"/",a.stage," ",height)
+		check(absf(height-float(Person.HEIGHTS[a.sex][a.stage]))<0.005,"age stature")
+	var seen:={}
+	var min_sep:=INF
+	var safe:=true
+	for step in 900:
+		camp.tick(0.05)
+		for i in camp.actors.size():
+			var a:Dictionary=camp.actors[i]
+			var p:Vector2=a.point
+			var id:int=a.body.get_instance_id()
+			max_move[id]=maxf(max_move[id],p.distance_to(starts[id]))
+			seen[a.state]=true
+			safe=safe and p.length()>1.17 and p.length()<3.08
+			for j in range(i):
+				min_sep=minf(min_sep,p.distance_to(camp.actors[j].point))
+	print("STATES ",seen," min=",min_sep," max_moves=",max_move)
+	check(safe,"no fire crossing or outside clearing")
+	check(min_sep>0.58,"actor separation")
+	check(seen.has("walk") and seen.has("sit") and seen.has("stand") and seen.has("gather") and seen.has("rise"),"all life behaviors")
+	for id in max_move:
+		check(max_move[id]>0.55,"character moves independently")
+	camp.set_demo(false)
+	await process_frame
+	check(camp.actors.size()==2,"unload four temporary age variants")
+	stream.queue_free()
+	await process_frame
+	print("CAMP_UNIT_RESULT failures=",failures)
+	quit(1 if failures else 0)

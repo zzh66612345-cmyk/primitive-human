@@ -15,6 +15,7 @@ const MapSave := preload("res://src/map/map_save.gd")
 const AnimalReview := preload("res://src/map/animal_review.gd")
 const WorldScale := preload("res://src/map/world_scale.gd")
 const ScaleReview := preload("res://src/map/scale_review.gd")
+const CampLife := preload("res://src/people/camp_life.gd")
 const ADULT_MALE := "res://assets/people/valley_adult_male.glb"
 const ADULT_FEMALE := "res://assets/people/valley_adult_female.glb"
 const ADULT_MALE_START := Vector2(-161.7893, 66.15)
@@ -50,6 +51,8 @@ var female_preview: MeshInstance3D
 var female_centre := Vector2.ZERO
 var female_foot_contacts: Array[Vector2] = []
 var people_button: Button
+var camp_life: Node3D
+var age_demo_button: Button
 var animal_review: Node3D
 var scale_review: Control
 var animal_review_button: Button
@@ -274,7 +277,9 @@ func _make_hud() -> void:
 	animal_review_select.item_selected.connect(_locate_review_animal)
 	debug_stack.add_child(animal_review_select)
 	_button(debug_stack,"比例测试场（树木与房屋）",_open_scale_review)
-	people_button=_button(debug_stack,"显示成年男女",_toggle_people)
+	age_demo_button=_button(debug_stack,"年龄阶段演示（六人）",_toggle_age_demo)
+	age_demo_button.disabled=true
+	people_button=_button(debug_stack,"显示营地人物",_toggle_people)
 	debug_panel.hide()
 	show_info.toggled.connect(func(on: bool):
 		debug_panel.visible=on
@@ -333,14 +338,25 @@ func _locate_review_animal(index: int) -> void:
 	debug_panel.hide()
 
 # Static adult study. The former six rigged actors remain in their source files.
+func _toggle_age_demo()->void:
+	if not is_instance_valid(camp_life):
+		return
+	camp_life.set_demo(not camp_life.demo)
+	age_demo_button.text="结束年龄阶段演示" if camp_life.demo else "年龄阶段演示（六人）"
+
 func _toggle_people()->void:
 	if is_instance_valid(people_preview):
+		if is_instance_valid(camp_life):
+			camp_life.queue_free()
+			camp_life=null
+		age_demo_button.text="年龄阶段演示（六人）"
+		age_demo_button.disabled=true
 		people_preview.queue_free()
 		people_preview = null
 		if is_instance_valid(female_preview):
 			female_preview.queue_free()
 			female_preview = null
-		people_button.text = "显示成年男女"
+		people_button.text = "显示营地人物"
 	elif _show_adult_male():
 		controller.reset_view()
 
@@ -380,8 +396,18 @@ func _show_adult_male()->bool:
 	controller.initial_pitch = deg_to_rad(20.0)
 	people_preview.position = Vector3(position.x, 0.0, position.y)
 	_show_adult_female(position)
+	camp_life=CampLife.new()
+	camp_life.name="CampLife"
+	stream.add_child(camp_life)
+	camp_life.setup(stream,position,people_preview,female_preview)
+	people_centre=Vector2(people_preview.position.x,people_preview.position.z)
+	if is_instance_valid(female_preview):
+		female_centre=Vector2(female_preview.position.x,female_preview.position.z)
+	controller.initial_centre=position
+	controller.initial_distance=7.5
 	_update_people_ground()
-	people_button.text = "隐藏成年男女"
+	age_demo_button.disabled=false
+	people_button.text = "隐藏营地人物"
 	return true
 
 func _show_adult_female(anchor: Vector2) -> void:
@@ -444,6 +470,9 @@ func _show_adult_female(anchor: Vector2) -> void:
 	female_preview.position=Vector3(selected.x,0.0,selected.y)
 
 func _update_people_ground()->void:
+	if is_instance_valid(camp_life):
+		camp_life.snap_ground()
+		return
 	if not is_instance_valid(people_preview):
 		return
 	var left: Vector2 = people_centre + FOOT_CONTACTS[0]*people_preview.scale.x
@@ -912,9 +941,9 @@ func _world_ready(_elapsed: int) -> void:
 	stream.camera = camera
 	_restore_game()
 	if _show_adult_male() and resume_data.is_empty():
-		controller.set_initial_view(people_centre,5.5,0.15,deg_to_rad(20.0))
+		controller.set_initial_view(camp_life.anchor,7.5,0.15,deg_to_rad(25.0))
 		controller.update(1.0,size.y)
-		stream.focus=Vector3(people_centre.x,controller.ground_elevation,people_centre.y)
+		stream.focus=Vector3(controller.centre.x,controller.ground_elevation,controller.centre.y)
 	load_screen.hide()
 	if not map_id.is_empty() and Catalog.remember(map_id) != OK:
 		GameRuntime.log_event("WARN", "存档", "无法保存继续游戏的地图标记")
@@ -1008,7 +1037,13 @@ func _process(delta: float) -> void:
 			if _show_species:
 				species_marker.queue_redraw()
 	stream.focus = Vector3(controller.centre.x, controller.ground_elevation, controller.centre.y)
-	_update_people_ground()
+	if is_instance_valid(camp_life):
+		camp_life.tick(delta)
+		people_centre=Vector2(people_preview.position.x,people_preview.position.z)
+		if is_instance_valid(female_preview):
+			female_centre=Vector2(female_preview.position.x,female_preview.position.z)
+	else:
+		_update_people_ground()
 	if is_instance_valid(animal_review):
 		animal_review.refresh(camera.global_position,delta)
 	_hud_age -= delta
