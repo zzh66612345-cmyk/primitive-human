@@ -1,0 +1,70 @@
+name: V0.13.7 close visual verification of exact candidate
+on:
+  push:
+    branches: [development-v0137-close-visual]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  close-visual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify source and candidate artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tested=8d95dfab9b9d15f4e307bc13631e4184691f00ae
+          git diff --exit-code "$tested" HEAD -- src assets art-source scripts project.godot export_presets.cfg updates android_bridge
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50374883389" | jq -e --arg sha "$tested" '.status=="completed" and .conclusion=="success" and .head_sha==$sha'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17261846674/zip" > "$RUNNER_TEMP/candidate.zip"
+          printf '%s  %s\n' aae3ee53438012874c485306f11a4c678a7049a36b9b8890709b1b942829248f "$RUNNER_TEMP/candidate.zip" | sha256sum -c
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import pathlib,zipfile,sys,shutil
+          p=pathlib.Path(sys.argv[1])
+          with zipfile.ZipFile(p/"candidate.zip") as z:
+              for name in ("resources.pck","incremental.pck","resource-index.json","incremental-from.txt","candidate.sha256"):
+                  found=[n for n in z.namelist() if n==name or n=="v0137-release-evidence/"+name]
+                  assert len(found)==1
+                  with z.open(found[0]) as f,(p/name).open("wb") as out:shutil.copyfileobj(f,out)
+          PY
+          (cd "$RUNNER_TEMP"; sha256sum --strict -c candidate.sha256)
+      - name: Prepare verified original APK and renderer
+        run: |
+          set -euo pipefail
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download"
+          curl -fsSL --retry 3 "$base/V0.13/V0.13.apk" -o "$RUNNER_TEMP/base.apk"
+          curl -fsSL --retry 3 "$base/V0.13.6/update.json" -o "$RUNNER_TEMP/official.json"
+          python3 scripts/update/manifest.py unwrap "$RUNNER_TEMP/official.json" "$RUNNER_TEMP/official-payload.json" "$RUNNER_TEMP/official.sig"
+          openssl dgst -sha256 -verify updates/public-key.pem -signature "$RUNNER_TEMP/official.sig" "$RUNNER_TEMP/official-payload.json"
+          printf '%s  %s\n' "$(jq -er '.updates[]|select(.kind=="apk" and .version=="V0.13")|.sha256' "$RUNNER_TEMP/official-payload.json")" "$RUNNER_TEMP/base.apk"|sha256sum -c
+          curl -fsSL --retry 3 https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip -o "$RUNNER_TEMP/editor.zip"
+          printf '%s  %s\n' cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4 "$RUNNER_TEMP/editor.zip"|sha256sum -c
+          unzip -q "$RUNNER_TEMP/editor.zip" -d "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" "$RUNNER_TEMP/godot"
+          chmod +x "$RUNNER_TEMP/godot"
+          sudo apt-get -q -o Acquire::Retries=3 update
+          sudo apt-get -q -o Acquire::Retries=3 install -y xvfb xauth libgl1-mesa-dri
+          python3 scripts/update/apk_test_pack.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/base-test.zip" tests/v0137_close_mounted.gd
+      - name: Capture actual walking, pickup contact and carrying close views
+        run: |
+          set -euo pipefail
+          export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2 CAMP_CAPTURE="$RUNNER_TEMP/close-visuals" XDG_DATA_HOME="$RUNNER_TEMP/close-data"
+          mkdir -p "$CAMP_CAPTURE"
+          cd "$RUNNER_TEMP"
+          timeout 500 xvfb-run -a -s "-screen 0 1600x900x24" "$RUNNER_TEMP/godot" --rendering-method gl_compatibility --audio-driver Dummy --main-pack "$RUNNER_TEMP/base-test.zip" --script res://v081_release_mount.gd -- "$RUNNER_TEMP/resources.pck" 2>&1 | tee "$CAMP_CAPTURE/test.log"
+          grep -F 'CAMP_LIFE_RESULT failures=0' "$CAMP_CAPTURE/test.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$CAMP_CAPTURE/test.log"; then exit 1; fi
+          test "$(find "$CAMP_CAPTURE" -name '*.png' | wc -l)" -eq 7
+          echo V0137_CLOSE_VISUAL_VERIFIED
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0137-close-visuals
+          path: ${{ runner.temp }}/close-visuals/
+          if-no-files-found: warn
