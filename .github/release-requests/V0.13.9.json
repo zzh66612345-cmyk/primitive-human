@@ -1,0 +1,11 @@
+{
+  "version": "V0.13.9",
+  "previous": "V0.13.8",
+  "approval": "publish-v0139-online-fix",
+  "source_candidate_commit": "61ef506d129afd3393e0aa945001b1aaa2a60ec8",
+  "source_candidate_run": 50385480558,
+  "artifact_id": 17266052342,
+  "artifact_sha256": "0e5c14e62df233da343edf9235b8ea31d0d08f90dc9eb4511b6f153306ea921d",
+  "android_device_qa": "not_performed",
+  "close_visual_review": "inspected"
+}

@@ -1,0 +1,99 @@
+name: V0.13.9 official online recovery release
+on:
+  push:
+    branches: [release-v0139-online-fix]
+    paths: ['.github/release-requests/V0.13.9.json', '.github/workflows/v0139-online-release.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: primitive-human-android-release
+  cancel-in-progress: false
+jobs:
+  publish-verified-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      VERSION: V0.13.9
+      RELEASE_TAG: V0.13.9
+      RESOURCE_VERSION_CODE: '13'
+      BASE_VERSION: V0.13
+      BASE_APK_RELEASE: V0.13
+      UPDATE_KIND: pck
+      TITLE: 原始人(V0.13.9)
+      SOURCE_COMMIT: ${{ github.sha }}
+      CANDIDATE: 61ef506d129afd3393e0aa945001b1aaa2a60ec8
+      PRIOR: a95ee01b7109872c3ec190ae2a9a23eb00fab7ac
+      CANDIDATE_RUN: '50385480558'
+      ARTIFACT_ID: '17266052342'
+      ARTIFACT_SHA256: 0e5c14e62df233da343edf9235b8ea31d0d08f90dc9eb4511b6f153306ea921d
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify authorization, exact tested source and artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          [[ "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" == "$PRIOR" ]]
+          [[ "$(gh api "$api/git/ref/heads/release-v0139-online-fix" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "$api/releases/latest" --jq .tag_name)" == V0.13.8 ]]
+          git merge-base --is-ancestor "$PRIOR" "$CANDIDATE"
+          git merge-base --is-ancestor "$CANDIDATE" HEAD
+          git diff --exit-code "$CANDIDATE" HEAD -- assets art-source src tests scripts android_bridge project.godot export_presets.cfg updates
+          git diff --exit-code "$PRIOR" HEAD -- assets art-source src/update android_bridge project.godot export_presets.cfg updates/channel.json updates/public-key.pem src/map src/people
+          jq -e --arg sha "$CANDIDATE" --argjson run "$CANDIDATE_RUN" --argjson artifact "$ARTIFACT_ID" --arg digest "$ARTIFACT_SHA256" '.version=="V0.13.9" and .previous=="V0.13.8" and .approval=="publish-v0139-online-fix" and .source_candidate_commit==$sha and .source_candidate_run==$run and .artifact_id==$artifact and .artifact_sha256==$digest and .android_device_qa=="not_performed" and .close_visual_review=="inspected"' .github/release-requests/V0.13.9.json
+          gh api "$api/actions/runs/$CANDIDATE_RUN" | jq -e --arg sha "$CANDIDATE" '.conclusion=="success" and .status=="completed" and .head_sha==$sha and .head_branch=="development-v0139-online-fix" and .path==".github/workflows/v0139-online-candidate.yml" and .event=="push"'
+          gh api "$api/actions/runs/$CANDIDATE_RUN/artifacts" | jq -e --argjson artifact "$ARTIFACT_ID" --arg sha "$CANDIDATE" --arg digest "sha256:$ARTIFACT_SHA256" '[.artifacts[]|select(.id==$artifact and .name=="v0139-online-candidate-evidence" and .expired==false and .workflow_run.head_sha==$sha and .digest==$digest)]|length==1'
+          python3 scripts/update/release_guard.py "$VERSION" "$UPDATE_KIND" "$BASE_VERSION"
+      - name: Retrieve exact already-tested cumulative and incremental packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          zip="$RUNNER_TEMP/verified-candidate.zip"
+          gh api "$api/actions/artifacts/$ARTIFACT_ID/zip" > "$zip"
+          printf '%s  %s\n' "$ARTIFACT_SHA256" "$zip" | sha256sum -c
+          python3 - "$zip" "$RUNNER_TEMP" <<'PY'
+          import pathlib, sys, zipfile, shutil
+          dest = pathlib.Path(sys.argv[2])
+          names = ("resources.pck", "incremental.pck", "resource-index.json", "incremental-from.txt", "candidate.sha256", "incremental-extra/resources-from-V0.13.6.pck", "incremental-extra/resources-from-V0.13.7.pck")
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              for name in names:
+                  entries = [p for p in archive.namelist() if p == name or p == "v0139-release-evidence/" + name]
+                  if len(entries) != 1:
+                      raise ValueError("Expected one tested candidate resource: " + name)
+                  (dest / name).parent.mkdir(parents=True, exist_ok=True)
+                  with archive.open(entries[0]) as source, (dest / name).open("wb") as target:
+                      shutil.copyfileobj(source, target)
+          PY
+          (cd "$RUNNER_TEMP"; sha256sum --strict -c candidate.sha256)
+          test "$(cat "$RUNNER_TEMP/incremental-from.txt")" = V0.13.8
+          test "$(stat -c %s "$RUNNER_TEMP/resources.pck")" -eq 218060128
+          test "$(stat -c %s "$RUNNER_TEMP/incremental.pck")" -eq 16644
+          test "$(stat -c %s "$RUNNER_TEMP/incremental-extra/resources-from-V0.13.6.pck")" -eq 134680
+          test "$(stat -c %s "$RUNNER_TEMP/incremental-extra/resources-from-V0.13.7.pck")" -eq 68836
+          jq -e '.version=="V0.13.9" and .base=="V0.13" and (.files|type)=="object"' "$RUNNER_TEMP/resource-index.json"
+          echo V0139_EXACT_CANDIDATE_VERIFIED
+      - name: Sign and publish official online update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          [[ "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" == "$PRIOR" ]]
+          [[ "$(gh api "$api/git/ref/heads/release-v0139-online-fix" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "$api/releases/latest" --jq .tag_name)" == V0.13.8 ]]
+          (cd "$RUNNER_TEMP"; sha256sum --strict -c candidate.sha256)
+          bash scripts/update/distribute.sh
+          gh api "$api/releases/latest" | jq -e --arg title "$TITLE" '.tag_name=="V0.13.9" and .name==$title and .draft==false and ([.assets[].name]|sort)==["resource-index.json","resources-from-V0.13.6.pck","resources-from-V0.13.7.pck","resources-from-V0.13.8.pck","resources.pck","update.json"]'
+          gh api --method PATCH "$api/git/refs/heads/main" -f sha="$GITHUB_SHA" -F force=false --jq .object.sha | grep -Fx "$GITHUB_SHA"
+          echo V0139_FORMAL_RELEASE_VERIFIED
