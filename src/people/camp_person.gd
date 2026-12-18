@@ -258,31 +258,80 @@ static func create(sex:String,stage:String)->MeshInstance3D:
 static func clear_cache()->void:
 	_variants.clear()
 
-static func pose(ske:Skeleton3D,phase:float,walk:float,sit:float,stage:String,clock:float)->void:
-	var slow:=0.72 if stage=="elder" else 1.0
+static func stride_length(stage:String)->float:
+	return 0.78 if stage=="elder" else (0.92 if stage=="youth" else 1.10)
+
+## Two-bone sagittal leg solve: the stance foot travels backwards at ground
+## height, and the swing foot follows an arcing forward trajectory.
+static func _leg(ske:Skeleton3D,o:int,phase:float,walk:float,stage:String)->Vector3:
+	var t:=fposmod(phase,TAU)/TAU
+	const CONTACT:=0.61
+	var upper:=ske.get_bone_rest(o+1).origin.length()
+	var lower:=ske.get_bone_rest(o+2).origin.length()
+	var h:=upper+lower
+	var step:=h*(0.57 if stage=="elder" else (0.65 if stage=="youth" else 0.73))
+	var lift:=0.0
+	var forward:=0.0
+	var ankle:=0.0
+	if t<CONTACT:
+		forward=lerpf(step*0.5,-step*0.5,t/CONTACT)
+		ankle=lerpf(0.15,-0.12,t/CONTACT)
+	else:
+		var swing:float=(t-CONTACT)/(1.0-CONTACT)
+		forward=lerpf(-step*0.5,step*0.5,smoothstep(0.0,1.0,swing))
+		lift=sin(PI*swing)*h*(0.13 if stage=="elder" else 0.21)
+		ankle=0.16*sin(PI*swing)
+	var z:=forward*walk
+	var y:float=-h*(1.0-0.055*walk)+lift*walk
+	var distance:=clampf(Vector2(z,y).length(),absf(upper-lower)+0.0001,h-0.0001)
+	var knee:=acos(clampf((distance*distance-upper*upper-lower*lower)/(2.0*upper*lower),-1.0,1.0))
+	var hip:=atan2(-z,-y)-atan2(lower*sin(knee),upper+lower*cos(knee))
+	return Vector3(rad_to_deg(hip)*walk,rad_to_deg(knee)*walk,rad_to_deg(ankle-hip-knee)*walk)
+
+static func pose(ske:Skeleton3D,phase:float,walk:float,sit:float,stage:String,clock:float,bend:=0.0,carry:=0.0)->void:
+	var w:=smoothstep(0.0,1.0,walk)
+	var seated:=smoothstep(0.0,1.0,sit)
+	var reach:=smoothstep(0.0,1.0,bend)
+	var holding:=smoothstep(0.0,1.0,carry)
 	var wave:=sin(phase)
-	var breath:=sin(clock*1.9)*0.6
-	var angles:={0:Vector3.ZERO,1:Vector3(2.0*walk+3.0*sit,0,0),
-		2:Vector3(breath+6.0*sit,2.5*wave*walk,0),
-		3:Vector3(0,0,0),4:Vector3(-2.0*sit,0.8*sin(clock*0.7)*(1.0-walk),0)}
+	var still:=1.0-w
+	var elder:=1.0 if stage=="elder" else 0.0
+	var breath:=sin(clock*1.6)*0.75
+	var spine:=3.2*w+4.0*elder+27.0*reach+7.0*seated
+	var angles:={0:Vector3(0.0,-3.5*wave*w,2.0*cos(phase)*w),
+		1:Vector3(spine,3.2*wave*w,-2.0*cos(phase)*w),
+		2:Vector3(breath+12.0*reach+5.0*seated,-6.0*wave*w,0),
+		3:Vector3(-4.0*elder-10.0*reach,0,0),
+		4:Vector3(-2.0*seated-10.0*reach,still*4.5*sin(clock*0.48),1.4*sin(clock*0.72)*still)}
 	for side_i in 2:
-		var sign_side:float=-1.0 if side_i==0 else 1.0
+		var side:float=-1.0 if side_i==0 else 1.0
 		var o:=5+side_i*6
-		var swing:=wave*sign_side
-		# +Z is the forward direction of the source GLBs.
-		angles[o]=Vector3(lerpf(24.0*swing*walk*slow,-78.0,sit),0,0)
-		angles[o+1]=Vector3(lerpf(37.0*maxf(0.0,-swing)*walk*slow,95.0,sit),0,0)
-		angles[o+2]=Vector3(lerpf(-8.0*swing*walk,-17.0,sit),0,0)
-		angles[o+3]=Vector3(lerpf(-18.0*swing*walk*slow,-27.0,sit),0,0)
-		angles[o+4]=Vector3(lerpf(-4.0*walk,-36.0,sit),0,0)
-		angles[o+5]=Vector3.ZERO
+		var swing:=sin(phase+PI*float(side_i))
+		var leg:=_leg(ske,o,phase+PI*float(side_i),w,stage)
+		angles[o]=Vector3(lerpf(lerpf(leg.x,-49.0,reach),-78.0,seated),0,side*1.8*w)
+		angles[o+1]=Vector3(lerpf(lerpf(leg.y,82.0,reach),95.0,seated),0,0)
+		angles[o+2]=Vector3(lerpf(lerpf(leg.z,-33.0,reach),-17.0,seated),0,0)
+		# Arm swing opposes the legs, with soft elbow flex and wrist follow-through.
+		var shoulder:=lerpf(-21.0*swing*w,-29.0,seated)
+		var elbow:=lerpf(-7.0-15.0*maxf(0.0,swing)*w,-39.0,seated)
+		if side_i==1:
+			shoulder=lerpf(shoulder,-22.0,holding)
+			elbow=lerpf(elbow,-78.0,holding)
+			shoulder=lerpf(shoulder,-35.0,reach)
+			elbow=lerpf(elbow,-8.0,reach)
+		else:
+			shoulder=lerpf(shoulder,-12.0,reach)
+			elbow=lerpf(elbow,-17.0,reach)
+		angles[o+3]=Vector3(shoulder,side*3.0*w,side*(2.0+1.1*cos(phase)*w))
+		angles[o+4]=Vector3(elbow,0,side*2.0)
+		angles[o+5]=Vector3(-5.0*swing*w-10.0*holding,0,side*2.0*holding)
 	for i in BONES.size():
 		var a:Vector3=angles.get(i,Vector3.ZERO)
 		ske.set_bone_pose_rotation(i,Quaternion.from_euler(a*PI/180.0))
 	var rest:=ske.get_bone_rest(0).origin
-	var pelvis:=rest+Vector3.UP*(rest.y*(-0.37*sit+0.006*walk*(1.0-cos(phase*2.0))))
+	var pelvis:=rest+Vector3.UP*(rest.y*(-0.37*seated-0.42*reach-0.025*w+0.019*w*(1.0-cos(phase*2.0))))
 	ske.set_bone_pose_position(0,pelvis)
-	if maxf(walk,sit)>0.001:
+	if maxf(maxf(walk,sit),bend)>0.001:
 		# Compute the lowest sole in the current pose, rather than grounding
 		# the standing AABB while the legs are bent. Prevents floating/sinking.
 		ske.force_update_all_bone_transforms()
@@ -291,9 +340,9 @@ static func pose(ske:Skeleton3D,phase:float,walk:float,sit:float,stage:String,cl
 			foot_transforms[j]=ske.get_bone_global_pose(j)*ske.get_bone_global_rest(j).affine_inverse()
 		var low:=INF
 		for sample in ske.get_meta("soles",[]):
-			var w:Vector4=sample.w
+			var weight:Vector4=sample.w
 			var p:Vector3=sample.p
-			var posed:Vector3=(foot_transforms[int(w.x)]*p)*w.z+(foot_transforms[int(w.y)]*p)*w.w
+			var posed:Vector3=(foot_transforms[int(weight.x)]*p)*weight.z+(foot_transforms[int(weight.y)]*p)*weight.w
 			low=minf(low,posed.y)
 		if low<INF:
 			pelvis.y+=clampf(float(ske.get_meta("sole_y",0.0))-low,-rest.y*0.25,rest.y*0.25)

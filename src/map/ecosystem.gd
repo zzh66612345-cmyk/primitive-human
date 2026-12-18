@@ -5,6 +5,7 @@ extends Node3D
 const Nature := preload("res://src/map/nature_meshes.gd")
 const SpeciesModels := preload("res://src/map/species_models.gd")
 const WorldScale := preload("res://src/map/world_scale.gd")
+const AnimalArt := preload("res://src/map/animal_world_art.gd")
 const SPECIES := {
 	"cow": ["牛（原牛）", 96, "meadow"], "sheep": ["羊（野羊）", 144, "slope"],
 	"pig": ["猪（野猪）", 96, "forest"], "dog": ["狗", 48, "meadow"],
@@ -25,6 +26,10 @@ var world: RefCounted
 var records := {}
 var batches := {}
 var _animal_metric_scale := {}
+var animal_art:=AnimalArt.new()
+var animal_batches:Dictionary={}
+var rendered_instances:Dictionary={}
+var camera_eye:=Vector3.INF
 var material := StandardMaterial3D.new()
 var day := 0.0
 var speed := 1.0
@@ -60,10 +65,10 @@ func start(data: RefCounted) -> void:
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	for kind in SPECIES:
 		var items: Array[Dictionary] = []
-		var species_mesh:=_model(str(kind),0)
+		# The new reviewed meshes are authored in metric coordinates. Keep
+		# one record per animal; presentation does not generate a second herd.
 		if kind in ANIMALS:
-			var bounds: AABB=species_mesh.get_aabb()
-			_animal_metric_scale[kind]=float(WorldScale.ANIMAL_LENGTH[kind])/maxf(maxf(bounds.size.x,bounds.size.z),0.001)
+			_animal_metric_scale[kind]=1.0
 		_group_anchor = Vector3.INF
 		var group_size: int = int(GROUP_SIZE.get(kind,14))
 		for i in int(SPECIES[kind][1]):
@@ -84,17 +89,21 @@ func start(data: RefCounted) -> void:
 			if kind in ANIMALS:
 				_insert_animal(str(kind),individual)
 		records[kind] = items
+		if kind in ANIMALS:
+			animal_batches[kind]={}
+			continue
+		var species_mesh:=_model(str(kind),0)
 		var bundle := MultiMesh.new()
 		bundle.transform_format = MultiMesh.TRANSFORM_3D
-		bundle.use_colors = kind in ANIMALS
-		bundle.use_custom_data = kind in ANIMALS
+		bundle.use_colors = false
+		bundle.use_custom_data = false
 		bundle.mesh = species_mesh
 		bundle.instance_count = items.size()
 		bundle.visible_instance_count = 0
 		bundle.custom_aabb = AABB(Vector3(-world.half, -15, -world.half), Vector3(world.half * 2, 450, world.half * 2))
 		var batch := MultiMeshInstance3D.new()
 		batch.multimesh = bundle
-		batch.material_override = _animal_material(str(kind)) if kind in ANIMALS else material
+		batch.material_override = material
 		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(batch)
 		batches[kind] = bundle
@@ -174,7 +183,7 @@ func nearest(kind: String, origin: Vector2) -> Vector3:
 func display_position(kind: String, point: Vector3) -> Vector3:
 	if kind == "fish":
 		var water: Dictionary = world.water_info(point.x,point.z)
-		return Vector3(point.x,water.level+0.12,point.z)
+		return Vector3(point.x,water.level-0.035,point.z)
 	var y: float=point.y
 	if rendered_ground.is_valid():
 		y=float(rendered_ground.call(point.x,point.z))
@@ -453,29 +462,117 @@ func _move_animals(dt: float, nearby: bool) -> void:
 			if old_cell!=new_cell:
 				_insert_animal(kind,item)
 
+func _animal_batch(kind:String,stage:int,lod:int)->MultiMesh:
+	var key:=Vector2i(stage,lod)
+	var existing:Dictionary=animal_batches[kind]
+	if existing.has(key):
+		return existing[key]
+	var model:=animal_art.mesh_for(kind,stage,lod)
+	if model==null:
+		return null
+	var bundle:=MultiMesh.new()
+	bundle.transform_format=MultiMesh.TRANSFORM_3D
+	bundle.use_custom_data=true
+	bundle.mesh=model
+	bundle.instance_count=records[kind].size()
+	bundle.visible_instance_count=0
+	bundle.custom_aabb=AABB(Vector3(-world.half,-15,-world.half),Vector3(world.half*2,450,world.half*2))
+	var batch:=MultiMeshInstance3D.new()
+	batch.name="%s_Age%d_LOD%d"%[kind,stage,lod]
+	batch.multimesh=bundle
+	batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON if lod==0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(batch)
+	existing[key]=bundle
+	return bundle
+
+func _lod(distance:float,quality:int)->int:
+	var high:float=[10.0,14.0,20.0,26.0][clampi(quality,0,3)]
+	var mid:float=[30.0,45.0,65.0,85.0][clampi(quality,0,3)]
+	return 0 if distance<high else (1 if distance<mid else 2)
+
+func visible_mesh_count(kind:String)->int:
+	if kind in ANIMALS:
+		var count:=0
+		for mesh:MultiMesh in animal_batches.get(kind,{}).values():
+			count+=mesh.visible_instance_count
+		return count
+	return batches[kind].visible_instance_count if batches.has(kind) else 0
+
+func _render_animals(kind:String,reach:float)->void:
+	var ids:Array[int]=[]
+	var visuals:Array=[]
+	var counts:Dictionary={}
+	var choices:Array[Dictionary]=[]
+	var eye:=camera_eye if camera_eye.is_finite() else _focus
+	for index in records[kind].size():
+		var item:Dictionary=records[kind][index]
+		var p:Vector3=item.position
+		if Vector2(p.x-_focus.x,p.z-_focus.z).length_squared()>reach*reach:
+			continue
+		choices.append({"index":index,"distance":eye.distance_to(p)})
+	# Keep detailed boars and other heavy meshes near the camera. Distant
+	# animals are still represented, rather than reducing herd populations.
+	choices.sort_custom(func(a:Dictionary,b:Dictionary)->bool:return a.distance<b.distance)
+	var high_count:=0
+	var mid_count:=0
+	for choice in choices:
+		var index:int=choice.index
+		var item:Dictionary=records[kind][index]
+		var p:Vector3=item.position
+		var stage:=age_stage(item)
+		var lod:=_lod(choice.distance,_quality)
+		if lod==0 and high_count>=4:
+			lod=1
+		if lod==1 and mid_count>=12:
+			lod=2
+		high_count+=1 if lod==0 else 0
+		mid_count+=1 if lod==1 else 0
+		var mesh:=_animal_batch(kind,stage,lod)
+		if mesh==null:
+			continue
+		var key:=Vector2i(stage,lod)
+		var n:int=counts.get(key,0)
+		var scale_f:=individual_scale(kind,item)
+		var basis:=Basis(Vector3.UP,float(item.heading)).scaled(Vector3.ONE*scale_f)
+		var pose:=Transform3D(basis,display_position(kind,p))
+		mesh.set_instance_transform(n,pose)
+		mesh.set_instance_custom_data(n,Color(float(item.phase)/TAU,float(item.motion)*speed/ maxf(scale_f,0.01),0.0,1.0))
+		counts[key]=n+1
+		ids.append(index)
+		visuals.append({"index":index,"pose":pose,"bounds":mesh.mesh.get_aabb(),"stage":stage,"lod":lod})
+	for key in animal_batches[kind]:
+		animal_batches[kind][key].visible_instance_count=int(counts.get(key,0))
+	visible_ids[kind]=ids
+	rendered_instances[kind]=visuals
+	visible_counts[kind]=ids.size()
+
 func _render() -> void:
 	var reach: float = [220.0, 320.0, 480.0, 620.0][clampi(_quality, 0, 3)]
 	for kind in records:
+		if kind in ANIMALS:
+			_render_animals(kind,reach)
+			continue
 		var mesh: MultiMesh = batches[kind]
 		var n := 0
 		var limit := reach * (2.0 if kind == "apple" else 1.0)
 		var ids: Array[int]=[]
+		var visuals:Array=[]
 		for index in records[kind].size():
 			var item:Dictionary=records[kind][index]
 			var p: Vector3 = item.position
-			if kind not in ANIMALS and world.in_start_clearing(Vector2(p.x,p.z),5.0 if kind=="apple" else 0.7):
+			if world.in_start_clearing(Vector2(p.x,p.z),5.0 if kind=="apple" else 0.7):
 				continue
 			if Vector2(p.x - _focus.x, p.z - _focus.z).length_squared() > limit * limit:
 				continue
 			var scale_f: float = individual_scale(kind,item)
 			var basis := Basis(Vector3.UP, float(item.heading)).scaled(Vector3.ONE * scale_f)
-			mesh.set_instance_transform(n, Transform3D(basis, display_position(str(kind), p)))
-			if kind in ANIMALS:
-				mesh.set_instance_color(n,Color.WHITE)
-				mesh.set_instance_custom_data(n,Color(float(item.phase)/TAU,float(item.motion)*speed,0.0,1.0))
+			var pose:=Transform3D(basis, display_position(str(kind), p))
+			mesh.set_instance_transform(n,pose)
 			ids.append(index)
+			visuals.append({"index":index,"pose":pose,"bounds":mesh.mesh.get_aabb()})
 			n += 1
 		visible_ids[kind]=ids
+		rendered_instances[kind]=visuals
 		mesh.visible_instance_count = n
 		visible_counts[kind] = n
 

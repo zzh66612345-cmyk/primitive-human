@@ -263,8 +263,11 @@ func _process(delta: float) -> void:
 			_thread.wait_to_finish()
 			_finish_world()
 		return
-	if ecosystem != null and ecosystem.advance(delta, focus, quality_index, workload):
-		_apply_climate()
+	if ecosystem != null:
+		if camera!=null:
+			ecosystem.camera_eye=camera.global_position
+		if ecosystem.advance(delta, focus, quality_index, workload):
+			_apply_climate()
 	_visible_delay -= delta
 	if camera != null and _visible_delay <= 0.0:
 		_visible_delay = 0.16

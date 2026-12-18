@@ -48,10 +48,10 @@ runs:
         output="$RUNNER_TEMP/v01210-touch-evidence"
         for test in map_smoke settings_smoke performance_smoke; do
           mkdir -p "$output/data-$test"
-          XDG_DATA_HOME="$output/data-$test" timeout 300 godot --headless --script "res://tests/$test.gd" 2>&1 | tee "$output/$test.log"
+          XDG_DATA_HOME="$output/data-$test" timeout "${QA_TEST_TIMEOUT:-300}" godot --headless --script "res://tests/$test.gd" 2>&1 | tee "$output/$test.log"
           if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$output/$test.log"; then exit 1; fi
         done
         export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
-        XDG_DATA_HOME="$output/gui-data" timeout 300 xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v01210_touch_ui.gd 2>&1 | tee "$output/touch-ui.log"
+        XDG_DATA_HOME="$output/gui-data" timeout "${QA_TEST_TIMEOUT:-300}" xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v01210_touch_ui.gd 2>&1 | tee "$output/touch-ui.log"
         grep -F 'TOUCH_UI_RESULT failures=0' "$output/touch-ui.log"
         if grep -Ei 'SCRIPT ERROR|SHADER ERROR|^FAIL ' "$output/touch-ui.log"; then exit 1; fi

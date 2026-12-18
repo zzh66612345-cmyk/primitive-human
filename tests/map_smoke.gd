@@ -127,7 +127,32 @@ func _run() -> void:
 			expect(target != Vector3.INF, "species can be located " + kind)
 			if target != Vector3.INF:
 				eco.advance(0.2,target,3)
-				expect(int(eco.visible_counts.get(kind,0)) > 0 and eco.batches[kind].visible_instance_count > 0, "species has visible mesh instances " + kind)
+				expect(int(eco.visible_counts.get(kind,0)) > 0 and eco.visible_mesh_count(kind) > 0, "species has visible mesh instances " + kind)
+		var lod_target:Vector3=eco.records["pig"][0].position
+		var previous_pigs:Array=eco.records["pig"]
+		var previous_age:float=previous_pigs[0].born_day
+		eco.records["pig"]=[previous_pigs[0]]
+		var previous_eye:Vector3=eco.camera_eye
+		var previous_focus:Vector3=eco._focus
+		var previous_quality:int=eco._quality
+		eco._focus=lod_target
+		eco._quality=3
+		for stage_index in 3:
+			eco.records["pig"][0].born_day=eco.day-[10.0,100.0,700.0][stage_index]
+			for lod_index in 3:
+				eco.camera_eye=lod_target+Vector3(0,[2.5,40.0,100.0][lod_index],0)
+				eco._render_animals("pig",620.0)
+				var found:=false
+				for visual in eco.rendered_instances["pig"]:
+					if int(visual.index)==0:
+						found=int(visual.stage)==stage_index and int(visual.lod)==lod_index
+				expect(found,"actual pig record selects age %d LOD %d"%[stage_index,lod_index])
+		previous_pigs[0].born_day=previous_age
+		eco.records["pig"]=previous_pigs
+		eco.camera_eye=previous_eye
+		eco._focus=previous_focus
+		eco._quality=previous_quality
+		eco._render()
 		eco.speed = 0.0
 		for season in 4:
 			eco.set_day(season * 30.0)

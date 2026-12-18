@@ -268,7 +268,7 @@ func _make_hud() -> void:
 		if stream.ecosystem != null:
 			stream.advance_weather_for_test()
 	)
-	animal_review_button=_button(debug_stack,"开启动物候选预览",_toggle_animal_review)
+	animal_review_button=_button(debug_stack,"开启动物模型对比展示",_toggle_animal_review)
 	animal_review_select=OptionButton.new()
 	animal_review_select.add_item("动物候选定位")
 	for i in AnimalReview.KINDS.size():
@@ -310,7 +310,7 @@ func _toggle_animal_review() -> void:
 	if is_instance_valid(animal_review):
 		animal_review.queue_free()
 		animal_review=null
-		animal_review_button.text="开启动物候选预览"
+		animal_review_button.text="开启动物模型对比展示"
 		animal_review_select.disabled=true
 		animal_review_select.select(0)
 		return
@@ -325,7 +325,7 @@ func _toggle_animal_review() -> void:
 		return
 	animal_review=study
 	animal_review.refresh(camera.global_position)
-	animal_review_button.text="关闭动物候选预览"
+	animal_review_button.text="关闭动物模型对比展示"
 	animal_review_select.disabled=false
 
 func _locate_review_animal(index: int) -> void:
@@ -684,12 +684,10 @@ func _pick_individual(screen:Vector2)->void:
 	var best:=INF
 	var chosen_kind:=""
 	var chosen_index:=-1
-	for kind in eco.visible_ids:
-		var mesh:MultiMesh=eco.batches[kind]
-		var bounds:=mesh.mesh.get_aabb()
-		var ids:Array=eco.visible_ids[kind]
-		for n in ids.size():
-			var pose:=mesh.get_instance_transform(n)
+	for kind in eco.rendered_instances:
+		for visual:Dictionary in eco.rendered_instances[kind]:
+			var pose:Transform3D=visual.pose
+			var bounds:AABB=visual.bounds
 			var centre:Vector3=pose*bounds.get_center()
 			if camera.is_position_behind(centre):
 				continue
@@ -707,7 +705,7 @@ func _pick_individual(screen:Vector2)->void:
 			if score<best:
 				best=score
 				chosen_kind=kind
-				chosen_index=int(ids[n])
+				chosen_index=int(visual.index)
 	if chosen_index>=0:
 		_select_individual(chosen_kind,chosen_index)
 	else:

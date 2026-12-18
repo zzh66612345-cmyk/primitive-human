@@ -1,0 +1,118 @@
+name: V0.13.6 life and ecosystem candidate
+on:
+  push:
+    branches: [development-v0136-life-ecosystem]
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: primitive-human-life-candidate
+  cancel-in-progress: false
+jobs:
+  verify-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      QA_VERSION: V0.13.6
+      QA_TEST_TIMEOUT: '600'
+      QA_KIND: pck
+      QA_BASE: V0.13
+      VERSION: V0.13.6
+      RELEASE_TAG: V0.13.6
+      RESOURCE_VERSION_CODE: '13'
+      BASE_VERSION: V0.13
+      BASE_APK_RELEASE: V0.13
+      UPDATE_KIND: pck
+      TITLE: 原始人(V0.13.6)
+      SOURCE_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify candidate scope and prior official version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          prior=7c34661be23fc3d91565c27ef6c9eea0fbe92c98
+          [[ "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" == "$prior" ]]
+          [[ "$(gh api "$api/releases/latest" --jq .tag_name)" == V0.13.5 ]]
+          git merge-base --is-ancestor "$prior" HEAD
+          git diff --exit-code "$prior" HEAD -- assets art-source src/update android_bridge project.godot export_presets.cfg updates/channel.json updates/public-key.pem src/ui
+          python3 scripts/update/release_guard.py "$VERSION" "$UPDATE_KIND" "$BASE_VERSION"
+      - uses: ./.github/actions/v01210-touch-check
+      - name: Validate camp behaviors and model geometry
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/v0136-release-evidence"
+          mkdir -p "$out"
+          XDG_DATA_HOME="$RUNNER_TEMP/camp-unit-data" timeout 150 godot --headless --script res://tests/camp_life_unit.gd 2>&1 | tee "$out/camp-unit.log"
+          grep -F 'CAMP_UNIT_RESULT failures=0' "$out/camp-unit.log"
+          XDG_DATA_HOME="$RUNNER_TEMP/animal-art-data" timeout 180 godot --headless --script res://tests/v0136_animal_art.gd 2>&1 | tee "$out/animal-art.log"
+          grep -F 'ANIMAL_ART_RESULT failures=0' "$out/animal-art.log"
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$out/animal-art.log"; then exit 1; fi
+          if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$out/camp-unit.log"; then exit 1; fi
+      - name: Build unsigned candidate cumulative and incremental resource packages
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/v0136-release-evidence"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download"
+          fetch(){ curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$1" -o "$2"; }
+          fetch "$base/V0.13/V0.13.apk" "$RUNNER_TEMP/base.apk"
+          for file in update.json resources.pck resource-index.json; do
+            fetch "$base/V0.13.5/$file" "$RUNNER_TEMP/prior-$file"
+          done
+          export ANDROID_SIGNING_CERT_SHA256=90f33b2422246322aff9c00e444064b098d6065935690afec210ae65968e400e
+          bash scripts/android/verify-apk.sh "$RUNNER_TEMP/base.apk" V0.13 15 | tee "$out/base-apk.log"
+          python3 scripts/update/manifest.py unwrap "$RUNNER_TEMP/prior-update.json" "$RUNNER_TEMP/prior.json" "$RUNNER_TEMP/prior.sig"
+          openssl dgst -sha256 -verify updates/public-key.pem -signature "$RUNNER_TEMP/prior.sig" "$RUNNER_TEMP/prior.json"
+          jq -cer '.updates[]|select(.kind=="pck" and .version=="V0.13.5" and .base=="V0.13" and (.from//"")=="")' "$RUNNER_TEMP/prior.json" > "$RUNNER_TEMP/prior-record.json"
+          printf '%s  %s\n' "$(jq -er .sha256 "$RUNNER_TEMP/prior-record.json")" "$RUNNER_TEMP/prior-resources.pck" | sha256sum -c
+          printf '%s  %s\n' "$(jq -er .index_sha256 "$RUNNER_TEMP/prior-record.json")" "$RUNNER_TEMP/prior-resource-index.json" | sha256sum -c
+          printf '%s  %s\n' "$(jq -er '.updates[]|select(.kind=="apk" and .version=="V0.13")|.sha256' "$RUNNER_TEMP/prior.json")" "$RUNNER_TEMP/base.apk" | sha256sum -c
+          godot --headless --export-pack Android "$RUNNER_TEMP/target.zip" 2>&1 | tee "$out/export.log"
+          python3 scripts/update/v0136_life_delta.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/target.zip" "$RUNNER_TEMP/prior-resources.pck" "$RUNNER_TEMP/prior-resource-index.json" "$RUNNER_TEMP/cumulative.zip" "$RUNNER_TEMP/incremental.zip" "$RUNNER_TEMP/resource-index.json" | tee "$out/delta.log"
+          godot --headless --script scripts/update/pack_delta.gd -- "$RUNNER_TEMP/cumulative.zip" "$RUNNER_TEMP/resources.pck"
+          godot --headless --script scripts/update/pack_delta.gd -- "$RUNNER_TEMP/incremental.zip" "$RUNNER_TEMP/incremental.pck"
+          printf '%s\n' V0.13.5 > "$RUNNER_TEMP/incremental-from.txt"
+          test "$(stat -c %s "$RUNNER_TEMP/incremental.pck")" -lt "$(stat -c %s "$RUNNER_TEMP/resources.pck")"
+          test "$(stat -c %s "$RUNNER_TEMP/incremental.pck")" -lt 10485760
+          stat -c '%n %s bytes' "$RUNNER_TEMP/resources.pck" "$RUNNER_TEMP/incremental.pck" | tee "$out/sizes.txt"
+          python3 scripts/update/apk_test_pack.py "$RUNNER_TEMP/base.apk" "$RUNNER_TEMP/base-test.zip" tests/v0136_life_mounted.gd
+      - name: Test both exact candidate packages over the real published APK
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/v0136-release-evidence"
+          export LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          cd "$RUNNER_TEMP"
+          for mode in cumulative incremental; do
+            export CAMP_CAPTURE="$out/$mode" XDG_DATA_HOME="$RUNNER_TEMP/data-$mode"
+            mkdir -p "$CAMP_CAPTURE"
+            args=("$RUNNER_TEMP/resources.pck")
+            if [[ "$mode" == incremental ]]; then args=("$RUNNER_TEMP/prior-resources.pck" "$RUNNER_TEMP/incremental.pck"); fi
+            timeout 500 xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-method gl_compatibility --audio-driver Dummy --main-pack "$RUNNER_TEMP/base-test.zip" --script res://v081_release_mount.gd -- "${args[@]}" 2>&1 | tee "$CAMP_CAPTURE/test.log"
+            grep -F 'CAMP_LIFE_RESULT failures=0' "$CAMP_CAPTURE/test.log"
+            grep -F 'PASS mounted V0.13.6 metadata' "$CAMP_CAPTURE/test.log"
+            if grep -Ei 'SCRIPT ERROR|SHADER ERROR|Parse Error|^FAIL ' "$CAMP_CAPTURE/test.log"; then exit 1; fi
+            test "$(find "$CAMP_CAPTURE" -name '*.png' | wc -l)" -eq 3
+          done
+          sha256sum "$RUNNER_TEMP/resources.pck" "$RUNNER_TEMP/incremental.pck" "$RUNNER_TEMP/resource-index.json" "$RUNNER_TEMP/incremental-from.txt" > "$out/packages.sha256"
+      - name: Retain verified candidate packages only
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/v0136-release-evidence"
+          sha256sum -c "$out/packages.sha256"
+          cp "$RUNNER_TEMP/"{resources.pck,incremental.pck,resource-index.json,incremental-from.txt} "$out/"
+          (cd "$out"; sha256sum resources.pck incremental.pck resource-index.json incremental-from.txt > candidate.sha256)
+          echo V0136_CANDIDATE_VERIFIED
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: v0136-life-candidate-evidence
+          path: |
+            ${{ runner.temp }}/v0136-release-evidence/
+            ${{ runner.temp }}/v01210-touch-evidence/*.log
+          if-no-files-found: warn

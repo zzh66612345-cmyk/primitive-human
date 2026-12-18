@@ -1,10 +1,11 @@
 extends Node3D
-## A self-contained first camp inside the existing dry start clearing.
-## No terrain/forest generation changes, new citizens, or resource system.
+## Settlement movement, shared seats, finite carrying jobs and weather-sensitive fire.
+## Preserve the adult meshes, initial population, ecology and terrain generation.
 const Person := preload("res://src/people/camp_person.gd")
-const SLOT_RADIUS:=1.68
-const MAX_RADIUS:=3.04
-const MIN_FIRE_DISTANCE:=1.19
+const Navigation := preload("res://src/people/camp_navigation.gd")
+const SLOT_RADIUS:=2.18
+const MAX_RADIUS:=Navigation.RADIUS
+const MIN_FIRE_DISTANCE:=Navigation.FIRE_CLEARANCE
 const LABEL_FONT:=preload("res://assets/fonts/PrimitiveHumanUI.otf")
 var stream:Node3D
 var anchor:=Vector2.ZERO
@@ -13,6 +14,12 @@ var slots:Array[Vector2]=[]
 var fire:Node3D
 var fire_light:OmniLight3D
 var seats:Array[Node3D]=[]
+var nav:=Navigation.new()
+var jobs:Array[Dictionary]=[]
+var fire_strength:=1.0
+var deliveries:=0
+var replans:=0
+var _label_age:=0.0
 var demo:=false
 var age:=0.0
 var rng:=RandomNumberGenerator.new()
@@ -24,12 +31,21 @@ func setup(world_stream:Node3D,centre:Vector2,male:MeshInstance3D,female:MeshIns
 	for i in 6:
 		var a:=TAU*float(i)/6.0+0.18
 		slots.append(anchor+Vector2(cos(a),sin(a))*SLOT_RADIUS)
+	var obstacles:Array=[]
+	var eco:Variant=stream.get("ecosystem")
+	if is_instance_valid(eco):
+		var cell:Vector2i=eco._collision_cell(anchor)
+		for z in range(-5,6):
+			for x in range(-5,6):
+				obstacles.append_array(eco._solid_cells.get(cell+Vector2i(x,z),[]))
+	nav.configure(stream.world,anchor,obstacles,slots)
 	_make_fire()
 	for i in [0,2,4]:
 		_make_seat(i)
 	_add_actor(male,"male","adult",1)
 	if is_instance_valid(female):
 		_add_actor(female,"female","adult",2)
+	_make_jobs()
 	var runtime:=get_tree().root.get_node_or_null("GameRuntime")
 	if runtime!=null:
 		runtime.log_event("INFO","营地","初始火堆和自主活动已启用")
@@ -53,8 +69,8 @@ func _log(parent:Node3D,position:Vector3,length:float,radius:float,yaw:float,col
 	cylinder.top_radius=radius*0.91
 	cylinder.bottom_radius=radius
 	cylinder.height=length
-	cylinder.radial_segments=9
-	cylinder.rings=1
+	cylinder.radial_segments=16
+	cylinder.rings=2
 	var log_mesh:=_mesh(parent,cylinder,position,_material(color))
 	log_mesh.rotation=Vector3(0,yaw,PI*0.5)
 	return log_mesh
@@ -66,7 +82,26 @@ func _make_seat(index:int)->void:
 	add_child(seat)
 	seat.position=Vector3(p.x,stream.ground_at_rendered(p.x,p.y),p.y)
 	var radial:Vector2=(p-anchor).normalized()
-	_log(seat,Vector3(0,0.20,0),0.70,0.20,atan2(radial.x,radial.y),Color("#685037"))
+	var log:=_log(seat,Vector3(0,0.20,0),0.76,0.20,atan2(radial.x,radial.y),Color("#685037"))
+	# Cylinders use local Y as their axis. Longitudinal bark and end grain
+	# stay attached to the seat instead of adding world collision objects.
+	for n in 10:
+		var a:=float(n)*TAU/10.0
+		var bark:=CylinderMesh.new()
+		bark.top_radius=0.012
+		bark.bottom_radius=0.016
+		bark.height=0.71
+		bark.radial_segments=5
+		var q:=Vector3(cos(a)*0.187,0,sin(a)*0.187)
+		_mesh(log,bark,q,_material(Color("#483827").lightened(rng.randf_range(0.0,0.12))))
+	for sign_y:float in [-1.0,1.0]:
+		for ring in 3:
+			var cut:=CylinderMesh.new()
+			cut.top_radius=0.164-float(ring)*0.045
+			cut.bottom_radius=cut.top_radius
+			cut.height=0.003
+			cut.radial_segments=16
+			_mesh(log,cut,Vector3(0,sign_y*(0.382+float(ring)*0.003),0),_material(Color("#b1895b").darkened(0.08*float(ring))))
 	seats.append(seat)
 
 func _make_fire()->void:
@@ -175,7 +210,9 @@ func _add_actor(body:MeshInstance3D,sex:String,stage:String,slot:int,spawn_point
 	body.rotation.y=atan2(dir.x,dir.y)
 	var a:={"body":body,"skeleton":ske,"sex":sex,"stage":stage,"point":point,
 		"target":point,"slot":slot,"goal_slot":-1,"depart_slot":-1,"state":"idle" if slot<0 else ("sit" if slot%2==0 else "stand"),
-		"timer":rng.randf_range(3.3,7.3),"phase":0.0,"walk":0.0,"sit":0.0,"blocked":0.0}
+		"timer":rng.randf_range(3.3,7.3),"phase":0.0,"walk":0.0,"sit":0.0,"blocked":0.0,
+		"path":PackedVector2Array(),"waypoint":0,"velocity":Vector2.ZERO,"action":0.0,"job":-1,"bend":0.0,"carry":0.0,
+		"look":rng.randf_range(-0.65,0.65),"id":body.get_instance_id()}
 	actors.append(a)
 	_ground_actor(a)
 	return true
@@ -189,12 +226,12 @@ func _label(a:Dictionary)->void:
 	label.font=LABEL_FONT
 	var prefix:String={"youth":"少年","adult":"成年","elder":"老年"}[a.stage]
 	label.text=prefix+("男" if a.sex=="male" else "女")
-	label.font_size=32
-	label.pixel_size=0.003
+	label.font_size=28
+	label.pixel_size=0.0025
 	label.outline_size=6
 	label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test=false
-	label.position.y=body.mesh.get_aabb().end.y+0.20
+	label.position.y=body.mesh.get_aabb().end.y+0.13
 	body.add_child(label)
 
 func set_demo(on:bool)->void:
@@ -211,7 +248,7 @@ func set_demo(on:bool)->void:
 				# than failing to show one of the age/sex combinations.
 				for attempt in 36:
 					var a:=TAU*float(attempt)/36.0
-					var point:=anchor+Vector2(cos(a),sin(a))*2.70
+					var point:=anchor+Vector2(cos(a),sin(a))*3.3
 					if _safe(point,-1,-1):
 						_add_actor(Person.create(kind[0],kind[1]),kind[0],kind[1],-1,point)
 						break
@@ -221,6 +258,7 @@ func set_demo(on:bool)->void:
 		for i in range(actors.size()-1,-1,-1):
 			var a:Dictionary=actors[i]
 			if a.stage!="adult":
+				_release_job(a)
 				a.body.queue_free()
 				actors.remove_at(i)
 			else:
@@ -246,49 +284,131 @@ func _free_slot(ignore:int,exclude:int=-1)->int:
 			return i
 	return -1
 
+func _others(index:int)->Array[Vector2]:
+	var result:Array[Vector2]=[]
+	for i in actors.size():
+		if i!=index:
+			result.append(actors[i].point)
+	return result
+
 func _dry(point:Vector2)->bool:
-	return point.distance_to(anchor)<MAX_RADIUS and point.distance_to(anchor)>MIN_FIRE_DISTANCE and not stream.world.water_info(point.x,point.y).wet and stream.world.normal_at(point.x,point.y).y>0.97
+	return nav.terrain_clear(point)
 
 func _safe(point:Vector2,index:int,allowed_slot:int)->bool:
-	if not _dry(point):
+	var depart:int=actors[index].depart_slot if index>=0 else -1
+	return nav.clear(point,_others(index),allowed_slot,depart)
+
+func _plan(i:int,target:Vector2,state:String,slot:=-1)->bool:
+	var a:Dictionary=actors[i]
+	var previous:int=a.slot
+	var depart:int=previous if previous>=0 else int(a.depart_slot)
+	var path:=nav.route(a.point,target,_others(i),slot,depart)
+	if path.is_empty():
 		return false
-	for i in actors.size():
-		if i==index:
-			continue
-		if point.distance_to(actors[i].point)<0.62:
-			return false
-	for s in [0,2,4]:
-		if s!=allowed_slot and (index<0 or s!=int(actors[index].depart_slot)) and point.distance_to(slots[s])<0.40:
-			return false
+	a.depart_slot=depart
+	a.slot=-1
+	a.target=target
+	a.goal_slot=slot
+	a.path=path
+	a.waypoint=0
+	a.state=state
+	a.blocked=0.0
 	return true
+
+func _release_job(a:Dictionary)->void:
+	var index:int=a.job
+	if index<0 or index>=jobs.size():
+		a.job=-1
+		return
+	var job:Dictionary=jobs[index]
+	if job.owner==a.id and not job.done:
+		job.owner=-1
+		if job.held:
+			job.held=false
+			job.source=a.point
+			_place_job(job,job.source)
+	a.job=-1
+	a.carry=0.0
+
+func _make_jobs()->void:
+	# A finite collection task: actual pieces of firewood are brought from
+	# different safe outdoor locations to a stockpile. No endless spawning.
+	for i in 4:
+		var source:=Vector2.INF
+		var dest:=Vector2.INF
+		for j in 36:
+			var angle:=float(j)*TAU/36.0+float(i)*0.8
+			var p:=anchor+Vector2(cos(angle),sin(angle))*float(5+i)
+			if nav.clear(p,[]):
+				source=p
+				break
+		for j in 36:
+			var angle:=float(j)*TAU/36.0+2.3+float(i)*0.45
+			var p:=anchor+Vector2(cos(angle),sin(angle))*3.55
+			if nav.clear(p,[]):
+				dest=p
+				break
+		if not source.is_finite() or not dest.is_finite():
+			continue
+		var node:=Node3D.new()
+		node.name="Firewood"+str(i)
+		add_child(node)
+		_log(node,Vector3.ZERO,0.36,0.043,float(i),Color("#6e5137"))
+		var job:={"node":node,"source":source,"dest":dest,"owner":-1,"held":false,"done":false}
+		jobs.append(job)
+		_place_job(job,source)
+
+func _place_job(job:Dictionary,p:Vector2)->void:
+	var node:Node3D=job.node
+	node.position=Vector3(p.x,stream.ground_at_rendered(p.x,p.y)+0.055,p.y)
+	node.rotation=Vector3.ZERO
+
+func _approach(i:int,p:Vector2,state:String)->bool:
+	var from:Vector2=actors[i].point
+	var dir:Vector2=(from-p).normalized()
+	if dir.length_squared()<0.001:
+		dir=Vector2.RIGHT
+	for offset:float in [0.0,0.65,-0.65,1.3,-1.3,PI]:
+		var goal:=p+dir.rotated(offset)*0.48
+		if _plan(i,goal,state):
+			return true
+	return false
+
+func _assign_work(i:int)->bool:
+	var a:Dictionary=actors[i]
+	if a.stage=="elder" or a.job>=0:
+		return false
+	for j in jobs.size():
+		var job:Dictionary=jobs[j]
+		if job.done or job.owner!=-1:
+			continue
+		if _approach(i,job.source,"to_pickup"):
+			job.owner=a.id
+			a.job=j
+			return true
+	return false
 
 func _choose_walk(i:int)->void:
 	var a:Dictionary=actors[i]
-	var old_slot:int=a.slot
-	if old_slot>=0:
-		a.depart_slot=old_slot
-	a.slot=-1
-	var slot:=-1
-	if rng.randf()<0.56:
-		slot=_free_slot(i,old_slot)
-	if slot>=0:
-		a.goal_slot=slot
-		a.target=slots[slot]
-		a.state="gather"
-		a.blocked=0.0
+	if a.job>=0:
+		_release_job(a)
+	# Adults may collect one of the available pieces; elders favour resting.
+	if rng.randf()<0.43 and _assign_work(i):
 		return
-	for attempt in 30:
+	var old_slot:int=a.slot
+	var slot:=-1
+	if rng.randf()<(0.74 if a.stage=="elder" else 0.36):
+		slot=_free_slot(i,old_slot)
+	if slot>=0 and _plan(i,slots[slot],"gather",slot):
+		return
+	for attempt in 24:
 		var angle:=rng.randf_range(0,TAU)
-		var radius:=rng.randf_range(1.95,MAX_RADIUS-0.13)
+		var radius:=rng.randf_range(3.4,MAX_RADIUS-0.8)
 		var target:=anchor+Vector2(cos(angle),sin(angle))*radius
-		if _safe(target,i,-1) and target.distance_to(a.point)>0.80:
-			a.goal_slot=-1
-			a.target=target
-			a.state="walk"
-			a.blocked=0.0
+		if target.distance_to(a.point)>1.5 and _plan(i,target,"walk"):
 			return
 	a.state="idle"
-	a.timer=1.1
+	a.timer=1.3
 	a.goal_slot=-1
 
 func _ground_actor(a:Dictionary)->void:
@@ -308,10 +428,138 @@ func snap_ground()->void:
 	for s in seats:
 		s.position.y=stream.ground_at_rendered(s.position.x,s.position.z)
 
+func _arrive(i:int)->void:
+	var a:Dictionary=actors[i]
+	var next:String=a.state
+	a.velocity=Vector2.ZERO
+	a.path=PackedVector2Array()
+	var slot:int=a.goal_slot
+	a.goal_slot=-1
+	if slot>=0:
+		a.slot=slot
+		a.state="sit" if slot%2==0 else "stand"
+		a.timer=rng.randf_range(6.0,12.0)
+	elif next=="to_pickup" or next=="to_drop":
+		a.state="pickup" if next=="to_pickup" else "drop"
+		a.action=0.0
+	else:
+		a.state="idle"
+		a.timer=rng.randf_range(1.0,3.3)
+
+func _move_actor(i:int,dt:float)->Vector2:
+	var a:Dictionary=actors[i]
+	var current:Vector2=a.point
+	var path:PackedVector2Array=a.path
+	var n:int=a.waypoint
+	if n>=path.size():
+		_arrive(i)
+		return Vector2.ZERO
+	var vector:=path[n]-current
+	if vector.length()<0.10 and n+1<path.size():
+		n+=1
+		a.waypoint=n
+		vector=path[n]-current
+	if n==path.size()-1 and vector.length()<0.065 and _safe(path[n],i,a.goal_slot):
+		a.point=path[n]
+		_arrive(i)
+		return Vector2.ZERO
+	var speed:float=0.78 if a.stage=="elder" else (1.28 if a.stage=="youth" else 1.12)
+	if a.job>=0 and jobs[a.job].held:
+		speed*=0.82
+	var target_speed:=speed
+	if n==path.size()-1:
+		target_speed=minf(speed,sqrt(maxf(0.0,vector.length())*3.2))
+	var velocity:Vector2=(a.velocity as Vector2).move_toward(vector.normalized()*target_speed,dt*2.9)
+	var step:=velocity*dt
+	if step.length()>vector.length():
+		step=vector
+	var others:=_others(i)
+	var moved:=Vector2.ZERO
+	if nav.segment_clear(current,current+step,others,a.goal_slot,a.depart_slot):
+		moved=step
+	else:
+		# Prefer right-hand yielding to oncoming inhabitants; keep the
+		# same travel target and persistent path instead of oscillating.
+		for angle:float in [0.65,-0.65,1.15,-1.15,1.57,-1.57]:
+			var alt:=step.rotated(angle)*0.8
+			if alt.dot(vector)>-0.001 and nav.segment_clear(current,current+alt,others,a.goal_slot,a.depart_slot):
+				moved=alt
+				break
+	a.point=current+moved
+	a.velocity=moved/maxf(dt,0.001)
+	if int(a.depart_slot)>=0 and (a.point as Vector2).distance_to(slots[int(a.depart_slot)])>0.95:
+		a.depart_slot=-1
+	if moved.length()<0.008:
+		a.blocked=float(a.blocked)+dt
+	else:
+		a.blocked=maxf(0.0,float(a.blocked)-dt*0.25)
+	# Replan against the live positions if local steering cannot progress.
+	if a.blocked>0.65:
+		replans+=1
+		var route:=nav.route(a.point,a.target,others,a.goal_slot,a.depart_slot)
+		if not route.is_empty():
+			a.path=route
+			a.waypoint=0
+			a.blocked=0.0
+		elif a.blocked>2.6:
+			_release_job(a)
+			a.goal_slot=-1
+			a.state="idle"
+			a.timer=rng.randf_range(0.45,1.15)
+			a.blocked=0.0
+			a.velocity=Vector2.ZERO
+	return moved
+
+func _work_action(i:int,dt:float)->void:
+	var a:Dictionary=actors[i]
+	var j:int=a.job
+	if j<0 or j>=jobs.size():
+		a.state="idle"
+		a.timer=1.0
+		return
+	var job:Dictionary=jobs[j]
+	a.action=float(a.action)+dt
+	var t:float=clampf(float(a.action)/1.65,0.0,1.0)
+	a.bend=sin(t*PI)
+	if t>=0.5:
+		if a.state=="pickup" and not job.held:
+			job.held=true
+		elif a.state=="drop" and job.held:
+			job.held=false
+			job.done=true
+			job.owner=-1
+			_place_job(job,job.dest)
+			deliveries+=1
+	if t>=1.0:
+		a.bend=0.0
+		if a.state=="pickup":
+			if not _approach(i,job.dest,"to_drop"):
+				_release_job(a)
+				a.state="idle"
+				a.timer=1.0
+		else:
+			a.job=-1
+			a.state="idle"
+			a.timer=1.5
+
+func _weather(dt:float)->void:
+	var eco:Variant=stream.get("ecosystem")
+	var target:=1.0
+	if is_instance_valid(eco):
+		target=0.34 if eco.weather in [2,5] else (0.72 if eco.weather==4 else 1.0)
+	fire_strength=move_toward(fire_strength,target,dt*0.18)
+	fire_light.light_energy=(1.2+0.11*sin(age*11.0)+0.07*sin(age*17.3))*fire_strength
+	var flames:=fire.get_node("Flames") as CPUParticles3D
+	var smoke:=fire.get_node("Smoke") as CPUParticles3D
+	flames.scale_amount_min=0.27+0.30*fire_strength
+	flames.scale_amount_max=0.65+0.50*fire_strength
+	flames.initial_velocity_max=0.25+0.62*fire_strength
+	smoke.scale_amount_max=1.15+(1.0-fire_strength)*0.35
+
 func tick(delta:float)->void:
 	var dt:=minf(delta,0.075)
 	age+=dt
-	fire_light.light_energy=1.2+0.11*sin(age*11.0)+0.07*sin(age*17.3)
+	_weather(dt)
 	for i in actors.size():
 		var a:Dictionary=actors[i]
 		var body:MeshInstance3D=a.body
@@ -332,56 +580,43 @@ func tick(delta:float)->void:
 		elif a.state=="rise":
 			if float(a.sit)<0.025:
 				_choose_walk(i)
-		elif a.state in ["walk","gather"]:
-			var current:Vector2=a.point
-			var target:Vector2=a.target
-			var vector:=target-current
-			if vector.length()<0.07:
-				a.point=target
-				var s:int=a.goal_slot
-				if s>=0:
-					a.slot=s
-					a.state="sit" if s%2==0 else "stand"
-					a.timer=rng.randf_range(6.0,12.0)
-				else:
-					a.state="idle"
-					a.timer=rng.randf_range(1.1,3.8)
-				a.goal_slot=-1
-			else:
-				var speed:float=0.66 if a.stage=="elder" else (1.10 if a.stage=="youth" else 0.91)
-				var direction:=vector.normalized()
-				var potential:=current+direction*minf(vector.length(),speed*dt)
-				# Follow a tangential route if a straight line would cross the fire/another inhabitant.
-				var allowed:int=a.goal_slot
-				if not _safe(potential,i,allowed):
-					var radial:Vector2=(current-anchor).normalized()
-					var tangent:=Vector2(-radial.y,radial.x)
-					if tangent.dot(direction)<0.0:
-						tangent=-tangent
-					for alternative in [tangent,(tangent+radial*0.65).normalized(),-tangent,radial]:
-						var step:Vector2=current+(alternative as Vector2)*speed*dt
-						if _safe(step,i,allowed):
-							potential=step
-							break
-				if _safe(potential,i,allowed):
-					var moved:=potential-current
-					a.point=potential
-					if int(a.depart_slot)>=0 and potential.distance_to(slots[int(a.depart_slot)])>0.48:
-						a.depart_slot=-1
-					a.blocked=0.0
-					heading=atan2(moved.x,moved.y)
-					desired_walk=1.0
-					a.phase=float(a.phase)+moved.length()*TAU/(0.85 if a.stage=="elder" else 1.12)
-				else:
-					a.blocked=float(a.blocked)+dt
-					if float(a.blocked)>0.60:
-						_choose_walk(i)
-		a.walk=move_toward(float(a.walk),desired_walk,dt*4.0)
-		a.sit=move_toward(float(a.sit),desired_sit,dt*1.9)
-		body.rotation.y=lerp_angle(body.rotation.y,heading,1.0-exp(-dt*6.0))
-		Person.pose(a.skeleton,float(a.phase),float(a.walk),float(a.sit),a.stage,age+float(i))
-	snap_ground()
+		elif a.state in ["walk","gather","to_pickup","to_drop"]:
+			var moved:=_move_actor(i,dt)
+			if moved.length()>0.001:
+				heading=atan2(moved.x,moved.y)
+				desired_walk=clampf(moved.length()/maxf(dt,0.001)/(0.78 if a.stage=="elder" else 1.12),0.0,1.0)
+				a.phase=fposmod(float(a.phase)+moved.length()*TAU/Person.stride_length(a.stage),TAU)
+		elif a.state in ["pickup","drop"]:
+			var job:Dictionary=jobs[int(a.job)]
+			var p:Vector2=job.source if a.state=="pickup" else job.dest
+			var d:=p-(a.point as Vector2)
+			heading=atan2(d.x,d.y)
+			_work_action(i,dt)
+		a.walk=move_toward(float(a.walk),desired_walk,dt*3.0)
+		a.sit=move_toward(float(a.sit),desired_sit,dt*1.25)
+		var carrying:bool=a.job>=0 and jobs[int(a.job)].held
+		a.carry=move_toward(float(a.carry),1.0 if carrying else 0.0,dt*3.0)
+		body.rotation.y=lerp_angle(body.rotation.y,heading,1.0-exp(-dt*5.5))
+		Person.pose(a.skeleton,float(a.phase),float(a.walk),float(a.sit),a.stage,age+float(i),float(a.bend),float(a.carry))
+		_ground_actor(a)
+		if carrying:
+			var j:Dictionary=jobs[int(a.job)]
+			var ske:Skeleton3D=a.skeleton
+			ske.force_update_all_bone_transforms()
+			var grip:Transform3D=ske.global_transform*ske.get_bone_global_pose(16)
+			var node:Node3D=j.node
+			node.global_position=grip.origin+grip.basis*Vector3(0,-0.055,0.035)
+			node.rotation=Vector3(0,body.rotation.y+PI*0.5,0)
+		var label:=body.get_node_or_null("AgeLabel") as Label3D
+		if label!=null:
+			label.position.y=body.mesh.get_aabb().end.y+0.13-float(a.sit)*0.19+float(i%3)*0.045
+	_label_age+=dt
+	if _label_age>0.4:
+		_label_age=0.0
+		for s in seats:
+			s.position.y=stream.ground_at_rendered(s.position.x,s.position.z)
 
 func _exit_tree()->void:
 	actors.clear()
+	jobs.clear()
 	Person.clear_cache()

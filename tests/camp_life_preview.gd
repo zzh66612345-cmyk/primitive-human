@@ -83,7 +83,7 @@ func _run()->void:
 	var states:={}
 	var safe:=true
 	var min_separation:=INF
-	for step in 900:
+	for step in 2200:
 		camp.tick(0.05)
 		for i in camp.actors.size():
 			var a:Dictionary=camp.actors[i]
@@ -91,16 +91,34 @@ func _run()->void:
 			var p:Vector2=a.point
 			var id:int=a.body.get_instance_id()
 			max_move[id]=maxf(max_move[id],p.distance_to(starts[id]))
-			safe=safe and p.distance_to(camp.anchor)>1.17 and p.distance_to(camp.anchor)<3.08 and not page.stream.world.water_info(p.x,p.y).wet
+			safe=safe and p.distance_to(camp.anchor)>=camp.MIN_FIRE_DISTANCE-0.002 and p.distance_to(camp.anchor)<=camp.MAX_RADIUS+0.002 and not page.stream.world.water_info(p.x,p.y).wet
 			for j in range(i):
 				min_separation=minf(min_separation,p.distance_to(camp.actors[j].point))
-	check(safe,"45s in dry clearing outside fire")
-	check(min_separation>0.58,"no actor overlaps")
+	check(safe,"110s navigating dry terrain outside fire")
+	check(min_separation>0.83,"no actor overlaps")
 	print("CAMP_STATES ",states," min_sep=",min_separation," movement=",max_move)
 	check(states.has("walk") and states.has("sit") and states.has("stand") and states.has("rise") and states.has("gather"),"walk, stand, sit, rise, gather all occur")
 	for id in max_move:
 		check(float(max_move[id])>0.55,"individual autonomously moves "+str(id))
+	check(camp.deliveries>0,"firewood actually transported to stockpile")
+	page.controller.set_pose(camp.anchor,24.0,0.15,deg_to_rad(36.0))
+	for i in 10:
+		page.controller.update(0.05,page.size.y)
+		await process_frame
 	await _capture(page,"camp-activity")
+	# Real ecosystem instances, not the static animal review field.
+	var eco:Node3D=page.stream.ecosystem
+	for kind in eco.ANIMALS:
+		var target:Vector3=eco.nearest(kind,Vector2(camp.anchor.x,camp.anchor.y))
+		check(target!=Vector3.INF,"live animal location "+kind)
+		if target==Vector3.INF:
+			continue
+		eco.camera_eye=target+Vector3(0,3,0)
+		eco.advance(0.2,target,3)
+		var valid:=true
+		for visual in eco.rendered_instances[kind]:
+			valid=valid and int(visual.stage)==eco.age_stage(eco.records[kind][visual.index])
+		check(valid and eco.visible_mesh_count(kind)>0,"live reviewed mesh and age binding "+kind)
 	camp.set_demo(false)
 	await process_frame
 	check(camp.actors.size()==2,"age preview removes only temporary four")

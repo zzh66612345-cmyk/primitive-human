@@ -18,7 +18,7 @@ func _initialize() -> void:
 		if path.begins_with("/") or ".." in path.split("/") or path.ends_with("/") or path.contains("\\"):
 			quit(4)
 			return
-		var allowed := path == "updates/content.json" or path == ".godot/uid_cache.bin" or path in ["src/people/human_model_natural.gdc", "src/people/human_model_natural.gd.remap", "src/people/camp_life.gdc", "src/people/camp_life.gd.remap", "src/people/camp_person.gdc", "src/people/camp_person.gd.remap"]
+		var allowed := path == "updates/content.json" or path == ".godot/uid_cache.bin" or path in ["src/people/human_model_natural.gdc", "src/people/human_model_natural.gd.remap", "src/people/camp_life.gdc", "src/people/camp_life.gd.remap", "src/people/camp_person.gdc", "src/people/camp_person.gd.remap", "src/people/camp_navigation.gdc", "src/people/camp_navigation.gd.remap"]
 		for prefix in ["src/map/", "src/ui/", "assets/", ".godot/imported/", ".godot/exported/"]:
 			allowed = allowed or path.begins_with(prefix)
 		if path.begins_with("src/ui/services/") or path.begins_with("src/ui/theme.") or path.begins_with("src/ui/modal."):
