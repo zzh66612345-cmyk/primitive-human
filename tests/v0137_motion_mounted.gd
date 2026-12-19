@@ -68,7 +68,7 @@ func _run()->void:
 		for surface in original.get_surface_count():
 			check(original.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]==model.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX],"adult exact vertices "+a.sex+" "+str(surface))
 			check(original.surface_get_material(surface)==model.mesh.surface_get_material(surface),"adult source material "+str(surface))
-		check(a.skeleton.get_bone_count()==23 and model.skin!=null,"actual rig "+a.sex)
+		check(a.skeleton.get_bone_count()==39 and model.skin!=null,"actual rig "+a.sex)
 		check(absf(model.mesh.get_aabb().size.y*model.scale.y-float(Person.HEIGHTS[a.sex][a.stage]))<0.005,"adult metric height "+a.sex)
 	for i in 30:
 		camp.tick(0.05)

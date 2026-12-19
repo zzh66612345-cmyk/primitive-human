@@ -75,11 +75,23 @@ func _run():
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
 		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+		var digit_vertices: Dictionary = {}
+		for i in vertices.size():
+			for k in 4:
+				var bone_id:=bones[i*4+k]
+				if bone_id>=23 and bone_id<39 and weights[i*4+k]>0.01:
+					digit_vertices[bone_id]=digit_vertices.get(bone_id,0)+1
+		for bone_id in range(23,39):
+			if digit_vertices.get(bone_id,0)<5:
+				push_error("Digit bone has insufficient weighted vertices: %s %s %d" % [a.sex,a.stage,bone_id])
+				quit(1)
+				return
+		print("DIGIT_WEIGHT_COVERAGE ",a.sex," ",a.stage," ",digit_vertices)
 		for i in vertices.size():
 			var hand_weights := [0.0,0.0]
 			for k in 4:
-				if bones[i*4+k] in [10,21]: hand_weights[0] += weights[i*4+k]
-				if bones[i*4+k] in [16,22]: hand_weights[1] += weights[i*4+k]
+				if (bones[i*4+k] in [10,21] or bones[i*4+k] in range(23,31)): hand_weights[0] += weights[i*4+k]
+				if (bones[i*4+k] in [16,22] or bones[i*4+k] in range(31,39)): hand_weights[1] += weights[i*4+k]
 			for side in 2:
 				if hand_weights[side] >= 0.75:
 					hand_points[side].append([vertices[i],bones.slice(i*4,i*4+4),weights.slice(i*4,i*4+4)])
