@@ -549,7 +549,7 @@ const WORK_SECONDS:=2.6
 const LOG_RADIUS:=0.043
 # The IK target is the hand pivot, not the skin surface. Clearance accounts
 # for the volume between this pivot and the deepest palm/finger vertices.
-const GRIP_PALM_CLEARANCE:=0.030
+const GRIP_PALM_CLEARANCE:=0.045
 const GRIP_SPAN:=0.105
 
 func _work_action(i:int,dt:float)->void:
