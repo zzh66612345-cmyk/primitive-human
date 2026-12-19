@@ -1,0 +1,149 @@
+name: V0.13.10 official character intersection release
+on:
+  push:
+    branches: [release-v01310-character]
+    paths: ['.github/release-requests/V0.13.10.json', '.github/workflows/v01310-character-release.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: primitive-human-android-release
+  cancel-in-progress: false
+jobs:
+  publish-verified-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    env:
+      VERSION: V0.13.10
+      RELEASE_TAG: V0.13.10
+      RESOURCE_VERSION_CODE: '13'
+      BASE_VERSION: V0.13
+      BASE_APK_RELEASE: V0.13
+      UPDATE_KIND: pck
+      TITLE: 原始人(V0.13.10)
+      SOURCE_COMMIT: ${{ github.sha }}
+      CANDIDATE: 41454f1be5d8c98bbaa8b03635a2dcfc61362e99
+      PRIOR: 2c99e42ab884b7a49da3c6261fe8d8d9494e3bc3
+      CANDIDATE_RUN: '50451900368'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify authorization, exact tested source and artifact provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          [[ "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" == "$PRIOR" ]]
+          [[ "$(gh api "$api/git/ref/heads/release-v01310-character" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "$api/releases/latest" --jq .tag_name)" == V0.13.9 ]]
+          git merge-base --is-ancestor "$PRIOR" "$CANDIDATE"
+          git merge-base --is-ancestor "$CANDIDATE" HEAD
+          git diff --exit-code "$CANDIDATE" HEAD -- assets art-source src tests scripts android_bridge project.godot export_presets.cfg updates
+          git diff --exit-code "$PRIOR" HEAD -- assets art-source src/update android_bridge project.godot export_presets.cfg updates/channel.json updates/public-key.pem src/map src/ui
+          jq -e --arg sha "$CANDIDATE" --argjson run "$CANDIDATE_RUN" '.version=="V0.13.10" and .previous=="V0.13.9" and .approval=="publish-v01310-character" and .source_candidate_commit==$sha and .source_candidate_run==$run and .android_device_qa=="not_performed" and .visual_review=="automated_render_and_geometry_checks"' .github/release-requests/V0.13.10.json
+          # Fail closed; the release branch can be prepared before the exact CI
+          # candidate finishes, but cannot publish without all candidate gates.
+          for attempt in $(seq 1 162); do
+            run=$(gh api "$api/actions/runs/$CANDIDATE_RUN")
+            jq -e --arg sha "$CANDIDATE" '.head_sha==$sha and .head_branch=="development-v01310-character" and .path==".github/workflows/v01310-character-candidate.yml" and .event=="push"' <<< "$run"
+            status=$(jq -er .status <<< "$run")
+            if [[ "$status" == completed ]]; then
+              jq -e '.conclusion=="success"' <<< "$run"
+              break
+            fi
+            if [[ "$attempt" == 162 ]]; then echo "Candidate timeout"; exit 1; fi
+            echo "Waiting for exact candidate: $status"
+            sleep 30
+          done
+          artifact=$(gh api "$api/actions/runs/$CANDIDATE_RUN/artifacts" | jq -ce --arg sha "$CANDIDATE" '[.artifacts[]|select(.name=="v01310-character-candidate-evidence" and .expired==false and .workflow_run.head_sha==$sha)]|if length==1 then .[0] else error("Missing or duplicate candidate artifact") end')
+          id=$(jq -er .id <<< "$artifact")
+          digest=$(jq -er .digest <<< "$artifact")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'ARTIFACT_ID=%s\nARTIFACT_SHA256=%s\n' "$id" "${digest#sha256:}" >> "$GITHUB_ENV"
+          python3 scripts/update/release_guard.py "$VERSION" "$UPDATE_KIND" "$BASE_VERSION"
+      - name: Retrieve exact already-tested cumulative and incremental packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          zip="$RUNNER_TEMP/verified-candidate.zip"
+          gh api "$api/actions/artifacts/$ARTIFACT_ID/zip" > "$zip"
+          printf '%s  %s\n' "$ARTIFACT_SHA256" "$zip" | sha256sum -c
+          python3 - "$zip" "$RUNNER_TEMP" <<'PY'
+          import pathlib, sys, zipfile, shutil, struct
+          dest = pathlib.Path(sys.argv[2])
+          names = ("resources.pck", "incremental.pck", "resource-index.json", "incremental-from.txt", "candidate.sha256", "incremental-extra/resources-from-V0.13.6.pck", "incremental-extra/resources-from-V0.13.7.pck", "incremental-extra/resources-from-V0.13.8.pck")
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              def find(name):
+                  matches = [p for p in archive.namelist() if p == name or p == "v01310-release-evidence/" + name]
+                  if len(matches) != 1:
+                      raise ValueError("Expected exactly one evidence item: " + name)
+                  return matches[0]
+              expected_logs = {
+                  "source-mesh-clip.log": "MESH_CLIP_RESULT poses=294 failures=0",
+                  "mounted-mesh-clip.log": "MESH_CLIP_RESULT poses=294 failures=0",
+                  "wood-clip.log": "WOOD_CLIP_RESULT failures=0",
+                  "motion-unit.log": "MOTION_UNIT_RESULT failures=0",
+                  "camp-unit.log": "CAMP_UNIT_RESULT failures=0",
+                  "contact-unit.log": "CONTACT_RESULT failures=0",
+                  "transport-unit.log": "TRANSPORT_RESULT failures=0",
+              }
+              for mode in ("cumulative", "V0.13.6", "V0.13.9"):
+                  expected_logs[mode + "/test.log"] = "CAMP_LIFE_RESULT failures=0"
+                  pngs = [p for p in archive.namelist() if p.startswith(mode + "/") and p.endswith(".png") or p.startswith("v01310-release-evidence/" + mode + "/") and p.endswith(".png")]
+                  if len(pngs) != 7:
+                      raise ValueError("Seven real render captures required: " + mode)
+                  for png in pngs:
+                      data = archive.read(png)
+                      if data[:8] != b"\x89PNG\r\n\x1a\n" or len(data) < 12000:
+                          raise ValueError("Invalid/blank render capture: " + png)
+                      w,h = struct.unpack_from(">II", data, 16)
+                      if w < 640 or h < 360:
+                          raise ValueError("Low resolution game render: " + png)
+              for mode in ("cumulative", "V0.13.6", "V0.13.7", "V0.13.8", "V0.13.9"):
+                  expected_logs["net-" + mode + ".log"] = "V01310_UPDATE_MOUNTED failures=0"
+              for name, marker in expected_logs.items():
+                  data = archive.read(find(name)).decode("utf-8", "replace")
+                  if marker not in data or any(line.startswith("FAIL ") for line in data.splitlines()) or "SCRIPT ERROR" in data or "SHADER ERROR" in data:
+                      raise ValueError("Required successful QA missing: " + name)
+              for name in names:
+                  entries = [p for p in archive.namelist() if p == name or p == "v01310-release-evidence/" + name]
+                  if len(entries) != 1:
+                      raise ValueError("Expected one tested candidate resource: " + name)
+                  (dest / name).parent.mkdir(parents=True, exist_ok=True)
+                  with archive.open(entries[0]) as source, (dest / name).open("wb") as target:
+                      shutil.copyfileobj(source, target)
+          PY
+          (cd "$RUNNER_TEMP"; sha256sum --strict -c candidate.sha256)
+          test "$(cat "$RUNNER_TEMP/incremental-from.txt")" = V0.13.9
+          test -s "$RUNNER_TEMP/resources.pck"
+          test "$(stat -c %s "$RUNNER_TEMP/incremental.pck")" -lt 1048576
+          for v in V0.13.6 V0.13.7 V0.13.8; do
+            test -s "$RUNNER_TEMP/incremental-extra/resources-from-$v.pck"
+            test "$(stat -c %s "$RUNNER_TEMP/incremental-extra/resources-from-$v.pck")" -lt 1048576
+          done
+          jq -e '.version=="V0.13.10" and .base=="V0.13" and (.files|type)=="object"' "$RUNNER_TEMP/resource-index.json"
+          echo V01310_EXACT_CANDIDATE_VERIFIED
+      - name: Sign and publish official online update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          [[ "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" == "$PRIOR" ]]
+          [[ "$(gh api "$api/git/ref/heads/release-v01310-character" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "$api/releases/latest" --jq .tag_name)" == V0.13.9 ]]
+          (cd "$RUNNER_TEMP"; sha256sum --strict -c candidate.sha256)
+          bash scripts/update/distribute.sh
+          gh api "$api/releases/latest" | jq -e --arg title "$TITLE" '.tag_name=="V0.13.10" and .name==$title and .draft==false and ([.assets[].name]|sort)==["resource-index.json","resources-from-V0.13.6.pck","resources-from-V0.13.7.pck","resources-from-V0.13.8.pck","resources-from-V0.13.9.pck","resources.pck","update.json"]'
+          gh api --method PATCH "$api/git/refs/heads/main" -f sha="$GITHUB_SHA" -F force=false --jq .object.sha | grep -Fx "$GITHUB_SHA"
+          echo V01310_FORMAL_RELEASE_VERIFIED
+

@@ -1,0 +1,9 @@
+{
+  "version": "V0.13.10",
+  "previous": "V0.13.9",
+  "approval": "publish-v01310-character",
+  "source_candidate_commit": "41454f1be5d8c98bbaa8b03635a2dcfc61362e99",
+  "source_candidate_run": 50451900368,
+  "android_device_qa": "not_performed",
+  "visual_review": "automated_render_and_geometry_checks"
+}
