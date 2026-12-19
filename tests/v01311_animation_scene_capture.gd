@@ -2,6 +2,7 @@ extends SceneTree
 ## Render the Blender study on the existing valley map in an isolated test scene.
 ## This does not install the study in gameplay or mark it visually accepted.
 const STUDY:="res://assets/studies/v01311/adult_male_animation_study.glb"
+const Grounding=preload("res://src/people/animation/study_grounding.gd")
 func _initialize()->void:call_deferred("_run")
 func _run()->void:
 	var output:=OS.get_environment("V01311_CAPTURE_DIR")
@@ -51,6 +52,17 @@ func _run()->void:
 		quit(6)
 		return
 	var player:AnimationPlayer=players[0]
+	# Keep each captured frame synchronized with the pose we explicitly seek.
+	player.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	var grounder:Variant=null
+	var study_base_y:=study.position.y
+	if OS.get_environment("V01311_GROUND_STUDY")=="1":
+		var skels:=study.find_children("*","Skeleton3D",true,false)
+		var mesh_nodes:=study.find_children("*","MeshInstance3D",true,false)
+		if skels.size()!=1 or mesh_nodes.size()!=1:
+			quit(8)
+			return
+		grounder=Grounding.new(mesh_nodes[0],skels[0])
 	page.camera.fov=39.0
 	var target:Vector2=actor.point
 	page.controller.set_pose(target,3.2,0.65,deg_to_rad(22.0))
@@ -65,6 +77,7 @@ func _run()->void:
 		player.play(clip)
 		for frame in (25 if walk_only else 48):
 			player.seek(float(frame)/24.0,true)
+			if grounder!=null:study.position.y=study_base_y+grounder.root_offset()
 			await process_frame
 			await RenderingServer.frame_post_draw
 			var image:Image=page.world_view.get_texture().get_image()
