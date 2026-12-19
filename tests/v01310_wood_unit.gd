@@ -102,6 +102,8 @@ func _run():
 	var deepest := -INF
 	var largest_gap := -INF
 	var missing_hand_samples := 0
+	var hand_bad_by_state:Dictionary = {}
+	var carry_separated := 0
 	var counts={}
 	var worst={}
 	var deep={}
@@ -147,18 +149,23 @@ func _run():
 				var depth:=0.043-min_hand
 				deepest=maxf(deepest,depth)
 				largest_gap=maxf(largest_gap,-depth)
-				if depth>0.008: hand_intruding += 1
+				if a.state == "to_drop" and depth < -0.010:
+					carry_separated += 1
+				if depth>0.008:
+					hand_intruding += 1
+					var state_side:="%s/%s/%s/%s" % [a.sex,a.stage,a.state,"L" if side==0 else "R"]
+					hand_bad_by_state[state_side]=hand_bad_by_state.get(state_side,0)+1
 			var k=a.state
 			counts[k]=counts.get(k,0)+1
 			worst[k]=minf(worst.get(k,INF),min_r)
 			if min_r<0.043-0.002:
 				deep[k]=deep.get(k,0)+1
 				if deep[k]<6:print("CLIP ",a.sex," ",a.stage," ",a.state," action=",a.action," distance=",min_r," centre=",center)
-	print("WOOD_HAND_DIAGNOSTIC hand_frames=",hand_frames," frames_deeper_than_8mm=",hand_intruding," max_signed_depth_m=",deepest," largest_minimum_gap_m=",largest_gap," missing_hand_samples=",missing_hand_samples)
-	print("WOOD_CLIP_METRICS samples=",counts," closest radius=",worst," penetrating=",deep," deliveries=",camp.deliveries)
+	print("WOOD_HAND_DIAGNOSTIC hand_frames=",hand_frames," frames_deeper_than_8mm=",hand_intruding," max_signed_depth_m=",deepest," largest_minimum_gap_m=",largest_gap," missing_hand_samples=",missing_hand_samples," deep_by_character_state_side=",hand_bad_by_state," carry_hand_frames_over_10mm_gap=",carry_separated)
+	print("WOOD_CLIP_METRICS samples=",counts," closest radius=",worst," penetrating=",deep," deliveries=",camp.deliveries," max_grip_error_m=",camp.grip_error_max," rejected_grasps=",camp.rejected_grasps)
 	var ok:bool=counts.get("pickup",0)>20 and counts.get("drop",0)>20 and counts.get("to_drop",0)>100
 	ok=ok and deep.is_empty() and camp.deliveries==camp.jobs.size() and camp.grip_error_max<0.040
-	ok=ok and hand_frames>200 and hand_intruding==0 and missing_hand_samples==0
+	ok=ok and hand_frames>200 and hand_intruding==0 and missing_hand_samples==0 and carry_separated==0
 	print("WOOD_CLIP_RESULT failures=",0 if ok else 1)
 	stream.queue_free()
 	await process_frame
