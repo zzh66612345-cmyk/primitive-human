@@ -66,6 +66,57 @@ func _run() -> void:
 				return
 			index += 1
 		print("VIDEO_SUBJECT ",actor.sex," ",actor.stage," frames=144")
+	# Record the live camp simulation while an actual job transitions through
+	# pickup, walking with wood and placing it down. Use the real held prop and
+	# the game's hand solver rather than placing a stand-in in the scene.
+	var found: Dictionary = {}
+	var active := ""
+	var selected := -1
+	var remaining := 0
+	for step in 2600:
+		camp.tick(0.05)
+		if remaining == 0:
+			for i in camp.actors.size():
+				var candidate: Dictionary = camp.actors[i]
+				if candidate.job < 0:
+					continue
+				var job: Dictionary = camp.jobs[candidate.job]
+				var event := ""
+				if candidate.state == "pickup" and not found.has("pickup"):
+					event = "pickup"
+				elif candidate.state == "to_drop" and job.held and not found.has("carry"):
+					event = "carry"
+				elif candidate.state == "drop" and job.held and not found.has("drop"):
+					event = "drop"
+				if not event.is_empty():
+					active = event
+					selected = i
+					remaining = 48
+					found[event] = true
+					break
+		if remaining == 0:
+			continue
+		var person: Dictionary = camp.actors[selected]
+		var point: Vector2 = person.point
+		page.controller.set_pose(point,4.8,0.65,deg_to_rad(22.0))
+		page.controller.update(0.05,page.size.y)
+		page.stream.focus = Vector3(point.x,page.controller.ground_elevation,point.y)
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var image: Image = page.world_view.get_texture().get_image()
+		if image == null or image.is_empty() or image.save_png(output.path_join("%04d.png"%index)) != OK:
+			quit(7)
+			return
+		index += 1
+		remaining -= 1
+		if remaining == 0:
+			print("VIDEO_JOB ",active," frames=48")
+		if found.size() == 3 and remaining == 0:
+			break
+	if found.size() != 3:
+		push_error("Missing live wood-carry sequences: "+str(found))
+		quit(8)
+		return
 	print("VIDEO_CAPTURE frames=",index)
 	page.queue_free()
 	await process_frame
