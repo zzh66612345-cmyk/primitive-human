@@ -90,9 +90,9 @@ func _run():
 	var counts={}
 	var worst={}
 	var deep={}
-	for i in 2200:
-		camp.tick(0.05)
-		if i%2!=0:continue
+	# Inspect every simulation frame over the same 110-second camp run.
+	for i in 2640:
+		camp.tick(1.0/24.0)
 		for a in camp.actors:
 			if a.job<0 or not camp.jobs[a.job].held:continue
 			var job=camp.jobs[a.job]

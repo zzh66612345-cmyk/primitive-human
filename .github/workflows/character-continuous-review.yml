@@ -29,7 +29,7 @@ jobs:
           grep -F 'MESH_PROBE_DONE poses=294' "$out/mesh-probe.log"
           timeout 420 blender -b -t 2 --python-exit-code 1 --python scripts/art/check_v01310_mesh.py -- "$RUNNER_TEMP/mesh-probe" 2>&1 | tee "$out/intersections.log"
           grep -F 'MESH_CLIP_RESULT poses=294 failures=0' "$out/intersections.log"
-          timeout 300 godot --headless --script res://tests/v01310_wood_unit.gd 2>&1 | tee "$out/wood.log"
+          timeout 600 godot --headless --script res://tests/v01310_wood_unit.gd 2>&1 | tee "$out/wood.log"
           grep -F 'WOOD_CLIP_RESULT failures=0' "$out/wood.log"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
