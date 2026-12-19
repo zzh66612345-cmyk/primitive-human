@@ -1,0 +1,74 @@
+extends SceneTree
+## Render the Blender study on the existing valley map in an isolated test scene.
+## This does not install the study in gameplay or mark it visually accepted.
+const STUDY:="res://assets/studies/v01311/adult_male_animation_study.glb"
+func _initialize()->void:call_deferred("_run")
+func _run()->void:
+	var output:=OS.get_environment("V01311_CAPTURE_DIR")
+	if output.is_empty() or DisplayServer.get_name()=="headless":
+		quit(2)
+		return
+	DirAccess.make_dir_recursive_absolute(output)
+	root.size=Vector2i(1280,720)
+	var menu:=load("res://src/ui/menu.tscn").instantiate() as Control
+	root.add_child(menu)
+	await process_frame
+	menu._create_map("valley")
+	var page:Control
+	for child in root.get_children():
+		if child.get("seed_value")==128304:page=child as Control
+	if page==null:
+		quit(3)
+		return
+	var deadline:=Time.get_ticks_msec()+180000
+	while (page.controller==null or not is_instance_valid(page.camp_life)) and Time.get_ticks_msec()<deadline:
+		await process_frame
+	if page.controller==null or not is_instance_valid(page.camp_life):
+		quit(4)
+		return
+	page.set_process(false)
+	page.stream.ecosystem.speed=0.0
+	page.stream.ecosystem.weather=0
+	page.stream._apply_climate()
+	var actor:Dictionary={}
+	for a in page.camp_life.actors:
+		if a.sex=="male" and a.stage=="adult":
+			actor=a
+			break
+	if actor.is_empty():
+		quit(5)
+		return
+	var body:MeshInstance3D=actor.body
+	body.visible=false
+	var study:Node3D=(load(STUDY) as PackedScene).instantiate()
+	body.get_parent().add_child(study)
+	study.position=body.position
+	study.rotation=body.rotation
+	var players:=study.find_children("*","AnimationPlayer",true,false)
+	if players.size()!=1:
+		quit(6)
+		return
+	var player:AnimationPlayer=players[0]
+	page.camera.fov=39.0
+	var target:Vector2=actor.point
+	page.controller.set_pose(target,3.2,0.65,deg_to_rad(22.0))
+	for warmup in 20:
+		page.controller.update(0.12,page.size.y)
+		page.stream.focus=Vector3(target.x,page.controller.ground_elevation,target.y)
+		await process_frame
+	var index:=0
+	for clip in ["idle_study","walk_study"]:
+		player.play(clip)
+		for frame in 48:
+			player.seek(float(frame)/24.0,true)
+			await process_frame
+			await RenderingServer.frame_post_draw
+			var image:Image=page.world_view.get_texture().get_image()
+			if image==null or image.is_empty() or image.save_png(output.path_join("%04d.png"%index))!=OK:
+				quit(7)
+				return
+			index+=1
+	print("V01311_SCENE_CAPTURE frames=",index)
+	page.queue_free()
+	await process_frame
+	quit(0)
