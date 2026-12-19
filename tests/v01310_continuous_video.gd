@@ -74,21 +74,22 @@ func _run() -> void:
 	var active := ""
 	var selected := -1
 	var remaining := 0
-	for step in 2600:
-		camp.tick(0.05)
+	for step in 4000:
+		camp.tick(1.0/24.0)
 		if remaining == 0:
 			for i in camp.actors.size():
 				var candidate: Dictionary = camp.actors[i]
-				if candidate.job < 0:
-					continue
-				var job: Dictionary = camp.jobs[candidate.job]
 				var event := ""
-				if candidate.state == "pickup" and not found.has("pickup"):
-					event = "pickup"
-				elif candidate.state == "to_drop" and job.held and not found.has("carry"):
-					event = "carry"
-				elif candidate.state == "drop" and job.held and not found.has("drop"):
-					event = "drop"
+				if candidate.state in ["walk", "sit", "rise"] and not found.has(candidate.state):
+					event = candidate.state
+				if candidate.job >= 0:
+					var job: Dictionary = camp.jobs[candidate.job]
+					if candidate.state == "pickup" and not found.has("pickup"):
+						event = "pickup"
+					elif candidate.state == "to_drop" and job.held and not found.has("carry"):
+						event = "carry"
+					elif candidate.state == "drop" and job.held and not found.has("drop"):
+						event = "drop"
 				if not event.is_empty():
 					active = event
 					selected = i
@@ -100,7 +101,7 @@ func _run() -> void:
 		var person: Dictionary = camp.actors[selected]
 		var point: Vector2 = person.point
 		page.controller.set_pose(point,3.2,0.65,deg_to_rad(22.0))
-		page.controller.update(0.05,page.size.y)
+		page.controller.update(1.0/24.0,page.size.y)
 		page.stream.focus = Vector3(point.x,page.controller.ground_elevation,point.y)
 		await process_frame
 		await RenderingServer.frame_post_draw
@@ -112,9 +113,9 @@ func _run() -> void:
 		remaining -= 1
 		if remaining == 0:
 			print("VIDEO_JOB ",active," frames=48")
-		if found.size() == 3 and remaining == 0:
+		if found.size() == 6 and remaining == 0:
 			break
-	if found.size() != 3:
+	if found.size() != 6:
 		push_error("Missing live wood-carry sequences: "+str(found))
 		quit(8)
 		return

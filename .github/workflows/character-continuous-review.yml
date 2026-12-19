@@ -38,8 +38,8 @@ jobs:
           out="$RUNNER_TEMP/character-review"
           mkdir -p "$CAMP_VIDEO_DIR"
           timeout 1800 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v01310_continuous_video.gd 2>&1 | tee "$out/video.log"
-          grep -F 'VIDEO_CAPTURE frames=1008' "$out/video.log"
-          test "$(find "$CAMP_VIDEO_DIR" -name '*.png' | wc -l)" -eq 1008
+          grep -F 'VIDEO_CAPTURE frames=1152' "$out/video.log"
+          test "$(find "$CAMP_VIDEO_DIR" -name '*.png' | wc -l)" -eq 1152
           ffmpeg -v error -framerate 24 -i "$CAMP_VIDEO_DIR/%04d.png" -c:v libx264 -crf 18 -pix_fmt yuv420p "$out/character-baseline.mp4"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
