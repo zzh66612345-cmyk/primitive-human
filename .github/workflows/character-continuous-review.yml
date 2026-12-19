@@ -1,0 +1,54 @@
+name: Character continuous-frame baseline
+on:
+  push:
+    branches: [fix-v01310-character-clipping]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      QA_VERSION: V0.13.10
+      QA_KIND: pck
+      QA_BASE: V0.13
+      QA_TEST_TIMEOUT: '600'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/v01210-touch-check
+      - name: Check existing body and garment intersections
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/character-review"
+          mkdir -p "$out" "$RUNNER_TEMP/mesh-probe"
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 install -y blender
+          MESH_PROBE_OUTPUT="$RUNNER_TEMP/mesh-probe" timeout 420 godot --headless --script res://tests/v01310_mesh_probe.gd 2>&1 | tee "$out/mesh-probe.log"
+          grep -F 'MESH_PROBE_DONE poses=294' "$out/mesh-probe.log"
+          timeout 420 blender -b -t 2 --python-exit-code 1 --python scripts/art/check_v01310_mesh.py -- "$RUNNER_TEMP/mesh-probe" 2>&1 | tee "$out/intersections.log"
+          grep -F 'MESH_CLIP_RESULT poses=294 failures=0' "$out/intersections.log"
+          timeout 300 godot --headless --script res://tests/v01310_wood_unit.gd 2>&1 | tee "$out/wood.log"
+          grep -F 'WOOD_CLIP_RESULT failures=0' "$out/wood.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: character-hand-diagnostic
+          path: ${{ runner.temp }}/character-review/wood.log
+          if-no-files-found: error
+      - name: Capture continuous game frames and assemble video
+        run: |
+          set -euo pipefail
+          export CAMP_VIDEO_DIR="$RUNNER_TEMP/character-frames" LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=2
+          out="$RUNNER_TEMP/character-review"
+          mkdir -p "$CAMP_VIDEO_DIR"
+          timeout 1800 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v01310_continuous_video.gd 2>&1 | tee "$out/video.log"
+          grep -F 'VIDEO_CAPTURE frames=1152' "$out/video.log"
+          test "$(find "$CAMP_VIDEO_DIR" -name '*.png' | wc -l)" -eq 1152
+          ffmpeg -v error -framerate 24 -i "$CAMP_VIDEO_DIR/%04d.png" -c:v libx264 -crf 18 -pix_fmt yuv420p "$out/character-baseline.mp4"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: character-continuous-baseline
+          path: ${{ runner.temp }}/character-review/
+          if-no-files-found: warn

@@ -406,8 +406,14 @@ static func reach_hand(ske:Skeleton3D,side:int,target_world:Vector3,amount:float
 	if axis.length_squared()<0.001:axis=Vector3.DOWN
 	var distance:=clampf(shoulder.distance_to(desired_wrist),absf(upper-lower)+0.002,upper+lower-0.002)
 	var pole:=Vector3(-1.0 if side==0 else 1.0,-0.34,-0.27)
-	pole=(pole-axis*pole.dot(axis)).normalized()
-	if pole.length_squared()<0.001:pole=Vector3.BACK
+	pole-=axis*pole.dot(axis)
+	if pole.length_squared()<0.000001:
+		# A wrist target along the preferred elbow direction has no unique
+		# bend plane. Pick a perpendicular reference to keep both arm
+		# segments at their actual lengths through this alignment.
+		var reference:=Vector3.UP if absf(axis.y)<0.9 else Vector3.RIGHT
+		pole=reference-axis*reference.dot(axis)
+	pole=pole.normalized()
 	var along:float=(upper*upper-lower*lower+distance*distance)/(2.0*distance)
 	var elbow:=shoulder+axis*along+pole*sqrt(maxf(0.0,upper*upper-along*along))
 	_aim(ske,arm,fore,elbow-shoulder)

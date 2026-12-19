@@ -31,7 +31,29 @@ func _run():
 	stream.add_child(female)
 	camp.setup(stream,Vector2.ZERO,male,female)
 	camp.set_demo(true)
+	# When the desired wrist is collinear with the preferred elbow pole,
+	# the fallback must still produce a reachable two-segment arm.
+	for actor in camp.actors:
+		var skeleton:Skeleton3D=actor.skeleton
+		for side in 2:
+			Person.pose(skeleton,0.0,0.0,0.0,actor.stage,0.0)
+			skeleton.force_update_all_bone_transforms()
+			var shoulder:=8 if side==0 else 14
+			var fore:=shoulder+1
+			var hand:=shoulder+2
+			var origin:Vector3=skeleton.get_bone_global_pose(shoulder).origin
+			var direction:=Vector3(-1.0 if side==0 else 1.0,-0.34,-0.27).normalized()
+			var length:float=skeleton.get_bone_rest(fore).origin.length()+skeleton.get_bone_rest(hand).origin.length()
+			var wrist:=origin+direction*length*0.72
+			var target:Vector3=skeleton.global_transform*(wrist+Person.grip_basis(side)*Person.palm_offset(skeleton))
+			var distance:=Person.reach_hand(skeleton,side,target,1.0)
+			if not is_finite(distance) or distance>0.005:
+				push_error("Collinear wrist target could not be reached "+str(distance))
+				quit(1)
+				return
+		Person.pose(skeleton,0.0,0.0,0.0,actor.stage,0.0)
 	var samples={}
+	var hand_samples={}
 	for a in camp.actors:
 		var h=a.body.mesh.get_aabb().size.y
 		var y0=a.body.mesh.get_aabb().position.y
@@ -48,6 +70,23 @@ func _run():
 				if (y>0.87 or (surf==0 and y>.43 and absf(p.x)/h>0.10)):continue
 				ss.append([p,bone.slice(i*4,i*4+4),w.slice(i*4,i*4+4),surf])
 		samples[a.body.get_instance_id()]=ss
+		var hand_points=[]
+		var arrays: Array = a.body.mesh.surface_get_arrays(0)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+		for i in vertices.size():
+			var hand_weight := 0.0
+			for k in 4:
+				if bones[i*4+k] in [10,16,21,22]:
+					hand_weight += weights[i*4+k]
+			if hand_weight >= 0.75:
+				hand_points.append([vertices[i],bones.slice(i*4,i*4+4),weights.slice(i*4,i*4+4)])
+		hand_samples[a.body.get_instance_id()] = hand_points
+		print("WOOD_HAND_POINTS ",a.sex," ",a.stage," ",hand_points.size())
+	var hand_frames := 0
+	var hand_intruding := 0
+	var deepest := 0.0
 	var counts={}
 	var worst={}
 	var deep={}
@@ -73,12 +112,28 @@ func _run():
 				var u=d.dot(axis)
 				if absf(u)<0.18:
 					min_r=minf(min_r,(d-axis*u).length())
+			# Contact occurs at the cylinder surface. Report hand vertices deeper
+			# than 8 mm as a diagnostic; a pass here is not visual acceptance.
+			var min_hand := INF
+			for sample in hand_samples[a.body.get_instance_id()]:
+				var q := Vector3.ZERO
+				for k in 4:
+					if sample[2][k] > 0:
+						q += (mats[sample[1][k]]*sample[0])*sample[2][k]
+				var d: Vector3 = q-center
+				if absf(d.dot(axis)) < 0.18:
+					min_hand = minf(min_hand,(d-axis*d.dot(axis)).length())
+			hand_frames += 1
+			if min_hand < 0.035:
+				hand_intruding += 1
+				deepest = maxf(deepest,0.043-min_hand)
 			var k=a.state
 			counts[k]=counts.get(k,0)+1
 			worst[k]=minf(worst.get(k,INF),min_r)
 			if min_r<0.043-0.002:
 				deep[k]=deep.get(k,0)+1
 				if deep[k]<6:print("CLIP ",a.sex," ",a.stage," ",a.state," action=",a.action," distance=",min_r," centre=",center)
+	print("WOOD_HAND_DIAGNOSTIC frames=",hand_frames," frames_deeper_than_8mm=",hand_intruding," max_depth_m=",deepest)
 	print("WOOD_CLIP_METRICS samples=",counts," closest radius=",worst," penetrating=",deep," deliveries=",camp.deliveries)
 	var ok:bool=counts.get("pickup",0)>20 and counts.get("drop",0)>20 and counts.get("to_drop",0)>100
 	ok=ok and deep.is_empty() and camp.deliveries==camp.jobs.size() and camp.grip_error_max<0.040
