@@ -74,6 +74,7 @@ func _run() -> void:
 	var active := ""
 	var selected := -1
 	var remaining := 0
+	var closeups_saved := false
 	for step in 4000:
 		camp.tick(1.0/24.0)
 		if remaining == 0:
@@ -103,6 +104,26 @@ func _run() -> void:
 		page.controller.set_pose(point,3.2,0.65,deg_to_rad(22.0))
 		page.controller.update(1.0/24.0,page.size.y)
 		page.stream.focus = Vector3(point.x,page.controller.ground_elevation,point.y)
+		if active == "carry" and not closeups_saved:
+			# Inspect real held wood from several nearby angles without replacing
+			# the game mesh or animating a stand-in. Do not modify simulation time.
+			var prop: Node3D = camp.jobs[person.job].node.get_child(0)
+			var focus := prop.global_position
+			var basis: Basis = person.body.global_transform.basis.orthonormalized()
+			var offsets: Array[Vector3] = [Vector3(0.0,0.30,0.85),Vector3(0.85,0.20,0.35),Vector3(-0.85,0.20,0.35)]
+			for i in offsets.size():
+				page.camera.global_position = focus + basis*offsets[i]
+				page.camera.look_at(focus,Vector3.UP)
+				page.camera.near = 0.025
+				await process_frame
+				await RenderingServer.frame_post_draw
+				var closeup: Image = page.world_view.get_texture().get_image()
+				if closeup == null or closeup.is_empty() or closeup.save_webp(output.path_join("hand-%d.webp"%i),false,0.92) != OK:
+					quit(9)
+					return
+			closeups_saved = true
+			page.controller._pose_applied = false
+			page.controller.update(0.12,page.size.y)
 		await process_frame
 		await RenderingServer.frame_post_draw
 		var image: Image = page.world_view.get_texture().get_image()
@@ -115,6 +136,10 @@ func _run() -> void:
 			print("VIDEO_JOB ",active," frames=48")
 		if found.size() == 6 and remaining == 0:
 			break
+	if not closeups_saved:
+		push_error("Missing held-wood closeups")
+		quit(10)
+		return
 	if found.size() != 6:
 		push_error("Missing live wood-carry sequences: "+str(found))
 		quit(8)
