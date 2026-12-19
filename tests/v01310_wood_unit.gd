@@ -31,6 +31,27 @@ func _run():
 	stream.add_child(female)
 	camp.setup(stream,Vector2.ZERO,male,female)
 	camp.set_demo(true)
+	# When the desired wrist is collinear with the preferred elbow pole,
+	# the fallback must still produce a reachable two-segment arm.
+	for actor in camp.actors:
+		var skeleton:Skeleton3D=actor.skeleton
+		for side in 2:
+			Person.pose(skeleton,0.0,0.0,0.0,actor.stage,0.0)
+			skeleton.force_update_all_bone_transforms()
+			var shoulder:=8 if side==0 else 14
+			var fore:=shoulder+1
+			var hand:=shoulder+2
+			var origin:Vector3=skeleton.get_bone_global_pose(shoulder).origin
+			var direction:=Vector3(-1.0 if side==0 else 1.0,-0.34,-0.27).normalized()
+			var length:float=skeleton.get_bone_rest(fore).origin.length()+skeleton.get_bone_rest(hand).origin.length()
+			var wrist:=origin+direction*length*0.72
+			var target:Vector3=skeleton.global_transform*(wrist+Person.grip_basis(side)*Person.palm_offset(skeleton))
+			var distance:=Person.reach_hand(skeleton,side,target,1.0)
+			if not is_finite(distance) or distance>0.005:
+				push_error("Collinear wrist target could not be reached "+str(distance))
+				quit(1)
+				return
+		Person.pose(skeleton,0.0,0.0,0.0,actor.stage,0.0)
 	var samples={}
 	for a in camp.actors:
 		var h=a.body.mesh.get_aabb().size.y
