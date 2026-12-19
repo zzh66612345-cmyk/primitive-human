@@ -13,6 +13,8 @@ from mathutils import Quaternion, Vector
 reference = Path(os.environ["V01311_REFERENCE_GLTF"])
 out = Path(os.environ["V01311_STUDY_DIR"])
 out.mkdir(parents=True, exist_ok=True)
+skirt_study = os.environ.get("V01311_SKIRT_STUDY") == "1"
+stem = "adult_male_skirt_study" if skirt_study else "adult_male_animation_study"
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=str(reference))
 rigs = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
@@ -29,6 +31,14 @@ rig.animation_data_create()
 
 
 def make_action(name, frames):
+    if skirt_study and name == "walk_study":
+        # Author independent guide motion in the Blender clip; this is still
+        # a study and must pass mesh and visual review before game integration.
+        for values in frames.values():
+            for side in ("L", "R"):
+                thigh = values.get("thigh_" + side, 0.0)
+                values["skirt_front_" + side] = min(thigh, 0.0) * 0.9
+                values["skirt_back_" + side] = max(thigh, 0.0) * 0.55
     action = bpy.data.actions.new(name)
     rig.animation_data.action = action
     keyed = sorted({bone for values in frames.values() for bone in values})
@@ -67,6 +77,6 @@ for action in (idle, walk):
     track.strips.new(action.name, 1, action)
 bpy.context.scene.frame_set(1)
 bpy.ops.file.pack_all()
-bpy.ops.wm.save_as_mainfile(filepath=str(out / "adult_male_animation_study.blend"))
-bpy.ops.export_scene.gltf(filepath=str(out / "adult_male_animation_study.glb"), export_format="GLB", export_animations=True, export_animation_mode="NLA_TRACKS", export_skins=True, export_cameras=False, export_lights=False)
+bpy.ops.wm.save_as_mainfile(filepath=str(out / (stem + ".blend")))
+bpy.ops.export_scene.gltf(filepath=str(out / (stem + ".glb")), export_format="GLB", export_animations=True, export_animation_mode="NLA_TRACKS", export_skins=True, export_cameras=False, export_lights=False)
 print("V01311_BLENDER_STUDY", "bones", len(rig.data.bones), "meshes", len(meshes), "actions", [idle.name, walk.name])

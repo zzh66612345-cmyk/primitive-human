@@ -40,7 +40,9 @@ func _run()->void:
 		return
 	var body:MeshInstance3D=actor.body
 	body.visible=false
-	var study:Node3D=(load(STUDY) as PackedScene).instantiate()
+	var study_path:=OS.get_environment("V01311_STUDY_PATH")
+	if study_path.is_empty():study_path=STUDY
+	var study:Node3D=(load(study_path) as PackedScene).instantiate()
 	body.get_parent().add_child(study)
 	study.position=body.position
 	study.rotation=body.rotation
@@ -57,9 +59,11 @@ func _run()->void:
 		page.stream.focus=Vector3(target.x,page.controller.ground_elevation,target.y)
 		await process_frame
 	var index:=0
-	for clip in ["idle_study","walk_study"]:
+	var walk_only:=OS.get_environment("V01311_WALK_ONLY")=="1"
+	var clips:=["walk_study"] if walk_only else ["idle_study","walk_study"]
+	for clip in clips:
 		player.play(clip)
-		for frame in 48:
+		for frame in (25 if walk_only else 48):
 			player.seek(float(frame)/24.0,true)
 			await process_frame
 			await RenderingServer.frame_post_draw

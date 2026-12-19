@@ -35,6 +35,8 @@ jobs:
           grep -F 'CARRIER_VARIANTS_RESULT failures=0' "$out/carrier-variants.log"
           timeout 300 godot --headless --script res://tests/v01311_animation_study.gd 2>&1 | tee "$out/animation-study.log"
           grep -F 'V01311_STUDY_IMPORT_RESULT failures=0' "$out/animation-study.log"
+          V01311_STUDY_PATH=res://assets/studies/v01311/adult_male_skirt_study.glb timeout 300 godot --headless --script res://tests/v01311_animation_study.gd 2>&1 | tee "$out/skirt-study-import.log"
+          grep -F 'V01311_STUDY_IMPORT_RESULT failures=0' "$out/skirt-study-import.log"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: character-hand-diagnostic

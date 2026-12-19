@@ -8,7 +8,9 @@ func check(ok:bool,message:String)->void:
 	print("PASS " if ok else "FAIL ",message)
 	if not ok:failures+=1
 func _run()->void:
-	var packed:=load(PATH) as PackedScene
+	var study_path:=OS.get_environment("V01311_STUDY_PATH")
+	if study_path.is_empty():study_path=PATH
+	var packed:=load(study_path) as PackedScene
 	if packed==null:
 		push_error("Study GLB is not imported")
 		quit(1)

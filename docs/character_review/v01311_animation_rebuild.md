@@ -37,3 +37,9 @@
 - 未开展安卓模拟器或安卓真机测试。
 
 - 参考资料：查阅 [Dawn of Man 官方 Steam 商店画面](https://store.steampowered.com/app/858810/Dawn_of_Man/)；当前公开片段人物较小，不足以判断近景手指和衣物动态。未复制或导入该游戏资产。
+
+## 裙摆关键帧试验
+
+- 在独立 Blender 副本中为左右裙摆导向骨骼加入行走关键帧。使用相同的实际蒙皮三角面检查，25 帧中 3 帧仍与腿部相交；原始样板为 20 帧。该试验没有解决碰撞，也未覆盖坐下、起身或弯腰。
+- [Godot 河谷场景的 25 帧录像](v01311/adult-male-skirt-study.mp4)和[第 13 帧截图](v01311/adult-male-skirt-frame12.webp)来自隔离测试，人物在原地播放。引擎导入和隔离状态机功能检查通过，画面、脚底贴地、真实行走及其他动作仍未验收。
+- 保留未修改样板和 `adult_male_skirt_study.blend` / `adult_male_skirt_study.glb` 两套资源；设置 `V01311_SKIRT_STUDY=1` 可重新生成此试验。
