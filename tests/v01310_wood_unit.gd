@@ -104,6 +104,7 @@ func _run():
 	var missing_hand_samples := 0
 	var hand_bad_by_state:Dictionary = {}
 	var carry_separated := 0
+	var held_by_character:Dictionary = {}
 	var counts={}
 	var worst={}
 	var deep={}
@@ -113,6 +114,8 @@ func _run():
 		for a in camp.actors:
 			if a.job<0 or not camp.jobs[a.job].held:continue
 			var job=camp.jobs[a.job]
+			var character_key:="%s/%s" % [a.sex,a.stage]
+			held_by_character[character_key]=held_by_character.get(character_key,0)+1
 			var wood=job.node.get_child(0)
 			var axis:Vector3=wood.global_transform.basis.y.normalized()
 			var center:Vector3=wood.global_position
@@ -162,7 +165,7 @@ func _run():
 				deep[k]=deep.get(k,0)+1
 				if deep[k]<6:print("CLIP ",a.sex," ",a.stage," ",a.state," action=",a.action," distance=",min_r," centre=",center)
 	print("WOOD_HAND_DIAGNOSTIC hand_frames=",hand_frames," frames_deeper_than_8mm=",hand_intruding," max_signed_depth_m=",deepest," largest_minimum_gap_m=",largest_gap," missing_hand_samples=",missing_hand_samples," deep_by_character_state_side=",hand_bad_by_state," carry_hand_frames_over_10mm_gap=",carry_separated)
-	print("WOOD_CLIP_METRICS samples=",counts," closest radius=",worst," penetrating=",deep," deliveries=",camp.deliveries," max_grip_error_m=",camp.grip_error_max," rejected_grasps=",camp.rejected_grasps)
+	print("WOOD_CLIP_METRICS samples=",counts," closest radius=",worst," penetrating=",deep," deliveries=",camp.deliveries," max_grip_error_m=",camp.grip_error_max," rejected_grasps=",camp.rejected_grasps," held_frames_by_character=",held_by_character)
 	var ok:bool=counts.get("pickup",0)>20 and counts.get("drop",0)>20 and counts.get("to_drop",0)>100
 	ok=ok and deep.is_empty() and camp.deliveries==camp.jobs.size() and camp.grip_error_max<0.040
 	ok=ok and hand_frames>200 and hand_intruding==0 and missing_hand_samples==0 and carry_separated==0
