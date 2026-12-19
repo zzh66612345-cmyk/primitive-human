@@ -55,7 +55,8 @@ func _run()->void:
 	# Keep each captured frame synchronized with the pose we explicitly seek.
 	player.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	var grounder:Variant=null
-	var study_base_y:=study.position.y
+	var study_base:=study.position
+	var study_base_y:=study_base.y
 	if OS.get_environment("V01311_GROUND_STUDY")=="1":
 		var skels:=study.find_children("*","Skeleton3D",true,false)
 		var mesh_nodes:=study.find_children("*","MeshInstance3D",true,false)
@@ -72,11 +73,19 @@ func _run()->void:
 		await process_frame
 	var index:=0
 	var walk_only:=OS.get_environment("V01311_WALK_ONLY")=="1"
-	var clips:=["walk_study"] if walk_only else ["idle_study","walk_study"]
+	var walk_clip:=OS.get_environment("V01311_WALK_CLIP")
+	if walk_clip.is_empty():walk_clip="walk_study"
+	var clips:=[walk_clip] if walk_only else ["idle_study",walk_clip]
+	var move_speed:=float(OS.get_environment("V01311_ROOT_SPEED"))
 	for clip in clips:
 		player.play(clip)
 		for frame in (25 if walk_only else 48):
 			player.seek(float(frame)/24.0,true)
+			if move_speed>0.0:
+				study.position=study_base+study.basis.z.normalized()*move_speed*float(frame)/24.0
+				var camera_target:=target+Vector2(study.position.x-study_base.x,study.position.z-study_base.z)
+				page.controller.set_pose(camera_target,3.2,0.65,deg_to_rad(22.0))
+				page.controller.update(1.0/24.0,page.size.y)
 			if grounder!=null:study.position.y=study_base_y+grounder.root_offset()
 			await process_frame
 			await RenderingServer.frame_post_draw

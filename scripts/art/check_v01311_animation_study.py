@@ -14,9 +14,10 @@ meshes = [o for o in bpy.context.scene.objects if o.type == "MESH" and any(m.typ
 if len(rigs) != 1 or len(meshes) != 1:
     raise RuntimeError("Expected one armature and one skinned character mesh")
 rig, obj = rigs[0], meshes[0]
-action = bpy.data.actions.get("walk_study")
+action_name = os.environ.get("V01311_ACTION_NAME", "walk_study")
+action = bpy.data.actions.get(action_name)
 if action is None:
-    raise RuntimeError("walk_study is missing")
+    raise RuntimeError(f"{action_name} is missing")
 for track in rig.animation_data.nla_tracks:
     track.mute = True
 rig.animation_data.action = action

@@ -44,6 +44,16 @@ jobs:
           grep -F 'result=true' "$out/anatomical-rig.log"
           timeout 300 blender -b -t 2 --python-exit-code 1 art-source/v01311/adult_male_anatomical_rig_study.blend --python scripts/art/test_v01311_anatomical_ik.py 2>&1 | tee "$out/anatomical-ik.log"
           grep -F 'V01311_RIG_IK_RESULT failures=0' "$out/anatomical-ik.log"
+          timeout 300 godot --headless --script res://tests/v01311_ik_walk_study.gd 2>&1 | tee "$out/ik-walk-import.log"
+          grep -F 'V01311_IK_WALK_IMPORT' "$out/ik-walk-import.log"
+          grep -F 'result=true' "$out/ik-walk-import.log"
+          timeout 300 godot --headless --script res://tests/v01311_ik_stride.gd 2>&1 | tee "$out/ik-stride.log"
+          grep -F 'result=true' "$out/ik-stride.log"
+          if V01311_DISABLE_SPEED_MATCH=1 timeout 300 godot --headless --script res://tests/v01311_ik_stride.gd 2>&1 | tee "$out/ik-stride-control.log"; then
+            echo 'Expected unmatched stride control to show slip' >&2
+            exit 1
+          fi
+          grep -F 'result=false' "$out/ik-stride-control.log"
           mkdir -p "$RUNNER_TEMP/anatomical-pose"
           MESH_PROBE_OUTPUT="$RUNNER_TEMP/anatomical-pose" timeout 300 godot --headless --script res://tests/v01311_anatomical_pose_probe.gd 2>&1 | tee "$out/anatomical-pose-probe.log"
           grep -F 'V01311_ANATOMICAL_POSE_PROBE surfaces=5 trials=2' "$out/anatomical-pose-probe.log"
