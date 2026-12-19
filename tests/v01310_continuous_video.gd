@@ -35,6 +35,7 @@ func _run() -> void:
 	page.stream.ecosystem.weather = 0
 	page.stream._apply_climate()
 	page.set_process(false)
+	page.camera.fov = 39.0
 	camp.set_demo(true)
 	if camp.actors.size() != 6:
 		quit(5)
@@ -46,7 +47,7 @@ func _run() -> void:
 		var body: MeshInstance3D = actor.body
 		var skeleton: Skeleton3D = actor.skeleton
 		var target: Vector2 = actor.point
-		page.controller.set_pose(target,4.8,0.65,deg_to_rad(22.0))
+		page.controller.set_pose(target,2.8,0.65,deg_to_rad(22.0))
 		for warmup in 15:
 			page.controller.update(0.12,page.size.y)
 			page.stream.focus = Vector3(target.x,page.controller.ground_elevation,target.y)
@@ -98,7 +99,7 @@ func _run() -> void:
 			continue
 		var person: Dictionary = camp.actors[selected]
 		var point: Vector2 = person.point
-		page.controller.set_pose(point,4.8,0.65,deg_to_rad(22.0))
+		page.controller.set_pose(point,3.2,0.65,deg_to_rad(22.0))
 		page.controller.update(0.05,page.size.y)
 		page.stream.focus = Vector3(point.x,page.controller.ground_elevation,point.y)
 		await process_frame
