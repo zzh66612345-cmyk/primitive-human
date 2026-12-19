@@ -41,6 +41,18 @@ func _run()->void:
 				player.seek(length,true)
 				var last:=skeleton.get_bone_pose_rotation(bone)
 				check(absf(first.dot(last))>0.999,"walk first and last poses match")
+		if OS.get_environment("V01311_EXPECT_CORRECTIVE")=="1" and meshes.size()==1:
+			var mesh:MeshInstance3D=meshes[0]
+			check(mesh.get_blend_shape_count()==1,"corrective shape imported")
+			if mesh.get_blend_shape_count()==1 and player.has_animation("walk_study"):
+				check(mesh.mesh.get_blend_shape_name(0)=="skirt_back_left_walk_corrective","corrective shape name")
+				player.play("walk_study")
+				player.seek(1.0/24.0,true)
+				check(absf(mesh.get_blend_shape_value(0))<0.01,"corrective inactive at start")
+				player.seek(14.0/24.0,true)
+				check(mesh.get_blend_shape_value(0)>0.95,"corrective active during contact")
+				player.seek(18.0/24.0,true)
+				check(absf(mesh.get_blend_shape_value(0))<0.01,"corrective fades out")
 		if player.has_animation("idle_study") and player.has_animation("walk_study"):
 			var tree:=StudyState.create(player)
 			tree.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL

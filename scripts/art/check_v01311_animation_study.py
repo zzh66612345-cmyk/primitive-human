@@ -3,6 +3,7 @@
 Run with Blender and the v01311 study opened. A failure is expected while the
 study remains unapproved; this check must not be replaced with visual proxies.
 """
+import os
 import sys
 
 import bpy
@@ -33,9 +34,15 @@ for poly in original.polygons:
         faces[poly.material_index].append(tuple(poly.vertices))
 if not all(faces.values()):
     raise RuntimeError("Missing body or skirt triangles")
+subframes = int(os.environ.get("V01311_SUBFRAMES", "1"))
+if not 1 <= subframes <= 8:
+    raise ValueError("V01311_SUBFRAMES must be between 1 and 8")
 failures = 0
-for frame in range(1, 26):
-    bpy.context.scene.frame_set(frame)
+samples = 24 * subframes + 1
+for sample in range(samples):
+    frame = 1 + sample // subframes
+    subframe = (sample % subframes) / subframes
+    bpy.context.scene.frame_set(frame, subframe=subframe)
     evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
     mesh = evaluated.to_mesh()
     verts = [v.co.copy() for v in mesh.vertices]
@@ -46,8 +53,8 @@ for frame in range(1, 26):
     pairs = body.overlap(skirt)
     if pairs:
         failures += 1
-        print("V01311_SKIRT_INTERSECTION", frame, "pairs", len(pairs))
+        print("V01311_SKIRT_INTERSECTION", frame + subframe, "pairs", len(pairs))
     evaluated.to_mesh_clear()
-print("V01311_STUDY_SKIRT_RESULT frames=25 frames_with_intersections=", failures)
+print("V01311_STUDY_SKIRT_RESULT samples=", samples, "samples_with_intersections=", failures)
 if failures:
     sys.exit(1)

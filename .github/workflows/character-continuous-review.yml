@@ -37,6 +37,20 @@ jobs:
           grep -F 'V01311_STUDY_IMPORT_RESULT failures=0' "$out/animation-study.log"
           V01311_STUDY_PATH=res://assets/studies/v01311/adult_male_skirt_study.glb timeout 300 godot --headless --script res://tests/v01311_animation_study.gd 2>&1 | tee "$out/skirt-study-import.log"
           grep -F 'V01311_STUDY_IMPORT_RESULT failures=0' "$out/skirt-study-import.log"
+          V01311_STUDY_PATH=res://assets/studies/v01311/adult_male_corrective_study.glb V01311_EXPECT_CORRECTIVE=1 timeout 300 godot --headless --script res://tests/v01311_animation_study.gd 2>&1 | tee "$out/corrective-import.log"
+          grep -F 'V01311_STUDY_IMPORT_RESULT failures=0' "$out/corrective-import.log"
+          mkdir -p "$RUNNER_TEMP/corrective-probe" "$RUNNER_TEMP/corrective-control"
+          MESH_PROBE_OUTPUT="$RUNNER_TEMP/corrective-probe" timeout 300 godot --headless --script res://tests/v01311_corrective_probe.gd 2>&1 | tee "$out/corrective-probe.log"
+          grep -F 'V01311_GODOT_PROBE samples=97' "$out/corrective-probe.log"
+          timeout 300 blender -b -t 2 --python-exit-code 1 --python scripts/art/check_v01311_godot_probe.py -- "$RUNNER_TEMP/corrective-probe" 2>&1 | tee "$out/corrective-geometry.log"
+          grep -F 'samples_with_intersections= 0' "$out/corrective-geometry.log"
+          MESH_PROBE_OUTPUT="$RUNNER_TEMP/corrective-control" V01311_DISABLE_CORRECTIVE=1 timeout 300 godot --headless --script res://tests/v01311_corrective_probe.gd 2>&1 | tee "$out/corrective-control-probe.log"
+          if timeout 300 blender -b -t 2 --python-exit-code 1 --python scripts/art/check_v01311_godot_probe.py -- "$RUNNER_TEMP/corrective-control" 2>&1 | tee "$out/corrective-control.log"; then
+            echo 'Expected uncorrected control to contain intersections' >&2
+            exit 1
+          fi
+          grep -F 'V01311_GODOT_INTERSECTION' "$out/corrective-control.log"
+          grep -F 'V01311_GODOT_SKIRT_RESULT samples=97' "$out/corrective-control.log"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: character-hand-diagnostic
