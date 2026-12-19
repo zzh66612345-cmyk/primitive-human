@@ -11,6 +11,7 @@ const BONES := ["pelvis","spine","chest","neck","head",
 	"thigh_R","shin_R","foot_R","upper_arm_R","forearm_R","hand_R",
 	"skirt_front_L","skirt_back_L","skirt_front_R","skirt_back_R","fingers_L","fingers_R"]
 static var _variants: Dictionary = {}
+static var _hair_masks: Dictionary = {}
 
 static func _shape(p:Vector3,stage:String)->Vector3:
 	var q:=p
@@ -40,8 +41,8 @@ static func _joint_positions(sex:String)->Array[Vector3]:
 	for side:float in [-1.0,1.0]:
 		points.append_array([
 			Vector3(side*hip,0.505,0.015+z),
-			Vector3(side*0.067,0.277,0.013+z),
-			Vector3(side*0.069,0.047,0.020+z),
+			Vector3(side*(0.060 if female else 0.066),0.277,((0.022 if side<0 else 0.039) if female else (-0.002 if side<0 else 0.015))),
+			Vector3(side*(0.062 if female else 0.067),0.047,((0.004 if side<0 else 0.047) if female else (-0.006 if side<0 else 0.037))),
 			Vector3(side*shoulder,0.789,0.008+z),
 			Vector3(side*arm_x,0.657,0.005+z),
 			Vector3(side*wrist_x,0.549,0.048+z)])
@@ -99,10 +100,11 @@ static func _weights(p:Vector3,surface:int,sex:String)->Vector4:
 		return _blend_pair(1,2,smoothstep(0.61,0.73,p.y))
 	return _blend_pair(0,1,smoothstep(0.51,0.61,p.y))
 
-static func _skirt_weights(p:Vector3)->Array:
+static func _skirt_weights(p:Vector3,sex:String)->Array:
 	var drape:=1.0-smoothstep(0.405,0.56,p.y)
 	var right:=smoothstep(-0.045,0.045,p.x)
-	var front:=smoothstep(-0.025,0.055,p.z)
+	var centre:=0.020 if sex=="female" else 0.011
+	var front:=smoothstep(centre-0.022,centre+0.022,p.z)
 	var blend:Array=[Vector2(17,drape*(1.0-right)*front),Vector2(18,drape*(1.0-right)*(1.0-front)),Vector2(19,drape*right*front),Vector2(20,drape*right*(1.0-front)),Vector2(0,1.0-drape)]
 	blend.sort_custom(func(a:Vector2,b:Vector2)->bool:return a.y>b.y)
 	blend.resize(4)
@@ -110,6 +112,56 @@ static func _skirt_weights(p:Vector3)->Array:
 	for v:Vector2 in blend:total+=v.y
 	for i in blend.size():blend[i].y/=maxf(total,0.0001)
 	return blend
+
+# Imported fur, beard and long hair share one material. Assign connected
+# strands by their actual roots, not the height of each individual vertex:
+# otherwise the lower ends are mistaken for elbow/cape geometry.
+static func _root_of(parent:PackedInt32Array,i:int)->int:
+	while parent[i]!=i:
+		parent[i]=parent[parent[i]]
+		i=parent[i]
+	return i
+
+static func _join(parent:PackedInt32Array,a:int,b:int)->void:
+	var ra:=_root_of(parent,a)
+	var rb:=_root_of(parent,b)
+	if ra!=rb:parent[ra]=rb
+
+static func _hair_mask(vertices:PackedVector3Array,indices:PackedInt32Array,origin:Vector3,h:float,sex:String)->PackedByteArray:
+	if _hair_masks.has(sex):return _hair_masks[sex]
+	var parent:=PackedInt32Array()
+	parent.resize(vertices.size())
+	var welded:Dictionary={}
+	for i in vertices.size():
+		parent[i]=i
+		var key:=Vector3i(((vertices[i]-origin)/h*100000.0).round())
+		if welded.has(key):_join(parent,i,int(welded[key]))
+		else:welded[key]=i
+	for i in range(0,indices.size(),3):
+		_join(parent,indices[i],indices[i+1])
+		_join(parent,indices[i],indices[i+2])
+	var roots:Dictionary={}
+	for i in vertices.size():
+		var r:=_root_of(parent,i)
+		var y:float=(vertices[i].y-origin.y)/h
+		if y>=0.860:roots[r]=true
+	var mask:=PackedByteArray()
+	mask.resize(vertices.size())
+	for i in vertices.size():
+		mask[i]=1 if roots.has(_root_of(parent,i)) else 0
+	_hair_masks[sex]=mask
+	return mask
+
+static func _fur_weights(p:Vector3,hair:bool,sex:String)->Vector4:
+	if hair:
+		# Keep roots and facial hair fixed to the skull. The lowest long
+		# locks move partially with the shoulders rather than the elbows.
+		if p.y>=0.835 or (p.y>0.80 and absf(p.x)<0.067 and p.z>0.045):
+			return _blend_pair(3,4,1.0)
+		return _blend_pair(2,4,smoothstep(0.69,0.835,p.y))
+	var arm:=8 if p.x<0.0 else 14
+	var edge:=0.098 if sex=="female" else 0.104
+	return _blend_pair(2,arm,0.80*smoothstep(edge,edge+0.046,absf(p.x)))
 
 static func _source(sex:String)->Mesh:
 	var packed:=load(MALE if sex=="male" else FEMALE) as PackedScene
@@ -173,19 +225,20 @@ static func _make_variant(original:Mesh,sex:String,stage:String)->Dictionary:
 		var arrays:Array=original.surface_get_arrays(surface)
 		var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
 		var source_vertices:=vertices.duplicate()
+		var hair_mask:=_hair_mask(source_vertices,arrays[Mesh.ARRAY_INDEX],origin,h,sex) if surface==3 else PackedByteArray()
 		var bones:=PackedInt32Array()
 		var weights:=PackedFloat32Array()
 		bones.resize(vertices.size()*4)
 		weights.resize(vertices.size()*4)
 		for i in vertices.size():
 			var p:Vector3=(source_vertices[i]-origin)/h
-			var w:=_weights(p,surface,sex)
+			var w:=_fur_weights(p,hair_mask[i]!=0,sex) if surface==3 else _weights(p,surface,sex)
 			bones[i*4]=int(w.x)
 			bones[i*4+1]=int(w.y)
 			weights[i*4]=w.z
 			weights[i*4+1]=w.w
-			if surface==2 and p.y>0.23 and p.y<0.56:
-				var cloth:=_skirt_weights(p)
+			if (surface==2 or surface==4) and p.y>0.20 and p.y<0.56:
+				var cloth:=_skirt_weights(p,sex)
 				for k in 4:
 					bones[i*4+k]=int(cloth[k].x)
 					weights[i*4+k]=cloth[k].y
@@ -216,7 +269,7 @@ static func _make_variant(original:Mesh,sex:String,stage:String)->Dictionary:
 				var beard:=sex=="male" and p.y>0.804 and p.y<0.898 and absf(p.x)<0.067 and p.z>0.045
 				if stage=="youth" and beard:
 					continue
-				if p.y>0.835 or beard:
+				if hair_mask[a]!=0 or hair_mask[b]!=0 or hair_mask[c]!=0 or beard:
 					hair.append_array(PackedInt32Array([a,b,c]))
 				else:
 					garment.append_array(PackedInt32Array([a,b,c]))
@@ -276,6 +329,7 @@ static func create(sex:String,stage:String)->MeshInstance3D:
 
 static func clear_cache()->void:
 	_variants.clear()
+	_hair_masks.clear()
 
 static func stride_length(stage:String)->float:
 	# One full cycle in metres (not an arbitrary animation speed).
@@ -404,11 +458,23 @@ static func pose(ske:Skeleton3D,phase:float,walk:float,sit:float,stage:String,cl
 		angles[o+3]=Vector3(shoulder,side*3.0*w,side*(4.5+1.1*cos(phase)*w))
 		angles[o+4]=Vector3(elbow,0,side*2.0)
 		angles[o+5]=Vector3(-5.0*swing*w-10.0*holding,0,side*2.0*holding)
+	# A skirt is one continuous shell, not two pairs of trousers. Both front
+	# guides follow the most forward thigh and both rear guides the rearward
+	# envelope. In a deep squat the rear hangs from the pelvis, rather than
+	# winding across the backs of the bent knees.
+	var left_hip:Vector3=angles[5]
+	var right_hip:Vector3=angles[11]
+	var motion:=maxf(maxf(w,seated),reach)
+	var front_pitch:=minf(left_hip.x,right_hip.x)-8.0*motion
+	var rear_pitch:=maxf(maxf(left_hip.x,right_hip.x),-25.0)+8.0*motion
+	var spread:=float(ske.get_meta("height"))*0.013*motion
 	for side_i in 2:
-		var thigh:Vector3=angles[5+side_i*6]
-		var flap:=3.5*maxf(maxf(w,seated),reach)
-		angles[17+side_i*2]=Vector3(thigh.x-flap,0,0)
-		angles[18+side_i*2]=Vector3(thigh.x+flap,0,0)
+		var side:float=-1.0 if side_i==0 else 1.0
+		angles[17+side_i*2]=Vector3(front_pitch,0,0)
+		angles[18+side_i*2]=Vector3(rear_pitch,0,0)
+		for guide in [17+side_i*2,18+side_i*2]:
+			var offset:=Vector3(side*spread,0,spread*(1.0 if guide%2==1 else -1.0))
+			ske.set_bone_pose_position(guide,ske.get_bone_rest(guide).origin+offset)
 	for i in BONES.size():
 		var a:Vector3=angles.get(i,Vector3.ZERO)
 		ske.set_bone_pose_rotation(i,Quaternion.from_euler(a*PI/180.0))
@@ -431,3 +497,4 @@ static func pose(ske:Skeleton3D,phase:float,walk:float,sit:float,stage:String,cl
 		if low<INF:
 			pelvis.y+=clampf(float(ske.get_meta("sole_y",0.0))-low,-rest.y*0.60,rest.y*0.60)
 			ske.set_bone_pose_position(0,pelvis)
+

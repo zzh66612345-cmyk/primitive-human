@@ -379,7 +379,7 @@ func _approach(i:int,p:Vector2,state:String,ground_yaw:float=INF)->bool:
 		var normal:=Vector2(sin(ground_yaw),cos(ground_yaw))
 		if normal.dot(dir)<0.0:normal=-normal
 		dir=normal
-	var reach:=0.37 if actors[i].stage=="youth" else 0.40
+	var reach:=0.39 if actors[i].stage=="youth" else 0.43
 	for offset:float in [0.0,0.30,-0.30,PI,PI+0.30,PI-0.30,0.75,-0.75]:
 		var goal:=p+dir.rotated(offset)*reach
 		if _plan(i,goal,state):
@@ -622,6 +622,10 @@ func _animate_job(i:int)->void:
 		var ground_yaw:float=float(job.ground_yaw) if pick else body.rotation.y
 		var blend:float=smoothstep(0.50,0.98,t) if pick else (1.0-smoothstep(0.02,0.50,t))
 		centre=ground.lerp(carry,blend)
+		# Lift away from the knees and swinging skirt before drawing the
+		# wood inward; reverse that arc when setting it down.
+		var forward:=body.global_transform.basis.z.normalized()
+		centre+=forward*(float(Person.HEIGHTS[a.sex][a.stage])*0.105*sin(PI*blend))
 		yaw=lerp_angle(ground_yaw,body.rotation.y,blend)
 		amount=smoothstep(0.16,0.43,t) if pick else (1.0-smoothstep(0.60,0.88,t))
 		if pick and not job.held:
@@ -743,3 +747,4 @@ func _exit_tree()->void:
 	actors.clear()
 	jobs.clear()
 	Person.clear_cache()
+
