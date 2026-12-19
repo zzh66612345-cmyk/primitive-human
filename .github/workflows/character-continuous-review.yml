@@ -31,6 +31,11 @@ jobs:
           grep -F 'MESH_CLIP_RESULT poses=294 failures=0' "$out/intersections.log"
           timeout 300 godot --headless --script res://tests/v01310_wood_unit.gd 2>&1 | tee "$out/wood.log"
           grep -F 'WOOD_CLIP_RESULT failures=0' "$out/wood.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: character-hand-diagnostic
+          path: ${{ runner.temp }}/character-review/wood.log
+          if-no-files-found: error
       - name: Capture continuous game frames and assemble video
         run: |
           set -euo pipefail
