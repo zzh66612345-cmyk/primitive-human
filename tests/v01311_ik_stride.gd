@@ -6,7 +6,9 @@ const Grounding=preload("res://src/people/animation/study_grounding.gd")
 const PATH:="res://assets/studies/v01311/adult_male_ik_walk_study.glb"
 func _initialize()->void:call_deferred("_run")
 func _run()->void:
-	var scene:Node=(load(PATH) as PackedScene).instantiate()
+	var path:=OS.get_environment("V01311_STUDY_PATH")
+	if path.is_empty():path=PATH
+	var scene:Node=(load(path) as PackedScene).instantiate()
 	root.add_child(scene)
 	var player:AnimationPlayer=scene.find_children("*","AnimationPlayer",true,false)[0]
 	var skeleton:Skeleton3D=scene.find_children("*","Skeleton3D",true,false)[0]

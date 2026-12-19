@@ -3,7 +3,9 @@ extends SceneTree
 const PATH:="res://assets/studies/v01311/adult_male_ik_walk_study.glb"
 func _initialize()->void:call_deferred("_run")
 func _run()->void:
-	var packed:=load(PATH) as PackedScene
+	var path:=OS.get_environment("V01311_STUDY_PATH")
+	if path.is_empty():path=PATH
+	var packed:=load(path) as PackedScene
 	if packed==null:quit(1);return
 	var scene:=packed.instantiate()
 	root.add_child(scene)
