@@ -54,7 +54,7 @@ func _run()->void:
 		for candidate in camp.actors:
 			if candidate.state=="to_drop" and candidate.job>=0 and camp.jobs[candidate.job].held and float(candidate.walk)>0.4:
 				actor=candidate
-			break
+				break
 		if not actor.is_empty():break
 	if actor.is_empty():
 		print("CARRY_SEARCH deliveries=",camp.deliveries," jobs=",camp.jobs.size())

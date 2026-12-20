@@ -54,7 +54,7 @@ func _run()->void:
 		for candidate in camp.actors:
 			if candidate.state=="walk" and float(candidate.walk)>0.75:
 				actor=candidate
-			break
+				break
 		if not actor.is_empty():break
 	if actor.is_empty():push_error("No real actor began walking");quit(5);return
 	print("LIVE_CC0_ACTOR ",actor.sex," ",actor.stage)
