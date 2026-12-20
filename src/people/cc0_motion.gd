@@ -1,7 +1,7 @@
 extends RefCounted
 ## Experimental walking integration; the release build must pass visual and
 ## regression checks before this replaces the previously shipped gait.
-const LIBRARY:AnimationLibrary=preload("res://assets/animations/kinemiq/retarget_prototype.tres")
+const LIBRARY:AnimationLibrary=preload("res://assets/animations/kinemiq/retarget_hinge_experiment.tres")
 const BONES:=17
 static func attach(body:Node3D)->AnimationPlayer:
 	var player:=AnimationPlayer.new()
