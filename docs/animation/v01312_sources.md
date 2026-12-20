@@ -29,3 +29,5 @@ V0.13.11 人物使用运行时生成的 39 骨骼，素材使用 66 节点骨架
 已保存 KinemIQ 参考人偶与实验性离线烘焙脚本 `scripts/animation/bake_kinemiq.gd`。脚本依据参考人偶绑定姿态，将来源的 17 个主要关节旋转采样为 Godot `AnimationLibrary`，并处理坐标方向。产物 `retarget_prototype.tres` 只包含原地旋转，尚未实现完整根节点位移、自动脚底贴地或衣物适配，不能用于正式人物。
 
 `tests/v01312_retarget_library_smoke.gd` 检查六种人物可加载、播放九个片段，以及骨骼名称和旋转数据；该测试不评判美术或性能。`tests/v01312_retarget_map_preview.gd` 在真实河谷地图中渲染行走样板，已发现脚底高度和裙摆问题，正在验证贴地修正。`walk-prototype-ungrounded.png` 为未加贴地修正的试验截图，不是验收结果。
+
+后续试验在预览脚本中复用了现有脚底高度计算和轻量裙摆骨骼引导；`walk-prototype-grounded.png` 展示其中一帧。此修正只存在于预览脚本，尚未接入游戏，连续动作及其他人物仍需验收。

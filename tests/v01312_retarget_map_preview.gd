@@ -2,6 +2,14 @@ extends SceneTree
 ## Visual experiment only; renders the real river-valley scene and actors.
 const Person:=preload("res://src/people/camp_person.gd")
 func _initialize()->void:call_deferred("_run")
+func _skirt(skeleton:Skeleton3D)->void:
+	var left:=skeleton.get_bone_pose_rotation(5).get_euler().x
+	var right:=skeleton.get_bone_pose_rotation(11).get_euler().x
+	var front:=minf(left,right)-deg_to_rad(8.0)
+	var rear:=maxf(maxf(left,right),deg_to_rad(-25.0))+deg_to_rad(8.0)
+	for side in 2:
+		skeleton.set_bone_pose_rotation(17+side*2,Quaternion(Vector3.RIGHT,front))
+		skeleton.set_bone_pose_rotation(18+side*2,Quaternion(Vector3.RIGHT,rear))
 func _ground(skeleton:Skeleton3D)->void:
 	skeleton.force_update_all_bone_transforms()
 	var transforms:Dictionary={}
@@ -51,14 +59,18 @@ func _run()->void:
 		page.controller.update(0.1,page.size.y)
 		page.stream.focus=Vector3(a.point.x,page.controller.ground_elevation,a.point.y)
 		await process_frame
-	for index in 4:
+	var video:=OS.get_environment("RETARGET_VIDEO")=="1"
+	var count:=40 if video else 4
+	for index in count:
 		player.play("study/Walk_forwards")
-		player.seek(float(index)*0.30,true)
+		player.pause()
+		player.seek(float(index)/30.0 if video else float(index)*0.30,true)
+		_skirt(a.skeleton)
 		_ground(a.skeleton)
 		await process_frame
 		await RenderingServer.frame_post_draw
 		var image:Image=page.world_view.get_texture().get_image()
-		if image==null or image.save_png(out.path_join("walk-%d.png"%index))!=OK:quit(6);return
+		if image==null or image.save_png(out.path_join("walk-%03d.png"%index))!=OK:quit(6);return
 		print("CAPTURE walk ",index)
 	print("RETARGET_MAP_PREVIEW_DONE")
 	page.queue_free()
