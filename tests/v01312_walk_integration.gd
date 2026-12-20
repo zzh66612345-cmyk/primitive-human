@@ -18,6 +18,11 @@ func _run()->void:
 			if not changed:failures+=1
 			print("PASS " if changed else "FAIL ",sex,"/",stage," imported walk applied")
 			var prior:=skeleton.get_bone_pose_rotation(5)
+			Motion.apply_run(skeleton,player,1.1,1.0)
+			var running:=skeleton.get_bone_pose_rotation(5)
+			var run_distinct:=absf(prior.dot(running))<0.99999
+			if not run_distinct:failures+=1
+			print("PASS " if run_distinct else "FAIL ",sex,"/",stage," run clip distinct")
 			Motion.apply_walk(skeleton,player,1.1,1.0,true)
 			var carry:=skeleton.get_bone_pose_rotation(5)
 			var distinct:=absf(prior.dot(carry))<0.99999
