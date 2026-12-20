@@ -1,5 +1,5 @@
 extends RefCounted
-## Experimental walking integration; the release build must pass visual and
+## Experimental motion integration; the release build must pass visual and
 ## regression checks before this replaces the previously shipped gait.
 const LIBRARY:AnimationLibrary=preload("res://assets/animations/kinemiq/retarget_hinge_experiment.tres")
 const BONES:=17
@@ -10,15 +10,22 @@ static func attach(body:Node3D)->AnimationPlayer:
 	player.add_animation_library("cc0",LIBRARY)
 	return player
 static func apply_walk(skeleton:Skeleton3D,player:AnimationPlayer,phase:float,weight:float,carrying:bool)->void:
+	var clip:="Walk_carrying" if carrying else "Walk_forwards"
+	var anim:Animation=LIBRARY.get_animation(clip)
+	_apply_clip(skeleton,player,clip,fposmod(phase,TAU)/TAU*anim.length,weight)
+static func apply_seat(skeleton:Skeleton3D,player:AnimationPlayer,sit:float,rising:bool)->void:
+	var clip:="Action_stand_up_from_sitting" if rising else "Action_sit_down"
+	var anim:Animation=LIBRARY.get_animation(clip)
+	var fraction:=1.0-clampf(sit,0.0,1.0) if rising else clampf(sit,0.0,1.0)
+	_apply_clip(skeleton,player,clip,fraction*anim.length,smoothstep(0.0,0.3,sit))
+static func _apply_clip(skeleton:Skeleton3D,player:AnimationPlayer,clip:String,time:float,weight:float)->void:
 	var blend:=smoothstep(0.0,1.0,clampf(weight,0.0,1.0))
 	if blend<=0.001:return
 	var prior:Array[Quaternion]=[]
 	for i in BONES:prior.append(skeleton.get_bone_pose_rotation(i))
-	var clip:="Walk_carrying" if carrying else "Walk_forwards"
-	var anim:Animation=LIBRARY.get_animation(clip)
 	player.play("cc0/"+clip)
 	player.pause()
-	player.seek(fposmod(phase,TAU)/TAU*anim.length,true)
+	player.seek(time,true)
 	for i in BONES:
 		skeleton.set_bone_pose_rotation(i,prior[i].slerp(skeleton.get_bone_pose_rotation(i),blend).normalized())
 	# Reuse the existing simple hem guides and sole correction; no cloth physics.
