@@ -5,6 +5,7 @@ const Person := preload("res://src/people/camp_person.gd")
 const CC0Motion := preload("res://src/people/cc0_motion.gd")
 const Navigation := preload("res://src/people/camp_navigation.gd")
 var _cc0_trial_enabled:=OS.get_environment("PRIMITIVE_CC0_TRIAL")=="1"
+var _cc0_idle_trial_enabled:=OS.get_environment("PRIMITIVE_CC0_IDLE_TRIAL")=="1"
 var _cc0_carry_trial_enabled:=OS.get_environment("PRIMITIVE_CC0_CARRY_TRIAL")=="1"
 var _cc0_seat_trial_enabled:=OS.get_environment("PRIMITIVE_CC0_SEAT_TRIAL")=="1"
 const SLOT_RADIUS:=2.18
@@ -761,6 +762,8 @@ func tick(delta:float)->void:
 			CC0Motion.apply_walk(a.skeleton,a.motion_player,float(a.phase),float(a.walk),carrying)
 		elif _cc0_trial_enabled and _cc0_seat_trial_enabled and a.state in ["sit","rise"]:
 			CC0Motion.apply_seat(a.skeleton,a.motion_player,float(a.sit),a.state=="rise")
+		elif _cc0_trial_enabled and _cc0_idle_trial_enabled and a.state in ["stand","idle"]:
+			CC0Motion.apply_idle(a.skeleton,a.motion_player,age+float(i),1.0-float(a.walk))
 		_ground_actor(a)
 		_animate_job(i)
 		var label:=body.get_node_or_null("AgeLabel") as Label3D

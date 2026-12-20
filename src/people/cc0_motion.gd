@@ -13,6 +13,10 @@ static func apply_walk(skeleton:Skeleton3D,player:AnimationPlayer,phase:float,we
 	var clip:="Walk_carrying" if carrying else "Walk_forwards"
 	var anim:Animation=LIBRARY.get_animation(clip)
 	_apply_clip(skeleton,player,clip,fposmod(phase,TAU)/TAU*anim.length,weight)
+static func apply_idle(skeleton:Skeleton3D,player:AnimationPlayer,clock:float,weight:float)->void:
+	var clip:="Idle_relaxed"
+	var anim:Animation=LIBRARY.get_animation(clip)
+	_apply_clip(skeleton,player,clip,fposmod(clock,anim.length),weight)
 static func apply_seat(skeleton:Skeleton3D,player:AnimationPlayer,sit:float,rising:bool)->void:
 	var clip:="Action_stand_up_from_sitting" if rising else "Action_sit_down"
 	var anim:Animation=LIBRARY.get_animation(clip)
