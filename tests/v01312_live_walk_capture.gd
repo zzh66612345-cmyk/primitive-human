@@ -26,6 +26,7 @@ func _ground(skeleton:Skeleton3D)->void:
 		pelvis.y+=float(skeleton.get_meta("sole_y",0.0))-low
 		skeleton.set_bone_pose_position(0,pelvis)
 func _run()->void:
+	if OS.get_environment("PRIMITIVE_CC0_TRIAL")!="1":push_error("Enable the experimental motion explicitly");quit(7);return
 	var out:=OS.get_environment("RETARGET_CAPTURE")
 	if out.is_empty() or DisplayServer.get_name()=="headless":quit(2);return
 	DirAccess.make_dir_recursive_absolute(out)
