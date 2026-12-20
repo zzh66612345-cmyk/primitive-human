@@ -17,12 +17,12 @@ func _run()->void:
 			var changed:=absf(before.dot(after))<0.99999
 			if not changed:failures+=1
 			print("PASS " if changed else "FAIL ",sex,"/",stage," imported walk applied")
-			var prior:=skeleton.get_bone_pose_rotation(8)
+			var prior:=skeleton.get_bone_pose_rotation(5)
 			Motion.apply_walk(skeleton,player,1.1,1.0,true)
-			var carry:=skeleton.get_bone_pose_rotation(8)
+			var carry:=skeleton.get_bone_pose_rotation(5)
 			var distinct:=absf(prior.dot(carry))<0.99999
 			if not distinct:failures+=1
-			print("PASS " if distinct else "FAIL ",sex,"/",stage," carry clip distinct")
+			print("PASS " if distinct else "FAIL ",sex,"/",stage," carry leg clip distinct")
 			body.free()
 	print("CC0_WALK_INTEGRATION_RESULT failures=",failures," visual_acceptance=not_evaluated")
 	quit(1 if failures else 0)
