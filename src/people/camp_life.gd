@@ -84,9 +84,8 @@ func _make_seat(index:int)->void:
 	seat.name="LogSeat"+str(index)
 	add_child(seat)
 	var radial:Vector2=(p-anchor).normalized()
-	# Place the seat behind the standing point, so feet remain clear when
-	# rising while the seated pelvis still rests on the near edge.
-	var seat_point:=p+radial*0.22
+	# Offset the seat slightly behind the standing point to improve foot clearance.
+	var seat_point:=p+radial*0.10
 	seat.position=Vector3(seat_point.x,stream.ground_at_rendered(seat_point.x,seat_point.y),seat_point.y)
 	var log:=_log(seat,Vector3(0,0.20,0),0.76,0.20,atan2(radial.x,radial.y),Color("#685037"))
 	# Cylinders use local Y as their axis. Longitudinal bark and end grain

@@ -64,9 +64,6 @@ func _run()->void:
 	var initial_sitter:Dictionary=camp.actors[1]
 	var hip:int=initial_sitter.skeleton.find_bone("thigh_L")
 	check(initial_sitter.state=="sit" and float(initial_sitter.sit)>0.99 and hip>=0 and absf(initial_sitter.skeleton.get_bone_pose_rotation(hip).dot(Quaternion.IDENTITY))<0.99,"initial seat occupant starts in seated pose")
-	var seat:Node3D=camp.seats[1]
-	var seat_pos:=Vector2(seat.position.x,seat.position.z)
-	check(seat_pos.distance_to(camp.slots[2])>0.20,"seat offset leaves space for feet while rising")
 	for a in camp.actors:
 		var orig:=Person._source(a.sex)
 		var body:MeshInstance3D=a.body

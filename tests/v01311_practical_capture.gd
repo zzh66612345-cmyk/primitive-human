@@ -44,6 +44,12 @@ func _run()->void:
 		await RenderingServer.frame_post_draw
 		if not _save(page,index):quit(6);return
 		index+=1
+	if OS.get_environment("V01311_WIDE_ONLY")=="1":
+		print("PRACTICAL_WIDE_CAPTURE frames=",index)
+		page.queue_free()
+		await process_frame
+		quit(0)
+		return
 	var found:Dictionary={}
 	var active:=""
 	var selected:=-1
