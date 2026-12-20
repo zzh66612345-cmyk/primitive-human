@@ -156,6 +156,13 @@ jobs:
           test "$(find "$V01311_CAPTURE_DIR" -name '*.png' | wc -l)" -eq 240
           ffmpeg -v error -framerate 24 -i "$V01311_CAPTURE_DIR/%04d.png" -c:v libx264 -crf 20 -pix_fmt yuv420p "$out/practical.mp4"
           rm -rf "$V01311_CAPTURE_DIR"
+          export V01311_CAPTURE_DIR="$out/seat-frames" XDG_DATA_HOME="$RUNNER_TEMP/seat-data"
+          mkdir -p "$V01311_CAPTURE_DIR"
+          timeout 1000 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/v01311_seat_probe.gd 2>&1 | tee "$out/seat.log"
+          grep -F 'SEAT_PROBE_CAPTURE frames=48' "$out/seat.log"
+          test "$(find "$V01311_CAPTURE_DIR" -name '*.png' | wc -l)" -eq 48
+          ffmpeg -v error -framerate 24 -i "$V01311_CAPTURE_DIR/%04d.png" -c:v libx264 -crf 20 -pix_fmt yuv420p "$out/seat-rise.mp4"
+          rm -rf "$V01311_CAPTURE_DIR"
           sha256sum "$RUNNER_TEMP/resources.pck" "$RUNNER_TEMP/incremental.pck" "$RUNNER_TEMP/resource-index.json" "$RUNNER_TEMP/incremental-from.txt" "$RUNNER_TEMP/incremental-extra/"*.pck > "$out/packages.sha256"
       - name: Retain verified candidate packages only
         run: |
