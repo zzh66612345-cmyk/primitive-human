@@ -23,3 +23,9 @@ V0.13.11 人物使用运行时生成的 39 骨骼，素材使用 66 节点骨架
 - 实现状态切换、地面拾取、搬运、放下与寻路衔接；逐项检查正常游戏视角。
 - 回归现有功能、制作兼容增量更新、完成 Actions 发布门禁。
 - 安卓真机帧率与发热尚未测试，不得以云端结果替代。
+
+## 当前重定向样板
+
+已保存 KinemIQ 参考人偶与实验性离线烘焙脚本 `scripts/animation/bake_kinemiq.gd`。脚本依据参考人偶绑定姿态，将来源的 17 个主要关节旋转采样为 Godot `AnimationLibrary`，并处理坐标方向。产物 `retarget_prototype.tres` 只包含原地旋转，尚未实现完整根节点位移、自动脚底贴地或衣物适配，不能用于正式人物。
+
+`tests/v01312_retarget_library_smoke.gd` 检查六种人物可加载、播放九个片段，以及骨骼名称和旋转数据；该测试不评判美术或性能。`tests/v01312_retarget_map_preview.gd` 在真实河谷地图中渲染行走样板，已发现脚底高度和裙摆问题，正在验证贴地修正。`walk-prototype-ungrounded.png` 为未加贴地修正的试验截图，不是验收结果。
