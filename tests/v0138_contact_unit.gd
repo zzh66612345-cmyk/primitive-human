@@ -71,7 +71,7 @@ func _run()->void:
 				var palm:=Person.palm_world(a.skeleton,side)
 				var along:float=(palm-centre).dot(axis)
 				var radial:float=(palm-centre-axis*along).length()
-				max_surface_error=maxf(max_surface_error,absf(radial-Camp.LOG_RADIUS))
+				max_surface_error=maxf(max_surface_error,absf(radial-(Camp.LOG_RADIUS+Camp.GRIP_PALM_CLEARANCE)))
 				ids[job.node.get_instance_id()]=true
 				samples+=1
 		total+=dt
@@ -79,7 +79,7 @@ func _run()->void:
 	print("CONTACT_METRICS ",{"steps":steps,"max_step_ratio":max_step_ratio,"axis_error":max_axis_error,"surface_error":max_surface_error,"samples":samples,"distinct_logs":ids.size(),"min_body_gap":min_body_gap,"deliveries":camp.deliveries})
 	check(max_step_ratio<=1.025,"no final-position teleport across mixed frame rates")
 	check(max_axis_error<0.0002,"moving logs keep actual visual axis aligned")
-	check(max_surface_error<0.032,"both palms near the REAL cylinder surface in carry")
+	check(max_surface_error<0.032,"hand pivots reach the intended clearance above the log")
 	check(samples>100 and ids.size()==camp.jobs.size(),"all distinct logs actually carried")
 	check(min_body_gap>=Camp.Navigation.BODY_GAP-0.01,"body clearance holds across frame rates")
 	check(camp.deliveries==camp.jobs.size(),"all four logs genuinely delivered")

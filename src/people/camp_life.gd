@@ -83,8 +83,11 @@ func _make_seat(index:int)->void:
 	var seat:=Node3D.new()
 	seat.name="LogSeat"+str(index)
 	add_child(seat)
-	seat.position=Vector3(p.x,stream.ground_at_rendered(p.x,p.y),p.y)
 	var radial:Vector2=(p-anchor).normalized()
+	# Place the seat behind the standing point, so feet remain clear when
+	# rising while the seated pelvis still rests on the near edge.
+	var seat_point:=p+radial*0.22
+	seat.position=Vector3(seat_point.x,stream.ground_at_rendered(seat_point.x,seat_point.y),seat_point.y)
 	var log:=_log(seat,Vector3(0,0.20,0),0.76,0.20,atan2(radial.x,radial.y),Color("#685037"))
 	# Cylinders use local Y as their axis. Longitudinal bark and end grain
 	# stay attached to the seat instead of adding world collision objects.
@@ -217,9 +220,7 @@ func _add_actor(body:MeshInstance3D,sex:String,stage:String,slot:int,spawn_point
 		"path":PackedVector2Array(),"waypoint":0,"velocity":Vector2.ZERO,"action":0.0,"job":-1,"bend":0.0,"carry":0.0,"grip_wait":0.0,"face_goal":body.rotation.y,
 		"look":rng.randf_range(-0.65,0.65),"id":body.get_instance_id()}
 	actors.append(a)
-	# A character spawned at a seat starts seated. Starting upright at the
-	# seat centre visibly places the legs through the log during the first
-	# transition; subsequent sit and rise transitions remain animated.
+	# Occupants of log seats start seated, avoiding a standing overlap.
 	if a.state=="sit":
 		a.sit=1.0
 		Person.pose(ske,0.0,0.0,1.0,stage,age+float(actors.size()-1))
@@ -634,7 +635,7 @@ func _animate_job(i:int)->void:
 		# Lift away from the knees and swinging skirt before drawing the
 		# wood inward; reverse that arc when setting it down.
 		var forward:=body.global_transform.basis.z.normalized()
-		centre+=forward*(float(Person.HEIGHTS[a.sex][a.stage])*0.105*sin(PI*blend))
+		centre+=forward*(float(Person.HEIGHTS[a.sex][a.stage])*0.065*sin(PI*blend))
 		yaw=lerp_angle(ground_yaw,body.rotation.y,blend)
 		amount=smoothstep(0.16,0.43,t) if pick else (1.0-smoothstep(0.60,0.88,t))
 		if pick and not job.held:
