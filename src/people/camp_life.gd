@@ -5,6 +5,7 @@ const Person := preload("res://src/people/camp_person.gd")
 const CC0Motion := preload("res://src/people/cc0_motion.gd")
 const Navigation := preload("res://src/people/camp_navigation.gd")
 var _cc0_trial_enabled:=OS.get_environment("PRIMITIVE_CC0_TRIAL")=="1"
+var _cc0_carry_trial_enabled:=OS.get_environment("PRIMITIVE_CC0_CARRY_TRIAL")=="1"
 var _cc0_seat_trial_enabled:=OS.get_environment("PRIMITIVE_CC0_SEAT_TRIAL")=="1"
 const SLOT_RADIUS:=2.18
 const MAX_RADIUS:=Navigation.RADIUS
@@ -756,8 +757,8 @@ func tick(delta:float)->void:
 		a.carry=move_toward(float(a.carry),1.0 if carrying else 0.0,dt*3.0)
 		body.rotation.y=rotate_toward(body.rotation.y,heading,dt*3.7)
 		Person.pose(a.skeleton,float(a.phase),float(a.walk),float(a.sit),a.stage,age+float(i),float(a.bend),float(a.carry))
-		if _cc0_trial_enabled and not carrying and a.state in ["walk","gather","to_pickup","to_drop"]:
-			CC0Motion.apply_walk(a.skeleton,a.motion_player,float(a.phase),float(a.walk),false)
+		if _cc0_trial_enabled and (not carrying or _cc0_carry_trial_enabled) and a.state in ["walk","gather","to_pickup","to_drop"]:
+			CC0Motion.apply_walk(a.skeleton,a.motion_player,float(a.phase),float(a.walk),carrying)
 		elif _cc0_trial_enabled and _cc0_seat_trial_enabled and a.state in ["sit","rise"]:
 			CC0Motion.apply_seat(a.skeleton,a.motion_player,float(a.sit),a.state=="rise")
 		_ground_actor(a)
