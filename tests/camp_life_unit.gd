@@ -61,6 +61,9 @@ func _run()->void:
 	check(not nav.segment_clear(Vector2(3.0,2.0),Vector2(8.0,2.0),blocking),"moving human blocks direct route")
 	check(not nav.route(Vector2(3.0,2.0),Vector2(8.0,2.0),blocking).is_empty(),"route around another human")
 	check(camp.actors.size()==2,"two default adults")
+	var initial_sitter:Dictionary=camp.actors[1]
+	var hip:int=initial_sitter.skeleton.find_bone("thigh_L")
+	check(initial_sitter.state=="sit" and float(initial_sitter.sit)>0.99 and hip>=0 and absf(initial_sitter.skeleton.get_bone_pose_rotation(hip).dot(Quaternion.IDENTITY))<0.99,"initial seat occupant starts in seated pose")
 	for a in camp.actors:
 		var orig:=Person._source(a.sex)
 		var body:MeshInstance3D=a.body
@@ -73,7 +76,7 @@ func _run()->void:
 		for s in orig.get_surface_count():
 			check(orig.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]==body.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX],"original vertices "+a.sex+" "+str(s))
 			check(orig.surface_get_material(s)==body.mesh.surface_get_material(s),"original material "+a.sex+" "+str(s))
-		check(a.skeleton.get_bone_count()==23,"23 bones including cloth and finger guides "+a.sex)
+		check(a.skeleton.get_bone_count()==39,"39 bones including cloth and separate digit joints "+a.sex)
 		check(body.skin!=null and body.get_node_or_null(body.skeleton)!=null,"skin and skeleton resolve "+a.sex)
 	for i in 30:
 		camp.tick(0.05)

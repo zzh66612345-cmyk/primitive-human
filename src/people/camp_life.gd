@@ -217,6 +217,12 @@ func _add_actor(body:MeshInstance3D,sex:String,stage:String,slot:int,spawn_point
 		"path":PackedVector2Array(),"waypoint":0,"velocity":Vector2.ZERO,"action":0.0,"job":-1,"bend":0.0,"carry":0.0,"grip_wait":0.0,"face_goal":body.rotation.y,
 		"look":rng.randf_range(-0.65,0.65),"id":body.get_instance_id()}
 	actors.append(a)
+	# A character spawned at a seat starts seated. Starting upright at the
+	# seat centre visibly places the legs through the log during the first
+	# transition; subsequent sit and rise transitions remain animated.
+	if a.state=="sit":
+		a.sit=1.0
+		Person.pose(ske,0.0,0.0,1.0,stage,age+float(actors.size()-1))
 	_ground_actor(a)
 	return true
 
@@ -547,6 +553,9 @@ func _move_actor(i:int,dt:float)->Vector2:
 
 const WORK_SECONDS:=2.6
 const LOG_RADIUS:=0.043
+# The IK target is the hand pivot, not the skin surface. Clearance accounts
+# for the volume between this pivot and the deepest palm/finger vertices.
+const GRIP_PALM_CLEARANCE:=0.045
 const GRIP_SPAN:=0.105
 
 func _work_action(i:int,dt:float)->void:
@@ -589,7 +598,7 @@ func _minimum_log_y(a:Dictionary,centre:Vector3,axis:Vector3)->float:
 		var wrist:=target-offset
 		var reach:float=(ske.get_bone_rest(arm+1).origin.length()+ske.get_bone_rest(arm+2).origin.length())*scale_f-0.009
 		var flat:=Vector2(wrist.x-shoulder.x,wrist.z-shoulder.z).length()
-		var minimum:=shoulder.y-sqrt(maxf(0.0001,reach*reach-flat*flat))+offset.y-LOG_RADIUS
+		var minimum:=shoulder.y-sqrt(maxf(0.0001,reach*reach-flat*flat))+offset.y-LOG_RADIUS-GRIP_PALM_CLEARANCE
 		result=maxf(result,minimum)
 	return result
 
@@ -599,7 +608,7 @@ func _apply_grip(a:Dictionary,centre:Vector3,yaw:float,amount:float)->float:
 	var axis:=_grip_axis(yaw,body.rotation.y)
 	var err:=0.0
 	for side in 2:
-		var target:=centre+axis*GRIP_SPAN*(-1.0 if side==0 else 1.0)+Vector3.UP*LOG_RADIUS
+		var target:=centre+axis*GRIP_SPAN*(-1.0 if side==0 else 1.0)+Vector3.UP*(LOG_RADIUS+GRIP_PALM_CLEARANCE)
 		err=maxf(err,Person.reach_hand(ske,side,target,amount))
 	return err
 

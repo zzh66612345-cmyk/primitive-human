@@ -9,7 +9,13 @@ const HEIGHTS := {"male":{"youth":1.35,"adult":1.75,"elder":1.66},
 const BONES := ["pelvis","spine","chest","neck","head",
 	"thigh_L","shin_L","foot_L","upper_arm_L","forearm_L","hand_L",
 	"thigh_R","shin_R","foot_R","upper_arm_R","forearm_R","hand_R",
-	"skirt_front_L","skirt_back_L","skirt_front_R","skirt_back_R","fingers_L","fingers_R"]
+	"skirt_front_L","skirt_back_L","skirt_front_R","skirt_back_R","fingers_L","fingers_R",
+	"finger_0_L","finger_0_tip_L","finger_1_L","finger_1_tip_L","finger_2_L","finger_2_tip_L","thumb_L","thumb_tip_L",
+	"finger_0_R","finger_0_tip_R","finger_1_R","finger_1_tip_R","finger_2_R","finger_2_tip_R","thumb_R","thumb_tip_R"]
+# The supplied mesh has three long digit regions and a shorter thumb region.
+# Finger positions below are measured from the actual adult surface, in
+# normalized model coordinates. The youth and elder use the same shape transform.
+const DIGIT_Z := {"male":[0.042,0.061,0.084,0.108],"female":[0.016,0.034,0.054,0.075]}
 static var _variants: Dictionary = {}
 static var _hair_masks: Dictionary = {}
 
@@ -50,6 +56,13 @@ static func _joint_positions(sex:String)->Array[Vector3]:
 	# pulling opposite sides of the skirt through the body.
 	points.append_array([points[5],points[5],points[11],points[11]])
 	points.append_array([Vector3(-wrist_x,0.505,0.061+z),Vector3(wrist_x,0.505,0.061+z)])
+	for side:float in [-1.0,1.0]:
+		for digit in 4:
+			var thumb:=digit==3
+			var x:float=(0.143 if female else 0.154) if thumb else (0.152 if female else 0.163)
+			var zc:float=DIGIT_Z[sex][digit]
+			points.append(Vector3(side*x,0.518 if thumb else 0.505,zc))
+			points.append(Vector3(side*x,0.500 if thumb else 0.482,zc))
 	return points
 
 static func _skeleton(body:MeshInstance3D,positions:Array[Vector3])->Skeleton3D:
@@ -57,6 +70,10 @@ static func _skeleton(body:MeshInstance3D,positions:Array[Vector3])->Skeleton3D:
 	ske.name="CampSkeleton"
 	body.add_child(ske)
 	var parents:=[-1,0,1,2,3,0,5,6,2,8,9,0,11,12,2,14,15,0,0,0,0,10,16]
+	for side in 2:
+		for digit in 4:
+			parents.append(10 if side==0 else 16)
+			parents.append(23+side*8+digit*2)
 	for i in BONES.size():
 		ske.add_bone(BONES[i])
 		ske.set_bone_parent(i,parents[i])
@@ -82,7 +99,18 @@ static func _weights(p:Vector3,surface:int,sex:String)->Vector4:
 	var arm_region:=p.y>0.423 and p.y<0.834 and x>arm_edge
 	if (surface==0 or surface==3) and arm_region:
 		if p.y<0.516 and surface==0:
-			return _blend_pair(arm+2,21 if left else 22,1.0-smoothstep(0.48,0.516,p.y))
+			var digit:=0
+			var best:=INF
+			for i in 4:
+				var d:float=absf(p.z-DIGIT_Z[sex][i])
+				if d<best:
+					best=d
+					digit=i
+			var proximal:=23+(0 if left else 8)+digit*2
+			var joint_y:=0.500 if digit==3 else 0.482
+			if p.y<joint_y+0.008:
+				return _blend_pair(proximal,proximal+1,1.0-smoothstep(joint_y-0.008,joint_y+0.008,p.y))
+			return _blend_pair(arm+2,proximal,1.0-smoothstep(0.496,0.516,p.y))
 		if p.y<0.586:
 			return _blend_pair(arm+1,arm+2,1.0-smoothstep(0.53,0.57,p.y))
 		if p.y<0.704:
@@ -406,8 +434,14 @@ static func reach_hand(ske:Skeleton3D,side:int,target_world:Vector3,amount:float
 	if axis.length_squared()<0.001:axis=Vector3.DOWN
 	var distance:=clampf(shoulder.distance_to(desired_wrist),absf(upper-lower)+0.002,upper+lower-0.002)
 	var pole:=Vector3(-1.0 if side==0 else 1.0,-0.34,-0.27)
-	pole=(pole-axis*pole.dot(axis)).normalized()
-	if pole.length_squared()<0.001:pole=Vector3.BACK
+	pole-=axis*pole.dot(axis)
+	if pole.length_squared()<0.000001:
+		# A wrist target along the preferred elbow direction has no unique
+		# bend plane. Pick a perpendicular reference to keep both arm
+		# segments at their actual lengths through this alignment.
+		var reference:=Vector3.UP if absf(axis.y)<0.9 else Vector3.RIGHT
+		pole=reference-axis*reference.dot(axis)
+	pole=pole.normalized()
 	var along:float=(upper*upper-lower*lower+distance*distance)/(2.0*distance)
 	var elbow:=shoulder+axis*along+pole*sqrt(maxf(0.0,upper*upper-along*along))
 	_aim(ske,arm,fore,elbow-shoulder)
@@ -418,7 +452,14 @@ static func reach_hand(ske:Skeleton3D,side:int,target_world:Vector3,amount:float
 	ske.set_bone_pose_rotation(arm,old_a.slerp(ske.get_bone_pose_rotation(arm),amount))
 	ske.set_bone_pose_rotation(fore,old_b.slerp(ske.get_bone_pose_rotation(fore),amount))
 	ske.set_bone_pose_rotation(hand,old_c.slerp(ske.get_bone_pose_rotation(hand),amount))
-	ske.set_bone_pose_rotation(21+side,Quaternion(Vector3.BACK,deg_to_rad(29.0 if side==0 else -29.0)*amount))
+	# The original mesh has three long digit regions and a thumb. Flex each
+	# independently around two joints; thumb closes less than the fingers.
+	for digit in 4:
+		var sign_side:=1.0 if side==0 else -1.0
+		var proximal:=23+side*8+digit*2
+		var curl:float=[18.0,21.0,19.0,12.0][digit]
+		ske.set_bone_pose_rotation(proximal,Quaternion(Vector3.BACK,deg_to_rad(sign_side*curl)*amount))
+		ske.set_bone_pose_rotation(proximal+1,Quaternion(Vector3.BACK,deg_to_rad(sign_side*curl*0.75)*amount))
 	return palm_world(ske,side).distance_to(target_world)
 
 static func pose(ske:Skeleton3D,phase:float,walk:float,sit:float,stage:String,clock:float,bend:=0.0,carry:=0.0)->void:
@@ -430,10 +471,10 @@ static func pose(ske:Skeleton3D,phase:float,walk:float,sit:float,stage:String,cl
 	var still:=1.0-w
 	var elder:=1.0 if stage=="elder" else 0.0
 	var breath:=sin(clock*1.6)*0.75
-	var spine:=2.0*w+3.5*elder+60.0*reach+7.0*seated
+	var spine:=2.0*w+3.5*elder+55.0*reach+7.0*seated
 	var angles:={0:Vector3(0.0,-1.5*wave*w,0.6*cos(phase)*w),
 		1:Vector3(spine,3.2*wave*w,-2.0*cos(phase)*w),
-		2:Vector3(breath+30.0*reach+5.0*seated,-3.0*wave*w,0),
+		2:Vector3(breath+26.0*reach+5.0*seated,-3.0*wave*w,0),
 		3:Vector3(-4.0*elder-10.0*reach,0,0),
 		4:Vector3(-2.0*seated-10.0*reach,still*4.5*sin(clock*0.48),1.4*sin(clock*0.72)*still)}
 	for side_i in 2:
