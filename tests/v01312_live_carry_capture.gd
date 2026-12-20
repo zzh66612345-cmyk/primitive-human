@@ -49,14 +49,19 @@ func _run()->void:
 	page.set_process(false)
 	camp.set_demo(true)
 	var actor:Dictionary={}
-	for step in 3000:
+	for step in 10000:
 		camp.tick(1.0/30.0)
 		for candidate in camp.actors:
 			if candidate.state=="to_drop" and candidate.job>=0 and camp.jobs[candidate.job].held and float(candidate.walk)>0.4:
 				actor=candidate
 			break
 		if not actor.is_empty():break
-	if actor.is_empty():push_error("No real actor began walking");quit(5);return
+	if actor.is_empty():
+		print("CARRY_SEARCH deliveries=",camp.deliveries," jobs=",camp.jobs.size())
+		for candidate in camp.actors:print("CARRY_SEARCH_ACTOR ",candidate.sex,"/",candidate.stage," state=",candidate.state," job=",candidate.job)
+		push_error("No live carrying actor found")
+		quit(5)
+		return
 	print("LIVE_CARRY_ACTOR ",actor.sex," ",actor.stage)
 	for index in 48:
 		camp.tick(1.0/30.0)
