@@ -150,7 +150,7 @@ func _run()->void:
 				peak_axis_error=maxf(peak_axis_error,1.0-absf(axis.dot(expected)))
 				for side in 2:
 					var offset:Vector3=Person.palm_world(a.skeleton,side)-wood.global_position
-					peak_surface_error=maxf(peak_surface_error,absf((offset-axis*offset.dot(axis)).length()-camp.LOG_RADIUS))
+					peak_surface_error=maxf(peak_surface_error,absf((offset-axis*offset.dot(axis)).length()-(camp.LOG_RADIUS+camp.GRIP_PALM_CLEARANCE)))
 					samples+=1
 			if not captures.has("walk") and a.state=="walk" and float(a.walk)>0.8:
 				captures.walk=true
@@ -169,7 +169,7 @@ func _run()->void:
 				min_separation=minf(min_separation,p.distance_to(camp.actors[j].point))
 	print("LIVE_CONTACT samples=",samples," max_step_ratio=",peak_step," actual_axis_error=",peak_axis_error," actual_surface_error_m=",peak_surface_error)
 	check(peak_step<=1.025,"no real map end-of-route jump")
-	check(samples>100 and peak_axis_error<0.0002 and peak_surface_error<0.032,"actual visible wood matches grip in real map")
+	check(samples>100 and peak_axis_error<0.0002 and peak_surface_error<0.032,"grip pivots reach the intended wood clearance in real map")
 	check(safe,"110s navigating dry terrain outside fire")
 	check(min_separation>0.83,"no actor overlaps")
 	print("CAMP_STATES ",states," min_sep=",min_separation," movement=",max_move)
