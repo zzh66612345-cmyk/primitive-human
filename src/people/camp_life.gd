@@ -83,10 +83,8 @@ func _make_seat(index:int)->void:
 	var seat:=Node3D.new()
 	seat.name="LogSeat"+str(index)
 	add_child(seat)
+	seat.position=Vector3(p.x,stream.ground_at_rendered(p.x,p.y),p.y)
 	var radial:Vector2=(p-anchor).normalized()
-	# Offset the seat slightly behind the standing point to improve foot clearance.
-	var seat_point:=p+radial*0.10
-	seat.position=Vector3(seat_point.x,stream.ground_at_rendered(seat_point.x,seat_point.y),seat_point.y)
 	var log:=_log(seat,Vector3(0,0.20,0),0.76,0.20,atan2(radial.x,radial.y),Color("#685037"))
 	# Cylinders use local Y as their axis. Longitudinal bark and end grain
 	# stay attached to the seat instead of adding world collision objects.
@@ -432,6 +430,19 @@ func _choose_walk(i:int)->void:
 func _ground_actor(a:Dictionary)->void:
 	var body:MeshInstance3D=a.body
 	var p:Vector2=a.point
+	# Blend a short visual step in front of a seat when sitting or rising.
+	# Keep navigation coordinates unchanged and fade the offset on approach
+	# or departure, so the adjustment does not teleport the moving actor.
+	var seat_index: int = int(a.slot)
+	var offset_weight:=0.0
+	if seat_index>=0 and seat_index%2==0 and a.state in ["sit","rise"]:
+		offset_weight=1.0-clampf(float(a.sit),0.0,1.0)
+	else:
+		seat_index=int(a.depart_slot) if int(a.depart_slot)>=0 else int(a.goal_slot)
+		if seat_index>=0 and seat_index%2==0:
+			offset_weight=clampf(1.0-p.distance_to(slots[seat_index])/0.70,0.0,1.0)
+	if offset_weight>0.0:
+		p+=(anchor-slots[seat_index]).normalized()*0.32*offset_weight
 	var ground:float=stream.ground_at_rendered(p.x,p.y)
 	for off in [Vector2(-0.11,0.10),Vector2(0.11,0.10),Vector2(0,0.26)]:
 		var sample:Vector2=p+(off as Vector2).rotated(-body.rotation.y)
