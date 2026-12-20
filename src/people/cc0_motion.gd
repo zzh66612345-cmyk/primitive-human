@@ -26,8 +26,12 @@ static func _apply_clip(skeleton:Skeleton3D,player:AnimationPlayer,clip:String,t
 	player.play("cc0/"+clip)
 	player.pause()
 	player.seek(time,true)
+	var seat_clip:=clip in ["Action_sit_down","Action_stand_up_from_sitting"]
 	for i in BONES:
-		skeleton.set_bone_pose_rotation(i,prior[i].slerp(skeleton.get_bone_pose_rotation(i),blend).normalized())
+		# Keep the existing relaxed arm pose until the source seat motion
+		# is properly adapted to this character and seat.
+		var influence:=0.0 if seat_clip and i in [8,9,10,14,15,16] else blend
+		skeleton.set_bone_pose_rotation(i,prior[i].slerp(skeleton.get_bone_pose_rotation(i),influence).normalized())
 	# Reuse the existing simple hem guides and sole correction; no cloth physics.
 	var left:=skeleton.get_bone_pose_rotation(5).get_euler().x
 	var right:=skeleton.get_bone_pose_rotation(11).get_euler().x
