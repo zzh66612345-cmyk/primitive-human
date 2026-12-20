@@ -60,8 +60,15 @@ func _run()->void:
 		page.stream.focus=Vector3(a.point.x,page.controller.ground_elevation,a.point.y)
 		await process_frame
 	var video:=OS.get_environment("RETARGET_VIDEO")=="1"
+	var travel:=OS.get_environment("RETARGET_TRAVEL")=="1"
+	var start_position:=body.position
+	var direction:=body.basis.z.normalized()
 	var count:=40 if video else 4
 	for index in count:
+		if video and travel:
+			var distance:=Person.stride_length(a.stage)*(float(index)/30.0)/lib.get_animation("Walk_forwards").length
+			body.position=start_position+direction*distance
+			body.position.y=page.stream.ground_at_rendered(body.position.x,body.position.z)-body.mesh.get_aabb().position.y*body.scale.y
 		player.play("study/Walk_forwards")
 		player.pause()
 		player.seek(float(index)/30.0 if video else float(index)*0.30,true)
