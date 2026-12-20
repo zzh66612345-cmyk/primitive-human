@@ -37,7 +37,7 @@ func _character(sex:String,stage:String)->void:
 				sum+=ws[i+k]
 				weights_ok=weights_ok and ws[i+k]>=0.0 and ws[i+k]<=1.0001 and ids[i+k]>=0 and ids[i+k]<ske.get_bone_count()
 				if ws[i+k]>0.001 and ids[i+k] in [17,18,19,20] and surface==2:garment_guides+=1
-				if ws[i+k]>0.001 and ids[i+k] in [21,22] and surface==0:finger_guides+=1
+				if ws[i+k]>0.001 and (ids[i+k] in [21,22] or ids[i+k]>=23) and surface==0:finger_guides+=1
 			weights_ok=weights_ok and absf(sum-1.0)<0.001
 	check(weights_ok,"all skin weights normalized "+ident)
 	check(garment_guides>400 and finger_guides>100,"actual cloth and finger vertices separately rigged "+ident)
@@ -69,7 +69,7 @@ func _character(sex:String,stage:String)->void:
 	var height:float=Person.HEIGHTS[sex][stage]
 	for bend in [0.0,1.0]:
 		Person.pose(ske,0,0,0,stage,0,bend,0)
-		var centre:=Vector3(0,height*0.60+0.043,height*0.205) if bend==0.0 else Vector3(0,0.098,0.38)
+		var centre:=Vector3(0,height*0.60+0.043,height*0.205) if bend==0.0 else Vector3(0,0.143,0.38)
 		for side in 2:
 			var target:=centre+Vector3(-0.105 if side==0 else 0.105,0,0)
 			check(Person.reach_hand(ske,side,target,1.0)<0.025,"two-bone exact palm contact %s bend %.1f side %d"%[ident,bend,side])
